@@ -25,6 +25,13 @@ The main user-facing areas are:
 - `/travel` — month-scoped list of business trips (date, from/to, optional km and kr) with inline add, edit, repeat, and delete
 - `/settings` — customer and project management (cards with inline add, rename, default, and delete), preferences (System/Light/Dark appearance), backup/restore, and dev-only seed tooling
 
+### iOS app
+
+- Located under `ios/`; a native SwiftUI app, separate from the Tauri app (no shared code with `src/` or `src-tauri/`)
+- Logic lives in the `ios/Packages/BadgerCore` Swift package; the app target is a thin shell
+- Currently a placeholder tab shell (Today, Tasks, Settings); sync with the Mac app goes through CloudKit (planned)
+- Layout, tests and setup: `docs/ios-setup.md`
+
 ### Backend
 
 - Located under `src-tauri/src/`

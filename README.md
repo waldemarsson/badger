@@ -153,16 +153,19 @@ This starts the Vite dev server and launches the Tauri shell against it. Develop
 | `make build` | Build the macOS app bundle |
 | `make install` | Copy the built `.app` into `/Applications` |
 
+The iPhone app lives in `ios/` and has its own gates (`swift-format`, `swift test`, simulator test plans); see [iOS setup](docs/ios-setup.md).
+
 ```text
 src/              SvelteKit frontend
 src-tauri/        Rust Tauri backend
+ios/              Native iPhone app (SwiftUI) and its Swift package
 assets/           App assets used by the project
 docs/             Documentation and screenshots
 ```
 
 ### Releasing
 
-Merging to `main` does not build anything. To publish a release, tag a commit on `main` and push the tag:
+Merging to `main` does not build a release. To publish a release, tag a commit on `main` and push the tag:
 
 ```bash
 git tag v1.0.0-31   # v<version> or v<version>-<suffix>
@@ -177,5 +180,6 @@ git push origin v1.0.0-31
 - [Architecture](docs/architecture.md)
 - [Configuration](docs/configuration.md)
 - [Data and backup](docs/data-and-backup.md)
+- [iOS setup](docs/ios-setup.md)
 - [Development notes](docs/development-notes.md)
 - [Roadmap](docs/roadmap.md)

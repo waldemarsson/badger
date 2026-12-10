@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+
+@testable import BadgerCore
+
+struct LaunchConfigTests {
+    private let executable = "/path/to/Badger"
+
+    @Test func noArgumentsMeansDefaults() {
+        let config = LaunchConfig.parse([executable])
+        #expect(config == LaunchConfig())
+    }
+
+    @Test func uiTestFlag() {
+        #expect(LaunchConfig.parse([executable, "-badger-ui-test"]).isUITest)
+    }
+
+    @Test func disableSyncFlag() {
+        #expect(LaunchConfig.parse([executable, "-badger-disable-sync"]).disableSync)
+    }
+
+    @Test func resetStoreFlag() {
+        #expect(LaunchConfig.parse([executable, "-badger-reset-store"]).resetStore)
+    }
+
+    @Test func nowWithValidISO8601() {
+        let config = LaunchConfig.parse([executable, "-badger-now", "2026-12-10T09:30:00Z"])
+        #expect(config.now == Date(timeIntervalSince1970: 1_796_895_000))
+        #expect(config.problems.isEmpty)
+    }
+
+    @Test func nowWithOffsetISO8601() {
+        let config = LaunchConfig.parse([executable, "-badger-now", "2026-12-10T22:30:00+13:00"])
+        #expect(config.now == Date(timeIntervalSince1970: 1_796_895_000))
+    }
+
+    @Test(arguments: ["tomorrow", "2026-13-45T99:00:00Z", ""])
+    func nowWithGarbageValueIsIgnored(value: String) {
+        let config = LaunchConfig.parse([executable, "-badger-now", value, "-badger-ui-test"])
+        #expect(config.now == nil)
+        #expect(config.problems.count == 1)
+        #expect(config.isUITest)
+    }
+
+    @Test func nowWithMissingValueAtEndIsIgnored() {
+        let config = LaunchConfig.parse([executable, "-badger-ui-test", "-badger-now"])
+        #expect(config.now == nil)
+        #expect(config.problems.count == 1)
+        #expect(config.isUITest)
+    }
+
+    @Test func nowFollowedByAnotherFlagDoesNotSwallowIt() {
+        let config = LaunchConfig.parse([executable, "-badger-now", "-badger-reset-store"])
+        #expect(config.now == nil)
+        #expect(config.problems.count == 1)
+        #expect(config.resetStore)
+    }
+
+    @Test func allFlagsCombined() {
+        let config = LaunchConfig.parse([
+            executable, "-badger-ui-test", "-badger-disable-sync", "-badger-reset-store",
+            "-badger-now", "2026-12-10T09:30:00Z",
+        ])
+        #expect(config.isUITest)
+        #expect(config.disableSync)
+        #expect(config.resetStore)
+        #expect(config.now == Date(timeIntervalSince1970: 1_796_895_000))
+        #expect(config.problems.isEmpty)
+    }
+
+    @Test(arguments: [("light", LaunchConfig.Appearance.light), ("dark", .dark)])
+    func appearanceOverride(value: String, expected: LaunchConfig.Appearance) {
+        let config = LaunchConfig.parse([executable, "-badger-appearance", value])
+        #expect(config.appearance == expected)
+        #expect(config.problems.isEmpty)
+    }
+
+    @Test func appearanceWithGarbageOrMissingValueIsIgnored() {
+        let garbage = LaunchConfig.parse([executable, "-badger-appearance", "Dark"])
+        #expect(garbage.appearance == nil)
+        #expect(garbage.problems.count == 1)
+
+        let missing = LaunchConfig.parse([executable, "-badger-appearance", "-badger-ui-test"])
+        #expect(missing.appearance == nil)
+        #expect(missing.problems.count == 1)
+        #expect(missing.isUITest)
+    }
+
+    @Test func unknownFlagsAreIgnored() {
+        let config = LaunchConfig.parse([
+            executable, "-badger-seed-sample", "-AppleLanguages", "(en)", "-NSDoubleLocalizedStrings", "YES",
+        ])
+        #expect(config == LaunchConfig())
+    }
+
+    @Test func runsInAucklandTimeZone() {
+        // CI and the docs run `TZ=Pacific/Auckland swift test`, so date code is never tested only in UTC.
+        #expect(TimeZone.current.identifier == "Pacific/Auckland")
+    }
+}

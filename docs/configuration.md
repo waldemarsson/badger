@@ -33,6 +33,9 @@ In development, `.badger-dev/` lives at the repo root. The database file is crea
 | `src-tauri/Info.plist` | Merged by Tauri into the app bundle: the Reminders usage strings that Apple Reminders sync needs (see `docs/architecture.md`, Apple Reminders sync) |
 | `.cargo/config.toml` | Forces SQLx offline mode |
 | `eslint.config.js` | Frontend linting rules and ignored generated/backend paths |
+| `ios/Badger.xcodeproj` | iOS app project and shared `Badger` scheme; test plans in `ios/TestPlans/` (see `docs/ios-setup.md`) |
+| `.swift-format` | Swift formatting and lint rules for `ios/` |
+| `.github/workflows/ios.yml` | iOS CI on pull requests and pushes to `main` that touch iOS paths |
 
 ## Build and runtime settings that matter
 

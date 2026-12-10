@@ -31,6 +31,8 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
 chrono = "0.4"
+# CloudKit record names (`SyncId`) for synced rows.
+uuid = { version = "1", features = ["v4"] }
 # Gzip container for backup files.
 flate2 = "1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

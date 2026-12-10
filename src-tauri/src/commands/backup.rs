@@ -59,6 +59,12 @@ pub struct BackupTask {
     pub note_id: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
+    /// CloudKit record name; missing in backups from before iCloud Sync (restore assigns one).
+    #[serde(default)]
+    pub sync_id: Option<String>,
+    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 /// A task reminder as stored in a backup file, with its Badger-only state.
@@ -72,6 +78,12 @@ pub struct BackupTaskReminder {
     pub snoozed_until: Option<String>,
     pub fired_for: Option<String>,
     pub created_at: String,
+    /// CloudKit record name; missing in backups from before iCloud Sync (restore assigns one).
+    #[serde(default)]
+    pub sync_id: Option<String>,
+    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 /// A trip record as stored in a backup file.
@@ -92,6 +104,12 @@ pub struct BackupFolder {
     pub parent_id: Option<i64>,
     pub name: String,
     pub position: i64,
+    /// CloudKit record name; missing in backups from before iCloud Sync (restore assigns one).
+    #[serde(default)]
+    pub sync_id: Option<String>,
+    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 /// A note as stored in a backup file.
@@ -112,6 +130,12 @@ pub struct BackupNote {
     /// restore reads any unknown value as markdown.
     #[serde(default = "crate::commands::notes::default_kind")]
     pub kind: String,
+    /// CloudKit record name; missing in backups from before iCloud Sync (restore assigns one).
+    #[serde(default)]
+    pub sync_id: Option<String>,
+    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 /// The scratchpad as stored in a backup file.
@@ -122,6 +146,9 @@ pub struct BackupScratchpad {
     /// Like [`BackupNote::kind`].
     #[serde(default = "crate::commands::notes::default_kind")]
     pub kind: String,
+    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 /// A handover as stored in a backup file (`date` is its local YYYY-MM-DD primary key).
@@ -132,6 +159,9 @@ pub struct BackupHandover {
     pub dismissed_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
+    #[serde(default)]
+    pub updated_at_utc: Option<String>,
 }
 
 /// A playground script as stored in a backup file.
@@ -244,13 +274,13 @@ pub async fn inner_backup_data(pool: &Pool<Sqlite>) -> Result<String, AppError> 
     .await?;
 
     let tasks = sqlx::query_as::<_, BackupTask>(
-        "SELECT id, Title as title, Notes as notes, Done as done, CompletedAt as completed_at, DueDate as due_date, DueTime as due_time, Repeat as repeat, Weekdays as weekdays, MonthDay as month_day, IssueId as issue_id, NoteId as note_id, CreatedAt as created_at, UpdatedAt as updated_at FROM tasks ORDER BY id",
+        "SELECT id, Title as title, Notes as notes, Done as done, CompletedAt as completed_at, DueDate as due_date, DueTime as due_time, Repeat as repeat, Weekdays as weekdays, MonthDay as month_day, IssueId as issue_id, NoteId as note_id, CreatedAt as created_at, UpdatedAt as updated_at, SyncId as sync_id, UpdatedAtUtc as updated_at_utc FROM tasks ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
 
     let task_reminders = sqlx::query_as::<_, BackupTaskReminder>(
-        "SELECT id, TaskId as task_id, OffsetMinutes as offset_minutes, At as at, State as state, SnoozedUntil as snoozed_until, FiredFor as fired_for, CreatedAt as created_at FROM task_reminders ORDER BY id",
+        "SELECT id, TaskId as task_id, OffsetMinutes as offset_minutes, At as at, State as state, SnoozedUntil as snoozed_until, FiredFor as fired_for, CreatedAt as created_at, SyncId as sync_id, UpdatedAtUtc as updated_at_utc FROM task_reminders ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
@@ -262,25 +292,25 @@ pub async fn inner_backup_data(pool: &Pool<Sqlite>) -> Result<String, AppError> 
     .await?;
 
     let folders = sqlx::query_as::<_, BackupFolder>(
-        "SELECT id, ParentId as parent_id, Name as name, Position as position FROM folders ORDER BY id",
+        "SELECT id, ParentId as parent_id, Name as name, Position as position, SyncId as sync_id, UpdatedAtUtc as updated_at_utc FROM folders ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
 
     let notes = sqlx::query_as::<_, BackupNote>(
-        "SELECT id, FolderId as folder_id, Title as title, Body as body, Pinned as pinned, CreatedAt as created_at, UpdatedAt as updated_at, Position as position, Kind as kind FROM notes ORDER BY id",
+        "SELECT id, FolderId as folder_id, Title as title, Body as body, Pinned as pinned, CreatedAt as created_at, UpdatedAt as updated_at, Position as position, Kind as kind, SyncId as sync_id, UpdatedAtUtc as updated_at_utc FROM notes ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
 
     let scratchpad = sqlx::query_as::<_, BackupScratchpad>(
-        "SELECT Body as body, UpdatedAt as updated_at, Kind as kind FROM scratchpad WHERE id = 1",
+        "SELECT Body as body, UpdatedAt as updated_at, Kind as kind, UpdatedAtUtc as updated_at_utc FROM scratchpad WHERE id = 1",
     )
     .fetch_optional(pool)
     .await?;
 
     let handovers = sqlx::query_as::<_, BackupHandover>(
-        "SELECT Date as date, Body as body, DismissedAt as dismissed_at, CreatedAt as created_at, UpdatedAt as updated_at FROM handovers ORDER BY Date",
+        "SELECT Date as date, Body as body, DismissedAt as dismissed_at, CreatedAt as created_at, UpdatedAt as updated_at, UpdatedAtUtc as updated_at_utc FROM handovers ORDER BY Date",
     )
     .fetch_all(pool)
     .await?;
@@ -426,22 +456,26 @@ pub async fn inner_restore_data(
         None => relink_kept_tasks(&kept_links, &mut tx).await?,
     }
     if let Some(pad) = &data.scratchpad {
-        sqlx::query("INSERT INTO scratchpad (id, Body, UpdatedAt, Kind) VALUES (1, ?, ?, ?)")
-            .bind(&pad.body)
-            .bind(&pad.updated_at)
-            .bind(restored_kind(&pad.kind))
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO scratchpad (id, Body, UpdatedAt, Kind, UpdatedAtUtc) VALUES (1, ?, ?, ?, ?)",
+        )
+        .bind(&pad.body)
+        .bind(&pad.updated_at)
+        .bind(restored_kind(&pad.kind))
+        .bind(&pad.updated_at_utc)
+        .execute(&mut *tx)
+        .await?;
     }
     for h in &data.handovers {
         sqlx::query(
-            "INSERT INTO handovers (Date, Body, DismissedAt, CreatedAt, UpdatedAt) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO handovers (Date, Body, DismissedAt, CreatedAt, UpdatedAt, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(&h.date)
         .bind(&h.body)
         .bind(&h.dismissed_at)
         .bind(&h.created_at)
         .bind(&h.updated_at)
+        .bind(&h.updated_at_utc)
         .execute(&mut *tx)
         .await?;
     }
@@ -460,6 +494,19 @@ pub async fn inner_restore_data(
     // The search and link indexes are derived and not in the backup: rebuild them in the
     // same transaction.
     crate::commands::notes::rebuild_index(&mut tx).await?;
+    // The deletes above left tombstones for every old row; the restored data is what iCloud
+    // should hold, so the next sync pass sends all of it and deletes the rest remotely.
+    // Rows without a SyncId (older backups) got a fresh one from the insert triggers.
+    sqlx::raw_sql("DELETE FROM sync_tombstones; DELETE FROM sync_pending_inbound;")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO sync_meta (Key, Value) VALUES (?, 'true') \
+         ON CONFLICT (Key) DO UPDATE SET Value = excluded.Value",
+    )
+    .bind(crate::db::RESTORE_PENDING_KEY)
+    .execute(&mut *tx)
+    .await?;
 
     tx.commit().await.map_err(|e| match &e {
         sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
@@ -586,17 +633,21 @@ async fn insert_folders_and_notes(
         .execute(&mut **tx)
         .await?;
     for f in folders {
-        sqlx::query("INSERT INTO folders (id, ParentId, Name, Position) VALUES (?, ?, ?, ?)")
-            .bind(f.id)
-            .bind(f.parent_id)
-            .bind(&f.name)
-            .bind(f.position)
-            .execute(&mut **tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO folders (id, ParentId, Name, Position, SyncId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(f.id)
+        .bind(f.parent_id)
+        .bind(&f.name)
+        .bind(f.position)
+        .bind(&f.sync_id)
+        .bind(&f.updated_at_utc)
+        .execute(&mut **tx)
+        .await?;
     }
     for n in notes {
         sqlx::query(
-            "INSERT INTO notes (id, FolderId, Title, Body, Pinned, CreatedAt, UpdatedAt, Position, Kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO notes (id, FolderId, Title, Body, Pinned, CreatedAt, UpdatedAt, Position, Kind, SyncId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(n.id)
         .bind(n.folder_id)
@@ -607,6 +658,8 @@ async fn insert_folders_and_notes(
         .bind(&n.updated_at)
         .bind(n.position.unwrap_or(0))
         .bind(restored_kind(&n.kind))
+        .bind(&n.sync_id)
+        .bind(&n.updated_at_utc)
         .execute(&mut **tx)
         .await?;
     }
@@ -627,7 +680,7 @@ async fn insert_tasks(
 ) -> Result<(), AppError> {
     for t in tasks {
         sqlx::query(
-            "INSERT INTO tasks (id, Title, Notes, Done, CompletedAt, DueDate, DueTime, Repeat, Weekdays, MonthDay, IssueId, NoteId, CreatedAt, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tasks (id, Title, Notes, Done, CompletedAt, DueDate, DueTime, Repeat, Weekdays, MonthDay, IssueId, NoteId, CreatedAt, UpdatedAt, SyncId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(t.id)
         .bind(&t.title)
@@ -643,12 +696,14 @@ async fn insert_tasks(
         .bind(t.note_id)
         .bind(&t.created_at)
         .bind(&t.updated_at)
+        .bind(&t.sync_id)
+        .bind(&t.updated_at_utc)
         .execute(&mut **tx)
         .await?;
     }
     for r in reminders {
         sqlx::query(
-            "INSERT INTO task_reminders (id, TaskId, OffsetMinutes, At, State, SnoozedUntil, FiredFor, CreatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO task_reminders (id, TaskId, OffsetMinutes, At, State, SnoozedUntil, FiredFor, CreatedAt, SyncId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(r.id)
         .bind(r.task_id)
@@ -658,6 +713,8 @@ async fn insert_tasks(
         .bind(&r.snoozed_until)
         .bind(&r.fired_for)
         .bind(&r.created_at)
+        .bind(&r.sync_id)
+        .bind(&r.updated_at_utc)
         .execute(&mut **tx)
         .await?;
     }
@@ -1401,6 +1458,8 @@ mod tests {
             parent_id,
             name: format!("F{id}"),
             position: 0,
+            sync_id: None,
+            updated_at_utc: None,
         };
         // Child before parent, a deep chain and a missing parent are not cycles.
         let ok = vec![
@@ -2390,5 +2449,141 @@ mod tests {
         assert_eq!(summaries.len(), 1);
         assert!(summaries[0].encrypted);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+    // ── iCloud Sync ──────────────────────────────────────────────────────────
+
+    async fn restore_pending(pool: &Pool<Sqlite>) -> bool {
+        sqlx::query_scalar::<_, String>("SELECT Value FROM sync_meta WHERE Key = ?")
+            .bind(crate::db::RESTORE_PENDING_KEY)
+            .fetch_optional(pool)
+            .await
+            .unwrap()
+            .as_deref()
+            == Some("true")
+    }
+
+    async fn sync_rows(pool: &Pool<Sqlite>, table: &str) -> Vec<(Option<String>, String)> {
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {}, UpdatedAtUtc FROM {table} ORDER BY rowid",
+            if matches!(table, "handovers" | "scratchpad") {
+                "NULL"
+            } else {
+                "SyncId"
+            }
+        )))
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    const SYNCED: [&str; 6] = [
+        "folders",
+        "notes",
+        "tasks",
+        "task_reminders",
+        "handovers",
+        "scratchpad",
+    ];
+
+    #[tokio::test]
+    async fn test_backup_round_trips_sync_ids_and_stamps() {
+        let pool = crate::test_db().await;
+        seed_tasks(&pool).await;
+        sqlx::raw_sql(
+            "INSERT INTO folders (id, Name) VALUES (1, 'F');
+             INSERT INTO handovers (Date, Body, CreatedAt, UpdatedAt) VALUES ('2024-01-31', 'h', 'c', 'u');
+             INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, 's', 'u');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut before = Vec::new();
+        for table in SYNCED {
+            before.push(sync_rows(&pool, table).await);
+        }
+        let json = inner_backup_data(&pool).await.unwrap();
+        let data: BackupData = serde_json::from_str(&json).unwrap();
+        assert!(data.notes[0].sync_id.is_some() && data.notes[0].updated_at_utc.is_some());
+        assert!(data.scratchpad.as_ref().unwrap().updated_at_utc.is_some());
+
+        inner_restore_data(&json, &pool).await.unwrap();
+        for (table, rows) in SYNCED.iter().zip(before) {
+            assert_eq!(sync_rows(&pool, table).await, rows, "{table}");
+        }
+        let tombstones: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_tombstones")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            tombstones, 0,
+            "restore's own deletes are not sent to iCloud"
+        );
+        assert!(
+            restore_pending(&pool).await,
+            "the next pass makes iCloud match the Mac"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_pre_sync_backup_restores_with_fresh_sync_ids() {
+        let pool = crate::test_db().await;
+        seed_tasks(&pool).await;
+        let mut json: serde_json::Value =
+            serde_json::from_str(&inner_backup_data(&pool).await.unwrap()).unwrap();
+        // As the last pre-sync release wrote it: no sync fields, `mac_only` on tasks.
+        for key in ["notes", "tasks", "task_reminders", "folders", "handovers"] {
+            for row in json[key].as_array_mut().into_iter().flatten() {
+                let row = row.as_object_mut().unwrap();
+                row.remove("sync_id");
+                row.remove("updated_at_utc");
+                if key == "tasks" {
+                    row.insert("mac_only".into(), serde_json::Value::Bool(true));
+                }
+            }
+        }
+        let old_ids = sync_rows(&pool, "tasks").await;
+        inner_restore_data(&json.to_string(), &pool).await.unwrap();
+        let new_ids = sync_rows(&pool, "tasks").await;
+        assert_eq!(new_ids.len(), 2);
+        for ((old, _), (new, stamp)) in old_ids.iter().zip(&new_ids) {
+            let new = new.as_deref().unwrap();
+            assert_ne!(
+                old.as_deref(),
+                Some(new),
+                "a fresh id, not the deleted row's"
+            );
+            assert_eq!(uuid::Uuid::parse_str(new).unwrap().get_version_num(), 4);
+            assert!(chrono::DateTime::parse_from_rfc3339(stamp).is_ok());
+        }
+        assert!(restore_pending(&pool).await);
+    }
+
+    #[tokio::test]
+    async fn test_pre_tasks_restore_bumps_relinked_kept_tasks() {
+        let pool = crate::test_db().await;
+        seed_tasks(&pool).await;
+        sqlx::query("UPDATE tasks SET UpdatedAtUtc = '2000-01-01T00:00:00.000Z'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let old = r#"{"customers":[],"projects":[],"issues":[],"time_entries":[],"folders":[],
+            "notes":[{"id":2,"folder_id":null,"title":"Plan","body":"","pinned":false,"created_at":"c","updated_at":"u"}]}"#;
+        inner_restore_data(old, &pool).await.unwrap();
+        let stamps: Vec<String> = sqlx::query_scalar("SELECT UpdatedAtUtc FROM tasks ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_ne!(
+            stamps[0], "2000-01-01T00:00:00.000Z",
+            "re-linked to note 2: sent again"
+        );
+        assert!(restore_pending(&pool).await);
+    }
+
+    #[tokio::test]
+    async fn test_failed_restore_sets_no_sync_flag() {
+        let pool = crate::test_db().await;
+        assert!(inner_restore_data("{not json", &pool).await.is_err());
+        assert!(!restore_pending(&pool).await);
     }
 }

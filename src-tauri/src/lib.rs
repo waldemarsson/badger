@@ -43,6 +43,9 @@ pub(crate) async fn test_db() -> sqlx::SqlitePool {
         .execute(&pool)
         .await
         .expect("Schema init failed");
+    crate::db::migrate_cloud_sync(&pool)
+        .await
+        .expect("Sync migration failed");
 
     pool
 }

@@ -3,6 +3,8 @@
 //! `docs/architecture.md` (iCloud Sync).
 pub mod engine;
 pub mod records;
+pub mod runner;
+pub mod swift;
 pub mod transport;
 
 #[cfg(test)]

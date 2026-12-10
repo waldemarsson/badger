@@ -91,6 +91,25 @@ struct FakeTransportTests {
         #expect(await server.allRecords == [phoneEdit])
     }
 
+    @Test func olderSaveOfACurrentRecordComesBackAsAConflict() async throws {
+        let server = FakeCloudKitServer()
+        let phone = FakeCloudKitTransport(server: server)
+        let mac = FakeCloudKitTransport(server: server)
+        var phoneEdit = Samples.record(.note)
+        phoneEdit.fields["updatedAtUtc"] = .string("2026-12-08T10:00:00.000Z")
+        _ = try await phone.sync(SyncRequest(saves: [phoneEdit]))
+        let macSeen = try await mac.sync(SyncRequest())
+        // The Mac's edit is current with the server's tag but older than the phone's.
+        var macEdit = phoneEdit
+        macEdit.fields["title"] = .string("Mac title")
+        macEdit.fields["updatedAtUtc"] = .string("2026-12-08T09:59:00.000Z")
+        let rejected = try await mac.sync(
+            SyncRequest(stateSerialization: macSeen.stateSerialization, saves: [macEdit]))
+        #expect(rejected.saved.isEmpty)
+        #expect(rejected.conflicts == [phoneEdit])
+        #expect(await server.allRecords == [phoneEdit])
+    }
+
     @Test func unavailableAccountThrows() async {
         let transport = FakeCloudKitTransport()
         await transport.setStatus(.noAccount)

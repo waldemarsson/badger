@@ -108,7 +108,7 @@ public actor FakeCloudKitTransport: CloudKitTransport {
 
         for record in request.saves {
             let current = await server.records[record.ref]
-            if let current, current.tag != knownTags[record.ref] {
+            if let current, current.tag != knownTags[record.ref] || current.record.isNewer(than: record) {
                 knownTags[record.ref] = current.tag
                 response.conflicts.append(current.record)
                 continue

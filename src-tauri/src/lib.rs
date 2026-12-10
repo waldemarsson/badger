@@ -180,6 +180,14 @@ pub fn run() {
                     global_shortcut::install(&app, &pool).await;
                 });
             }
+            // ── iCloud Sync ──────────────────────────────────────────────────
+            // Idle until turned on in Settings; then sends local changes within ~2 s and
+            // fetches every 60 s.
+            app.manage(cloud_sync::runner::CloudSync::default());
+            tauri::async_runtime::spawn(cloud_sync::runner::run(
+                app.handle().clone(),
+                pool_for_tasks.clone(),
+            ));
             tauri::async_runtime::spawn(task_scheduler::run(app.handle().clone(), pool_for_tasks));
 
             // ── Quit/close flush guard ───────────────────────────────────────
@@ -290,6 +298,9 @@ pub fn run() {
                     commands::backup::backup_data_to_file,
                     commands::backup::read_backup_file,
                     commands::backup::restore_data,
+                    commands::cloud_sync::get_cloud_sync_status,
+                    commands::cloud_sync::set_cloud_sync_enabled,
+                    commands::cloud_sync::sync_cloud_now,
                     commands::backup::get_startup_backup_retention,
                     commands::backup::set_startup_backup_retention,
                     commands::backup::list_startup_backups,
@@ -428,6 +439,9 @@ pub fn run() {
                     commands::backup::backup_data_to_file,
                     commands::backup::read_backup_file,
                     commands::backup::restore_data,
+                    commands::cloud_sync::get_cloud_sync_status,
+                    commands::cloud_sync::set_cloud_sync_enabled,
+                    commands::cloud_sync::sync_cloud_now,
                     commands::backup::get_startup_backup_retention,
                     commands::backup::set_startup_backup_retention,
                     commands::backup::list_startup_backups,

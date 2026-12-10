@@ -63,6 +63,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         engine.state.add(pendingRecordZoneChanges: changes)
         do {
             try await engine.fetchChanges()
+            rejectOlderSaves(engine)
             try await engine.sendChanges()
         } catch {
             throw TransportError.failed(error.localizedDescription)
@@ -135,6 +136,18 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             handleSent(sent, syncEngine: syncEngine)
         default:
             break
+        }
+    }
+
+    /// Last-write-wins: a save older than the server copy just fetched is dropped and the
+    /// server copy returned as a conflict, so a slow device can't overwrite a newer edit.
+    private func rejectOlderSaves(_ syncEngine: CKSyncEngine) {
+        for (id, record) in outgoing {
+            guard let server = cache[id], let decoded = try? codec.decode(server), decoded.isNewer(than: record)
+            else { continue }
+            syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
+            outgoing[id] = nil
+            response.conflicts.append(decoded)
         }
     }
 

@@ -149,6 +149,13 @@ public struct SyncRecord: Equatable, Sendable, Codable {
 
     public var ref: RecordRef { RecordRef(type: type, name: name) }
 
+    /// Whether `self` is a strictly later edit than `other` (RFC 3339 ms Z strings sort as
+    /// times). A record without a stamp is never newer.
+    public func isNewer(than other: SyncRecord) -> Bool {
+        guard let mine = updatedAtUtc else { return false }
+        return mine > (other.updatedAtUtc ?? "")
+    }
+
     public var updatedAtUtc: String? {
         if case .string(let value) = fields["updatedAtUtc"] { return value }
         return nil

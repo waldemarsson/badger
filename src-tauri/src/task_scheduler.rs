@@ -214,7 +214,8 @@ pub async fn tasks_changed_later(app: &AppHandle, pool: &Pool<Sqlite>) {
     tasks_refreshed(app, pool).await;
 }
 
-/// [`tasks_changed`] without the sync nudge, for sync's own writes.
+/// For iCloud Sync's own writes. Local writes reach sync through the database triggers, so
+/// today this is [`tasks_changed`]; the separate name keeps inbound refreshes recognisable.
 pub async fn tasks_refreshed(app: &AppHandle, pool: &Pool<Sqlite>) {
     emit_changed(app);
     crate::tray::nudge();

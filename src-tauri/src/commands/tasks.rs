@@ -1317,8 +1317,18 @@ pub async fn complete_task(
     id: i64,
     app: AppHandle,
     pool: State<'_, Pool<Sqlite>>,
+    sync: State<'_, crate::cloud_sync::runner::CloudSync>,
 ) -> Result<TaskCompletion, AppError> {
     let done = inner_complete_task(id, local_now(), pool.inner()).await?;
+    // iCloud Sync sends the completion only once the Undo window has closed.
+    let sync_id: Option<String> = sqlx::query_scalar("SELECT SyncId FROM tasks WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool.inner())
+        .await?
+        .flatten();
+    if let Some(sync_id) = sync_id {
+        sync.hold(sync_id);
+    }
     tasks_changed_later(&app, pool.inner()).await;
     Ok(done)
 }

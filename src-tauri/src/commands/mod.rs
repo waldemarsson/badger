@@ -1,5 +1,6 @@
 // src-tauri/src/commands/mod.rs
 pub mod backup;
+pub mod cloud_sync;
 pub mod customers;
 pub mod folders;
 pub mod handovers;

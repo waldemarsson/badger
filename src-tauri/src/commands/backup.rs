@@ -856,10 +856,15 @@ pub async fn restore_data(
     app: tauri::AppHandle,
     pool: State<'_, Pool<Sqlite>>,
     semantic: State<'_, crate::semantic::SemanticState>,
+    sync: State<'_, crate::cloud_sync::runner::CloudSync>,
 ) -> Result<RestoreReport, AppError> {
+    // No sync pass may run against a half-restored database.
+    let pass = sync.pass.lock().await;
     let report = inner_restore_data(&json, &pool).await?;
+    drop(pass);
+    sync.nudge(); // pushes the restore (Mac-authoritative) to iCloud
     crate::commands::semantic::after_restore(semantic.inner(), pool.inner()).await;
-    crate::task_scheduler::tasks_changed(&app, pool.inner()).await; // nudges sync
+    crate::task_scheduler::tasks_changed(&app, pool.inner()).await;
     Ok(report)
 }
 

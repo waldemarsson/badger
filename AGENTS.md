@@ -11,7 +11,11 @@ cargo fmt --check
 npm run check                       # svelte-check + TypeScript
 npm run lint
 node --test tests/*.mjs             # frontend unit tests
+xcrun swift-format lint --strict -r shared/
+(cd shared/BadgerCloudKit && TZ=Pacific/Auckland swift test)
 ```
+
+On macOS every `cargo` build also compiles `shared/BadgerCloudKit` (`src-tauri/build.rs`), so it needs Xcode 27.
 
 Prettier is not enforced and many files predate it. Do not reformat files you did not otherwise change.
 
@@ -53,8 +57,9 @@ Gotchas:
 - **Errors** are `AppError` and reach the user as their display string, so write messages for the user (`"Title is required"`). Return `AppError::Custom` for validation and not-found errors; never panic in commands.
 - **Multi-step writes** go in a transaction (`pool.begin()`).
 - **Note write paths must also feed the semantic index.** Call the `*_and_queue` / `delete_note_and_evict` helpers in `commands/notes.rs` (not bare `inner_*`) from wrappers so the note is re-embedded; see `docs/architecture.md` (Semantic search).
-- **Task write paths must call `task_scheduler::tasks_changed(&app, pool)`** after committing (task and reminder commands, note wrappers that unlink or retitle linked tasks, restore). It emits `tasks-changed` and `reminders-changed`, recomputes the dock badge and nudges Apple Reminders sync; without it the UI and badge go stale until the next 30 s tick. Completion uses `tasks_changed_later` (the sync nudge waits out the Undo window; sync also skips completions younger than `UNDO_WINDOW_SECS`, so an undone completion never reaches the phone). See `docs/architecture.md` (Tasks).
-- **Sync's own writes must not nudge.** Code inside a sync pass uses `tasks_refreshed`, not `tasks_changed`, or it loops. Sync changes tasks behind the UI's back, so the runner emits the same events. EventKit code is `cfg(target_os = "macos")` and can't run here: put logic in the engine behind `ReminderStore` and test it with the fake. See `docs/architecture.md` (Apple Reminders sync).
+- **Task write paths must call `task_scheduler::tasks_changed(&app, pool)`** after committing (task and reminder commands, note wrappers that unlink or retitle linked tasks, restore). It emits `tasks-changed` and `reminders-changed` and recomputes the dock badge; without it the UI and badge go stale until the next 30 s tick. Completion uses `tasks_changed_later` and must also `hold` the task in `CloudSync` so iCloud Sync waits out the Undo window. See `docs/architecture.md` (Tasks).
+- **iCloud Sync tracks writes with SQLite triggers** (`db.rs`, `sync_triggers`), so ordinary write paths need no sync code. A new synced column must be added to its table's trigger column list, `cloud_sync/records.rs`, `shared/BadgerCloudKit/Sources/BadgerCloudKit/Schema.swift` and `cloudkit-schema.ckdb` (`SchemaDriftTests` catches the last two disagreeing). Writes made inside a sync pass run with `applying_remote` set and refresh the UI through `tasks_refreshed` and the runner's events. Test sync rules against `cloud_sync::fake::FakeTransport` (two `Device`s sharing a `FakeServer`); stamps in tests must be later than "now" or local triggers win.
+- **Never add `entitlements` to `tauri.conf.json`:** ad-hoc builds that claim iCloud entitlements are killed by macOS at launch. Release adds them in CI only (`docs/configuration.md`, macOS code signing). Locally, iCloud Sync reports `missingEntitlement`; that is expected.
 - **A write that moves a reminder's fire time (due date or time, offset, custom time) must call `reconcile_reminders` in the same transaction.** It re-arms a reminder whose new time is in the future and dismisses one in the past silently; skipping it either fires a stale time or notifies on a due-date edit.
 - **Semantic tests never download or load the model.** Use `FakeEmbedder` and `semantic::index::tests::ready_state`. Real-model tests are `#[ignore]`d; run them with `BADGER_MODEL_DIR=<dir> cargo test -p badger real_model -- --ignored --test-threads=1`.
 - **`ort` downloads ONNX Runtime from `cdn.pyke.io` at build time**, so the first build (and any clean `target/`) needs network. Never add `unwrap`/`expect` on tokenizer, inference or download paths: release is `panic = "abort"`.
@@ -112,7 +117,7 @@ Design language (follow existing pages before inventing):
 The iPhone app is under `ios/`; layout, test tiers and owner setup are in `docs/ios-setup.md`. Gates, in fail-fast order (CI runs the same):
 
 ```bash
-xcrun swift-format lint --strict -r ios/
+xcrun swift-format lint --strict -r ios/ shared/
 (cd ios/Packages/BadgerCore && TZ=Pacific/Auckland swift test)
 ios/scripts/test-ci-post-clone.sh
 xcodebuild test -project ios/Badger.xcodeproj -scheme Badger -testPlan BadgerCI \

@@ -30,7 +30,8 @@ In development, `.badger-dev/` lives at the repo root. The database file is crea
 | --- | --- |
 | `src-tauri/tauri.conf.json` | Tauri app metadata, build hooks, bundle targets, window config, icon list |
 | `vite.config.ts` | Frontend dev server port, strict-port behavior, optional Tauri host/HMR wiring, and SvelteKit config (static adapter with `index.html` fallback) |
-| `src-tauri/Info.plist` | Merged by Tauri into the app bundle: the Reminders usage strings that Apple Reminders sync needs (see `docs/architecture.md`, Apple Reminders sync) |
+| `src-tauri/Entitlements.plist` | Release-only iCloud entitlements (see macOS code signing below); holds no team ID |
+| `src-tauri/build.rs` | On macOS, builds `shared/BadgerCloudKit` with `swift build` and links it (needs Xcode 27 / Swift tools 6.4), plus clang's runtime for ONNX Runtime |
 | `.cargo/config.toml` | Forces SQLx offline mode |
 | `eslint.config.js` | Frontend linting rules and ignored generated/backend paths |
 | `ios/Badger.xcodeproj` | iOS app project and shared `Badger` scheme; test plans in `ios/TestPlans/` (see `docs/ios-setup.md`) |
@@ -81,7 +82,7 @@ Folder, encryption and retention are set in Settings › Backup & Restore and st
 
 `src-tauri/Cargo.toml` adds, for semantic search:
 
-- `ort` (pinned with `=`, default features off: `std`, `download-binaries`, `tls-rustls`, `api-22`) — ONNX Runtime bindings. **The `ort` build script downloads a prebuilt ONNX Runtime from `cdn.pyke.io` at build time**, so the first build, or any build with an empty `target/`, needs network access. The archive is checked against a SHA-256 shipped in `ort-sys` and unpacked to `~/Library/Caches/ort.pyke.io` (macOS) or `~/.cache/ort.pyke.io` (Linux); later builds reuse it, and release CI caches that directory. On the Linux dev host it is linked statically (no dylib to sign). On `aarch64-apple-darwin` (the release target) `ort` resolves its CoreML prebuilt (the session still runs on the CPU only); a local macOS build was checked by hand on 2026-11-07. That prebuilt targets macOS 13.4, so `tauri.conf.json` sets `minimumSystemVersion` to `13.4`, and its CoreML objects need `__isPlatformVersionAtLeast` from clang's runtime (`libclang_rt.osx.a`), which rustc does not link by default; `src-tauri/build.rs` links it on macOS targets (the release build failed without it once release LTO was on). The `=` pin is deliberate: `ort` 2.0 is still a release candidate, and Cargo's semver rules don't protect pre-releases, so `^2.0.0-rc.15` could pull a later rc with breaking API changes; bump it by hand
+- `ort` (pinned with `=`, default features off: `std`, `download-binaries`, `tls-rustls`, `api-22`) — ONNX Runtime bindings. **The `ort` build script downloads a prebuilt ONNX Runtime from `cdn.pyke.io` at build time**, so the first build, or any build with an empty `target/`, needs network access. The archive is checked against a SHA-256 shipped in `ort-sys` and unpacked to `~/Library/Caches/ort.pyke.io` (macOS) or `~/.cache/ort.pyke.io` (Linux); later builds reuse it, and release CI caches that directory. On the Linux dev host it is linked statically (no dylib to sign). On `aarch64-apple-darwin` (the release target) `ort` resolves its CoreML prebuilt (the session still runs on the CPU only); a local macOS build was checked by hand on 2026-11-07. That prebuilt targets macOS 13.4 (below the app's floor of 14.0, set for iCloud Sync), and its CoreML objects need `__isPlatformVersionAtLeast` from clang's runtime (`libclang_rt.osx.a`), which rustc does not link by default; `src-tauri/build.rs` links it on macOS targets (the release build failed without it once release LTO was on). The `=` pin is deliberate: `ort` 2.0 is still a release candidate, and Cargo's semver rules don't protect pre-releases, so `^2.0.0-rc.15` could pull a later rc with breaking API changes; bump it by hand
 - `tokenizers` (default features off, `fancy-regex`) — the model's tokenizer, pure Rust
 - `reqwest` (default features off, `rustls`) — the opt-in model download; GET only
 - `sha2` — verifies the downloaded files
@@ -97,21 +98,29 @@ The model itself is not bundled: it is downloaded at runtime from HuggingFace at
 ```json
 "macOS": {
   "signingIdentity": "-",
-  "minimumSystemVersion": "13.4"
+  "minimumSystemVersion": "14.0"
 }
 ```
 
-so local builds are signed ad-hoc and need no certificate. Release builds are signed with a self-signed certificate instead: `release.yml` imports it into a temporary keychain, marks it trusted for code signing, and passes its SHA-1 identity to `tauri build` through a `--config` override (`$RUNNER_TEMP/signing.conf.json`).
+so local builds are signed ad-hoc, need no certificate and claim no entitlements. macOS 14 is the floor because `CKSyncEngine` needs it. Never add `entitlements` to `tauri.conf.json`: ad-hoc code that claims the restricted iCloud entitlements is killed by macOS (AMFI) at launch. Without them, iCloud Sync reports that it needs a signed build.
 
-Why: macOS keys privacy permissions (notifications, Reminders) to the app's code-signing requirement. An ad-hoc requirement is the hash of that exact build, so every update looks like a new app and permissions reset. A certificate-based requirement stays the same across builds signed with the same certificate. It is not notarized, so a first manual `.dmg` install still needs the quarantine flag removed (see README); updates never get quarantined.
+Release builds are signed with a Developer ID Application certificate and notarized. `release.yml` imports the certificate into a temporary keychain, decodes the provisioning profile (it grants the iCloud entitlements), copies `src-tauri/Entitlements.plist` to `$RUNNER_TEMP` and adds `com.apple.application-identifier` and `com.apple.developer.team-identifier` from `APPLE_TEAM_ID` (the repo is public, so the team ID never lands in git), and passes identity, entitlements and `embedded.provisionprofile` to `tauri build` through a `--config` override. `tauri-action` notarizes with an App Store Connect API key written to `$RUNNER_TEMP/AuthKey_<key id>.p8` (`APPLE_API_KEY_PATH`). Signing material is deleted at the end of the job, even on failure.
 
-One-time setup (maintainer, on a Mac):
+Why Developer ID: CloudKit needs the entitlements, and macOS keys privacy permissions (notifications) to the code-signing requirement, which stays the same across builds signed by the same team. The first Developer ID release changes the requirement once (from the earlier self-signed builds), so macOS asks for notification permission again after that update. Notarized, the first `.dmg` install needs no quarantine workaround.
 
-1. Keychain Access → Certificate Assistant → Create a Certificate…: name `Badger Code Signing`, Identity Type `Self-Signed Root`, Certificate Type `Code Signing`. Optionally tick "Let me override defaults" and set a long validity (the default is one year; an expired certificate fails the release).
-2. In the login keychain, select the certificate together with its private key and export them as `badger-signing.p12` with a strong password. Back both up in a password manager.
-3. Add the GitHub Actions secrets `MACOS_CERTIFICATE` (`base64 -i badger-signing.p12 | pbcopy`) and `MACOS_CERTIFICATE_PASSWORD`. Never commit them. The release fails if either is missing.
+GitHub Actions secrets (never commit them; the release fails with an `::error::` naming each missing one, so a tag pushed early publishes nothing):
 
-Keep using the same certificate. A new certificate changes the signing requirement once, so macOS asks for permissions again after that update. The switch from ad-hoc is such a change too. To sign a local bundled build the same way, pass `--config '{"bundle":{"macOS":{"signingIdentity":"Badger Code Signing"}}}'` to `npm run tauri build`.
+| Secret | What |
+| --- | --- |
+| `MACOS_CERTIFICATE` | Developer ID Application certificate with its private key, `.p12`, base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | The `.p12` password |
+| `MACOS_PROVISIONING_PROFILE` | Developer ID provisioning profile for `io.github.narvallabs.badger` with iCloud (CloudKit, container `iCloud.io.github.narvallabs.badger`), base64 |
+| `APPLE_TEAM_ID` | The 10-character team ID (the same name the Xcode Cloud workflow uses) |
+| `APPLE_API_ISSUER` | App Store Connect API issuer ID |
+| `APPLE_API_KEY` | App Store Connect API key ID |
+| `APPLE_API_KEY_PRIVATE_KEY` | Contents of that key's `.p8` file |
+
+One-time setup (maintainer): in the Apple Developer portal, enable iCloud with the container on the `io.github.narvallabs.badger` App ID, create a Developer ID Application certificate and a Developer ID provisioning profile for the App ID, and an App Store Connect API key with Developer access; then add the secrets above. Deploy the CloudKit schema (`docs/ios-setup.md`) to Production before the first signed release.
 
 ### Updater and release signing
 

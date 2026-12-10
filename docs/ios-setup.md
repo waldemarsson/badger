@@ -1,6 +1,6 @@
 # iOS setup
 
-Badger for iPhone is a native SwiftUI app under `ios/`. It is a separate app from the macOS Tauri app; the two will share data through CloudKit (SWF-36/37). This page covers the layout, the test tiers and the one-time owner setup. Rules and gotchas for changing the code are in [`AGENTS.md`](../AGENTS.md) (iOS).
+Badger for iPhone is a native SwiftUI app under `ios/`. It is a separate app from the macOS Tauri app; the two share data through CloudKit (the Mac side is iCloud Sync, see `docs/architecture.md`; the iPhone side arrives with SWF-37). This page covers the layout, the test tiers and the one-time owner setup. Rules and gotchas for changing the code are in [`AGENTS.md`](../AGENTS.md) (iOS).
 
 ## Layout
 
@@ -14,7 +14,7 @@ ios/
   Packages/BadgerCore/       logic and view models; tested with `swift test`, no simulator
   ci_scripts/                Xcode Cloud hooks
   scripts/                   CI helpers
-shared/BadgerCloudKit/       CloudKit code shared with the Mac app (arrives with SWF-36)
+shared/BadgerCloudKit/       CloudKit records, codec and sync transport shared with the Mac app; `swift test`, no simulator
 ```
 
 Requires Xcode 27 with an iOS 27 simulator runtime. The deployment target is iOS 27.0.
@@ -25,8 +25,9 @@ Run from the repo root. Put a test in the lowest tier that can catch the bug.
 
 | Tier | Command | Simulator |
 | --- | --- | --- |
-| Format | `xcrun swift-format lint --strict -r ios/` | no |
+| Format | `xcrun swift-format lint --strict -r ios/ shared/` | no |
 | 1. Logic and view models | `cd ios/Packages/BadgerCore && TZ=Pacific/Auckland swift test` | no |
+| 1. CloudKit records and sync transport | `cd shared/BadgerCloudKit && TZ=Pacific/Auckland swift test` | no |
 | 2. Unit (bundle metadata) | `xcodebuild test -project ios/Badger.xcodeproj -scheme Badger -testPlan BadgerUnit -destination "platform=iOS Simulator,id=<UDID>"` | yes |
 | 3. PR CI: unit + UI smoke | same, with `-testPlan BadgerCI -parallel-testing-enabled NO` | yes |
 | 4. Screenshots (on demand) | same, with `-testPlan BadgerScreenshots`, then `xcrun xcresulttool export attachments --path <bundle>.xcresult --output-path <dir>` | yes |
@@ -58,4 +59,11 @@ CI_PRIMARY_REPOSITORY_PATH=/tmp/badger-copy APPLE_TEAM_ID=ABCDE12345 ios/ci_scri
 
 ### CloudKit schema
 
-The app uses the container `iCloud.io.github.narvallabs.badger` (`ios/Badger/Badger.entitlements`). Create it in the Apple Developer portal. Once SWF-36 adds a schema file, import it into the development environment with `xcrun cktool import-schema` (after saving a management token with `xcrun cktool save-token`), then deploy it to production in CloudKit Console (Deploy Schema Changes).
+The app uses the container `iCloud.io.github.narvallabs.badger` (`ios/Badger/Badger.entitlements`). Create it in the Apple Developer portal. The schema is `shared/BadgerCloudKit/cloudkit-schema.ckdb` (`SchemaDriftTests` fail when it and the code disagree). Import it into the development environment, after saving a management token with `xcrun cktool save-token`:
+
+```bash
+xcrun cktool import-schema --team-id <team ID> --container-id iCloud.io.github.narvallabs.badger \
+  --environment development --validate --file shared/BadgerCloudKit/cloudkit-schema.ckdb
+```
+
+Then deploy it to production in CloudKit Console (Deploy Schema Changes) before the first signed Mac release or TestFlight build. Debug builds of the Mac app use the zone `BadgerZoneDev`, release builds `BadgerZone`.

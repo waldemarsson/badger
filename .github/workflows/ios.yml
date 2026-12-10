@@ -1,0 +1,97 @@
+name: iOS
+
+# Only iOS paths: Mac-only Rust/Svelte changes never start a macOS simulator job. The push run
+# catches breakage from two PRs that each passed alone.
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'shared/BadgerCloudKit/**'
+      - '.swift-format'
+      - '.github/workflows/ios.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'shared/BadgerCloudKit/**'
+      - '.swift-format'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  # One job: unit and UI tests share a runner and a simulator. Cheap checks run first so a lint or
+  # logic failure reports before the slow simulator build and boot.
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    concurrency:
+      group: ios-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The factory builds with 27.2, so local and CI results agree. Fall back to the image default.
+      - name: Select Xcode 27.2
+        run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app
+          else
+            echo "::warning::Xcode 27.2 is not installed on this runner; using the image default"
+          fi
+          xcodebuild -version
+
+      - name: Lint Swift
+        run: xcrun swift-format lint --strict -r ios/
+
+      - name: Test BadgerCore
+        working-directory: ios/Packages/BadgerCore
+        env:
+          TZ: Pacific/Auckland
+        run: swift test
+
+      # Arrives with SWF-36; until then there is nothing to test.
+      - name: Test BadgerCloudKit
+        env:
+          TZ: Pacific/Auckland
+        run: |
+          if [ -f shared/BadgerCloudKit/Package.swift ]; then
+            (cd shared/BadgerCloudKit && swift test)
+          else
+            echo "shared/BadgerCloudKit not present; skipping"
+          fi
+
+      - name: Dry-run Xcode Cloud post-clone script
+        run: ios/scripts/test-ci-post-clone.sh
+
+      - name: Build, then boot the simulator
+        run: ios/scripts/ci-build-for-testing.sh
+
+      # Serial: with parallel clones, a UI test's app launch competes with the other clones on the
+      # runner and times out. Screenshots attached for review are skipped; failure screenshots are kept.
+      - name: Run tests (BadgerCI plan)
+        env:
+          TEST_RUNNER_BADGER_SKIP_SCREENSHOTS: '1'
+        run: >-
+          xcodebuild test-without-building
+          -project ios/Badger.xcodeproj
+          -scheme Badger
+          -testPlan BadgerCI
+          -destination "platform=iOS Simulator,id=$UDID"
+          -parallel-testing-enabled NO
+          -resultBundlePath ios-tests/ci.xcresult
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-tests.xcresult
+          path: ios-tests/
+          if-no-files-found: ignore
+
+      # A simulator left running makes the runner's orphan-process cleanup take minutes.
+      - name: Shut down the simulator
+        if: always() && env.UDID != ''
+        run: xcrun simctl shutdown "$UDID" || true

@@ -1,0 +1,4 @@
+# `xcode-27` is GitHub's hosted Xcode 27 runner pool (ios.yml), not a label actionlint knows.
+self-hosted-runner:
+  labels:
+    - xcode-27

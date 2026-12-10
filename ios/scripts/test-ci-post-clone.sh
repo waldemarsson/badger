@@ -42,8 +42,11 @@ run() {
     fi
 }
 
+# check <label> <command...>: passes when the command succeeds.
 check() {
-    if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; failures=$((failures + 1)); fi
+    local label=$1
+    shift
+    if "$@"; then echo "ok   $label"; else echo "FAIL $label"; failures=$((failures + 1)); fi
 }
 
 valid=ABCDE12345
@@ -51,14 +54,14 @@ valid=ABCDE12345
 copy
 run "valid ID" pass "$valid"
 pbx="$work/repo/ios/Badger.xcodeproj/project.pbxproj"
-check "0 placeholders left" '[ "$(grep -cF "$placeholder" "$pbx" || true)" -eq 0 ]'
-check "all $expected configs patched" '[ "$(grep -cF "DEVELOPMENT_TEAM = $valid;" "$pbx")" -eq "$expected" ]'
+check "0 placeholders left" [ "$(grep -cF "$placeholder" "$pbx" || true)" -eq 0 ]
+check "all $expected configs patched" [ "$(grep -cF "DEVELOPMENT_TEAM = $valid;" "$pbx")" -eq "$expected" ]
 run "already patched" fail "$valid"
 
 for bad in abc ABCDE123456 abcde12345 "ABCDE 1234" ""; do
     copy
     run "malformed '${bad}'" fail "$bad"
-    check "malformed '${bad}' left project untouched" 'cmp -s "$pbx" "$repo_root/ios/Badger.xcodeproj/project.pbxproj"'
+    check "malformed '${bad}' left project untouched" cmp -s "$pbx" "$repo_root/ios/Badger.xcodeproj/project.pbxproj"
 done
 
 copy

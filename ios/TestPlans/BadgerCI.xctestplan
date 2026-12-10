@@ -1,0 +1,37 @@
+{
+  "configurations" : [
+    {
+      "id" : "4A9D6283-E8CD-4834-9AEB-4E47F3E12C24",
+      "name" : "Default",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "TZ",
+        "value" : "Pacific/Auckland"
+      }
+    ]
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Badger.xcodeproj",
+        "identifier" : "16AB9360B13A513D650D09D9",
+        "name" : "BadgerTests"
+      }
+    },
+    {
+      "skippedTests" : [
+        "VisualEvidenceUITests"
+      ],
+      "target" : {
+        "containerPath" : "container:Badger.xcodeproj",
+        "identifier" : "399F9FF9EEFFB5478ED46952",
+        "name" : "BadgerUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

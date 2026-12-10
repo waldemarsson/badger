@@ -1,0 +1,27 @@
+{
+  "configurations" : [
+    {
+      "id" : "8F06EE07-B4F1-4DA9-A03D-09BFB8917319",
+      "name" : "Default",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "environmentVariableEntries" : [
+      {
+        "key" : "TZ",
+        "value" : "Pacific/Auckland"
+      }
+    ]
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:Badger.xcodeproj",
+        "identifier" : "16AB9360B13A513D650D09D9",
+        "name" : "BadgerTests"
+      }
+    }
+  ],
+  "version" : 1
+}

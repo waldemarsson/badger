@@ -10,10 +10,21 @@ permissions:
 jobs:
   # The AGENTS.md gates. A tag publishes nothing unless they all pass.
   gates:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # shared/BadgerCloudKit needs swift-tools-version 6.4, and build.rs compiles it in
+      # every cargo invocation. Same as ios.yml; falls back to the image default.
+      - name: Select Xcode 27.2
+        run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app
+          else
+            echo "::warning::Xcode 27.2 is not installed on this runner; using the image default"
+          fi
+          xcodebuild -version
 
       # Installed apps only accept updates signed by the key behind this pubkey; the
       # placeholder verifies nothing, so never ship it.
@@ -70,14 +81,31 @@ jobs:
       - name: Frontend unit tests
         run: node --test tests/*.mjs
 
+      - name: Test BadgerCloudKit
+        working-directory: shared/BadgerCloudKit
+        env:
+          TZ: Pacific/Auckland
+        run: swift test
+
   release-macos:
     needs: gates
-    runs-on: macos-26
+    runs-on: xcode-27
     permissions:
       contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # shared/BadgerCloudKit needs swift-tools-version 6.4, and build.rs compiles it in
+      # every cargo invocation. Same as ios.yml; falls back to the image default.
+      - name: Select Xcode 27.2
+        run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app
+          else
+            echo "::warning::Xcode 27.2 is not installed on this runner; using the image default"
+          fi
+          xcodebuild -version
 
       # The bundle takes its version from tauri.conf.json, so a tag that
       # disagrees would ship a mislabelled app. Accept v<version> or
@@ -117,24 +145,34 @@ jobs:
           key: ort-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ort-${{ runner.os }}-
 
-      # Signs with the self-signed "Badger Code Signing" certificate instead of ad-hoc, so
-      # macOS keeps privacy permissions (notifications, Reminders) across updates. The
-      # identity goes in through a --config override; tauri.conf.json stays ad-hoc for
-      # local builds. Secret names avoid APPLE_CERTIFICATE so Tauri doesn't import twice.
-      - name: Import code-signing certificate
+      # Developer ID signing with the iCloud entitlements and the provisioning profile that
+      # grants them, all passed through a --config override: tauri.conf.json stays ad-hoc
+      # without entitlements for local builds. The team ID only exists here, from a secret
+      # (public repo). Secret names avoid APPLE_CERTIFICATE so Tauri doesn't import twice.
+      - name: Prepare Developer ID signing and notarization
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_PRIVATE_KEY: ${{ secrets.APPLE_API_KEY_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [[ -z "$MACOS_CERTIFICATE" || -z "$MACOS_CERTIFICATE_PASSWORD" ]]; then
-            echo "::error::MACOS_CERTIFICATE and MACOS_CERTIFICATE_PASSWORD secrets must be set (see docs/configuration.md)"
-            exit 1
-          fi
+          missing=0
+          for name in MACOS_CERTIFICATE MACOS_CERTIFICATE_PASSWORD MACOS_PROVISIONING_PROFILE \
+              APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PRIVATE_KEY; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::The $name secret must be set (see docs/configuration.md)"
+              missing=1
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then exit 1; fi
+
           keychain="$RUNNER_TEMP/badger-signing.keychain-db"
           keychain_password=$(openssl rand -hex 24)
           p12="$RUNNER_TEMP/badger-signing.p12"
-          pem="$RUNNER_TEMP/badger-signing.pem"
           printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$p12"
           security create-keychain -p "$keychain_password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
@@ -143,19 +181,34 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
           read -r -a existing <<< "$(security list-keychains -d user | tr -d '"' | tr '\n' ' ')"
           security list-keychains -d user -s "$keychain" "${existing[@]}"
-          # A self-signed certificate is untrusted until marked trusted for code signing.
-          # The temporary keychain holds only this certificate.
-          security find-certificate -a -p "$keychain" > "$pem"
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$pem"
-          rm -f "$p12" "$pem"
-          # -v lists only valid identities, so this also proves the trust step worked.
-          identity=$(security find-identity -v -p codesigning "$keychain" | awk 'NR==1 && $2 ~ /^[0-9A-F]{40}$/ {print $2}')
+          rm -f "$p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" \
+            | awk '/"Developer ID Application: / && $2 ~ /^[0-9A-F]{40}$/ {print $2; exit}')
           if [[ -z "$identity" ]]; then
-            echo "::error::No valid code-signing identity in the imported certificate"
-            security find-identity -p codesigning "$keychain"
+            echo "::error::MACOS_CERTIFICATE holds no valid Developer ID Application identity"
             exit 1
           fi
-          jq -n --arg id "$identity" '{bundle: {macOS: {signingIdentity: $id}}}' > "$RUNNER_TEMP/signing.conf.json"
+
+          profile="$RUNNER_TEMP/embedded.provisionprofile"
+          printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+
+          bundle_id=$(jq -r .identifier src-tauri/tauri.conf.json)
+          entitlements="$RUNNER_TEMP/Entitlements.plist"
+          cp src-tauri/Entitlements.plist "$entitlements"
+          /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.application-identifier string $APPLE_TEAM_ID.$bundle_id" \
+            -c "Add :com.apple.developer.team-identifier string $APPLE_TEAM_ID" \
+            "$entitlements" > /dev/null
+          plutil -lint "$entitlements" > /dev/null
+
+          # tauri-action notarizes with an App Store Connect API key read from this file.
+          key_path="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          printf '%s\n' "$APPLE_API_KEY_PRIVATE_KEY" > "$key_path"
+          echo "APPLE_API_KEY_PATH=$key_path" >> "$GITHUB_ENV"
+
+          jq -n --arg id "$identity" --arg ent "$entitlements" --arg profile "$profile" \
+            '{bundle: {macOS: {signingIdentity: $id, entitlements: $ent, files: {"embedded.provisionprofile": $profile}}}}' \
+            > "$RUNNER_TEMP/signing.conf.json"
 
       # Also signs the updater bundle (Badger.app.tar.gz + .sig) and uploads latest.json,
       # whose version comes from tauri.conf.json.
@@ -165,9 +218,17 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         with:
           args: --target aarch64-apple-darwin --config ${{ runner.temp }}/signing.conf.json
           tagName: ${{ github.ref_name }}
           releaseName: Badger ${{ github.ref_name }}
           releaseDraft: false
           prerelease: false
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/embedded.provisionprofile" "$RUNNER_TEMP/Entitlements.plist"
+          security delete-keychain "$RUNNER_TEMP/badger-signing.keychain-db" 2>/dev/null || true

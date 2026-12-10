@@ -4,6 +4,7 @@
 
 - Node.js for the SvelteKit and Tauri frontend toolchain
 - Rust stable with Cargo for the Tauri backend
+- On macOS, Xcode 27 (Swift tools 6.4): every `cargo` build compiles `shared/BadgerCloudKit` for iCloud Sync (`src-tauri/build.rs`)
 - macOS if you want to run the packaged desktop app outside a container
 
 ## First-time setup

@@ -10,9 +10,7 @@ use serde::Serialize;
 use sqlx::{Pool, Sqlite};
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::commands::tasks::{
-    inner_count_overdue, inner_fire_due, DueRun, FiredReminder, UNDO_WINDOW_SECS,
-};
+use crate::commands::tasks::{inner_count_overdue, inner_fire_due, DueRun, FiredReminder};
 use crate::recurrence::local_now;
 
 /// Emitted (no payload) whenever tasks may have changed: edited, completed, synced, removed
@@ -96,9 +94,8 @@ pub trait TaskSink {
 }
 
 /// One scheduler step: send due reminders, notify (unless the window is focused, where the
-/// toasts cover it, and leaving out reminders the phone alarms for through Apple Reminders
-/// sync), announce the change (sent or reconciled reminders), and recompute the badge. Never fails: errors are logged and
-/// the next tick retries. Returns how many reminders were sent.
+/// toasts cover it), announce the change (sent or reconciled reminders), and recompute the
+/// badge. Never fails: errors are logged and the next tick retries. Returns how many reminders were sent.
 pub async fn tick(pool: &Pool<Sqlite>, now: chrono::NaiveDateTime, sink: &impl TaskSink) -> usize {
     let DueRun { fired, reconciled } = match inner_fire_due(pool, now).await {
         Ok(run) => run,
@@ -108,13 +105,7 @@ pub async fn tick(pool: &Pool<Sqlite>, now: chrono::NaiveDateTime, sink: &impl T
         }
     };
     if !fired.is_empty() && !sink.main_window_focused() {
-        let on_phone = crate::apple_sync::phone_alarms_cover(pool, &fired).await;
-        let notify: Vec<FiredReminder> = fired
-            .iter()
-            .filter(|f| !on_phone.contains(&f.reminder_id))
-            .cloned()
-            .collect();
-        if let Some(n) = notification_for(&notify) {
+        if let Some(n) = notification_for(&fired) {
             sink.notify(&n);
         }
     }
@@ -211,25 +202,20 @@ pub fn open_tasks(app: &AppHandle, task_id: Option<i64>) {
     }
 }
 
-/// Tells the frontend that tasks changed, recomputes the dock badge and nudges Apple
-/// Reminders sync. Called by every wrapper that changes tasks or their reminders (and by
+/// Tells the frontend that tasks changed and recomputes the dock badge. Called by every wrapper that changes tasks or their reminders (and by
 /// cascades: note delete, restore). Never fails: the change has committed, so problems are
 /// logged.
 pub async fn tasks_changed(app: &AppHandle, pool: &Pool<Sqlite>) {
     tasks_refreshed(app, pool).await;
-    crate::apple_sync::runner::nudge(app);
 }
 
-/// [`tasks_changed`] for a completion: the sync nudge comes once the Undo window has closed
-/// (sync also holds back completions younger than it), so an undone completion never
-/// reaches the phone.
+/// [`tasks_changed`] for a completion.
 pub async fn tasks_changed_later(app: &AppHandle, pool: &Pool<Sqlite>) {
     tasks_refreshed(app, pool).await;
-    let delay = Duration::from_secs(u64::try_from(UNDO_WINDOW_SECS).unwrap_or(5) + 1);
-    crate::apple_sync::runner::nudge_after(app, delay);
 }
 
-/// [`tasks_changed`] without the sync nudge, for sync's own writes.
+/// For iCloud Sync's own writes. Local writes reach sync through the database triggers, so
+/// today this is [`tasks_changed`]; the separate name keeps inbound refreshes recognisable.
 pub async fn tasks_refreshed(app: &AppHandle, pool: &Pool<Sqlite>) {
     emit_changed(app);
     crate::tray::nudge();

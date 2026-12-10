@@ -69,8 +69,6 @@ pub struct Task {
     pub customer_name: Option<String>,
     pub note_id: Option<i64>,
     pub note_title: Option<String>,
-    /// "Keep off phone": never synced to Apple Reminders. Repeating tasks never sync either.
-    pub mac_only: bool,
     pub created_at: String,
     pub updated_at: String,
     /// By fire time (reminders without one last), then id.
@@ -114,7 +112,6 @@ pub(crate) struct TaskRow {
     pub customer_name: Option<String>,
     pub note_id: Option<i64>,
     pub note_title: Option<String>,
-    pub mac_only: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -149,7 +146,6 @@ const SELECT_TASKS: &str = "SELECT t.id,
         c.Name        AS customer_name,
         n.id          AS note_id,
         n.Title       AS note_title,
-        t.MacOnly     AS mac_only,
         t.CreatedAt   AS created_at,
         t.UpdatedAt   AS updated_at
  FROM tasks t
@@ -193,9 +189,6 @@ pub struct TaskInput {
     pub issue_id: Option<i64>,
     #[serde(default)]
     pub note_id: Option<i64>,
-    /// "Keep off phone". Create: missing = synced. Update: missing keeps the current value.
-    #[serde(default)]
-    pub mac_only: Option<bool>,
 }
 
 impl Default for TaskInput {
@@ -210,7 +203,6 @@ impl Default for TaskInput {
             month_day: None,
             issue_id: None,
             note_id: None,
-            mac_only: None,
         }
     }
 }
@@ -244,6 +236,10 @@ pub struct TaskUndo {
     pub task_id: i64,
     /// `UpdatedAt` written by the completion: undo applies only while it's unchanged.
     pub completed_updated_at: String,
+    /// `UpdatedAtUtc` after the completion: iCloud Sync may change the task without
+    /// touching `UpdatedAt`'s text, so undo checks this too. Missing in older snapshots.
+    #[serde(default)]
+    pub completed_updated_at_utc: Option<String>,
     /// What the completion left (`Done`, `DueDate`): undo also requires the task to still
     /// look like that, so the same undo never applies twice.
     pub completed_done: bool,
@@ -571,7 +567,6 @@ fn to_task(row: TaskRow, reminders: &[ReminderRow]) -> Task {
         customer_name: row.customer_name,
         note_id: row.note_id,
         note_title: row.note_title,
-        mac_only: row.mac_only,
         created_at: row.created_at,
         updated_at: row.updated_at,
         reminders: list,
@@ -737,8 +732,8 @@ pub async fn inner_create_task(
     let rule = rule.as_ref();
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO tasks (Title, Notes, Done, DueDate, DueTime, Repeat, Weekdays, MonthDay, \
-             IssueId, NoteId, MacOnly, CreatedAt, UpdatedAt) \
-         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             IssueId, NoteId, CreatedAt, UpdatedAt) \
+         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&title)
     .bind(clean_notes(input.notes.as_deref()))
@@ -749,7 +744,6 @@ pub async fn inner_create_task(
     .bind(month_day_column(rule))
     .bind(input.issue_id)
     .bind(input.note_id)
-    .bind(input.mac_only.unwrap_or(false))
     .bind(&ts)
     .bind(&ts)
     .fetch_one(&mut *tx)
@@ -763,8 +757,7 @@ pub async fn inner_create_task(
     Ok(task)
 }
 
-/// Replaces title, notes, due, repeat and links (`None` unlinks); "Keep off phone" only when
-/// given. Reminders whose time moved re-arm or are dismissed silently (D20).
+/// Replaces title, notes, due, repeat and links (`None` unlinks). Reminders whose time moved re-arm or are dismissed silently (D20).
 pub async fn inner_update_task(
     id: i64,
     input: &TaskInput,
@@ -780,8 +773,7 @@ pub async fn inner_update_task(
     let rule = rule.as_ref();
     let result = sqlx::query(
         "UPDATE tasks SET Title = ?, Notes = ?, DueDate = ?, DueTime = ?, Repeat = ?, \
-             Weekdays = ?, MonthDay = ?, IssueId = ?, NoteId = ?, \
-             MacOnly = COALESCE(?, MacOnly), UpdatedAt = ? \
+             Weekdays = ?, MonthDay = ?, IssueId = ?, NoteId = ?, UpdatedAt = ? \
          WHERE id = ?",
     )
     .bind(&title)
@@ -793,7 +785,6 @@ pub async fn inner_update_task(
     .bind(month_day_column(rule))
     .bind(input.issue_id)
     .bind(input.note_id)
-    .bind(input.mac_only)
     .bind(stamp())
     .bind(id)
     .execute(&mut *tx)
@@ -856,10 +847,16 @@ pub async fn inner_complete_task(
         }
     }
     let task = get_task_in(id, &mut tx).await?;
+    let completed_updated_at_utc: Option<String> =
+        sqlx::query_scalar("SELECT UpdatedAtUtc FROM tasks WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     tx.commit().await?;
     let undo = TaskUndo {
         task_id: id,
         completed_updated_at: ts,
+        completed_updated_at_utc,
         completed_done: task.done,
         completed_due_date: task.due_date.clone(),
         done: row.done,
@@ -901,7 +898,8 @@ pub async fn inner_undo_complete_task(
     let mut tx = pool.begin().await?;
     let result = sqlx::query(
         "UPDATE tasks SET Done = ?, CompletedAt = ?, DueDate = ?, DueTime = ?, UpdatedAt = ? \
-         WHERE id = ? AND UpdatedAt = ? AND Done = ? AND DueDate IS ?",
+         WHERE id = ? AND UpdatedAt = ? AND Done = ? AND DueDate IS ? \
+             AND (? IS NULL OR UpdatedAtUtc IS ?)",
     )
     .bind(undo.done)
     .bind(&undo.completed_at)
@@ -912,6 +910,8 @@ pub async fn inner_undo_complete_task(
     .bind(&undo.completed_updated_at)
     .bind(undo.completed_done)
     .bind(&undo.completed_due_date)
+    .bind(&undo.completed_updated_at_utc)
+    .bind(&undo.completed_updated_at_utc)
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
@@ -952,8 +952,8 @@ pub async fn inner_reopen_task(
     Ok(task)
 }
 
-/// [`inner_reopen_task`]'s writes, on the caller's transaction (sync reuses them). A task that
-/// is already open is left alone.
+/// [`inner_reopen_task`]'s writes, on the caller's transaction. A task that is already open
+/// is left alone.
 pub(crate) async fn reopen_in(
     id: i64,
     now: NaiveDateTime,
@@ -985,25 +985,7 @@ pub(crate) async fn reopen_in(
     Ok(())
 }
 
-/// [`inner_complete_task`] for a one-off on the caller's transaction (sync applies a phone
-/// completion with it). Repeating tasks never sync, so they aren't handled here.
-pub(crate) async fn complete_in(
-    id: i64,
-    now: NaiveDateTime,
-    conn: &mut SqliteConnection,
-) -> Result<(), AppError> {
-    sqlx::query(
-        "UPDATE tasks SET Done = 1, CompletedAt = ?, UpdatedAt = ? WHERE id = ? AND Done = 0",
-    )
-    .bind(format_timestamp(now))
-    .bind(stamp())
-    .bind(id)
-    .execute(conn)
-    .await?;
-    Ok(())
-}
-
-/// Deletes a task and (by cascade) its reminders. Its phone item goes on the next sync pass.
+/// Deletes a task and (by cascade) its reminders.
 pub async fn inner_delete_task(id: i64, pool: &Pool<Sqlite>) -> Result<(), AppError> {
     let result = sqlx::query("DELETE FROM tasks WHERE id = ?")
         .bind(id)
@@ -1335,8 +1317,18 @@ pub async fn complete_task(
     id: i64,
     app: AppHandle,
     pool: State<'_, Pool<Sqlite>>,
+    sync: State<'_, crate::cloud_sync::runner::CloudSync>,
 ) -> Result<TaskCompletion, AppError> {
     let done = inner_complete_task(id, local_now(), pool.inner()).await?;
+    // iCloud Sync sends the completion only once the Undo window has closed.
+    let sync_id: Option<String> = sqlx::query_scalar("SELECT SyncId FROM tasks WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool.inner())
+        .await?
+        .flatten();
+    if let Some(sync_id) = sync_id {
+        sync.hold(sync_id);
+    }
     tasks_changed_later(&app, pool.inner()).await;
     Ok(done)
 }

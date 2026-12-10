@@ -1,0 +1,139 @@
+import Foundation
+
+/// An in-memory iCloud database shared by any number of `FakeCloudKitTransport` clients.
+public actor FakeCloudKitServer {
+    struct Stored {
+        var record: SyncRecord
+        var tag: Int
+    }
+
+    enum Change {
+        case save(RecordRef)
+        case delete(RecordRef)
+
+        var ref: RecordRef {
+            switch self {
+            case .save(let ref), .delete(let ref): return ref
+            }
+        }
+    }
+
+    var records: [RecordRef: Stored] = [:]
+    /// Change log; a client's cursor is an index into it.
+    var log: [Change] = []
+    private var nextTag = 1
+
+    public init() {}
+
+    public var allRecords: [SyncRecord] {
+        records.values.map(\.record).sorted { ($0.type.rawValue, $0.name) < ($1.type.rawValue, $1.name) }
+    }
+
+    /// Saves as another device would, bypassing conflict checks.
+    public func put(_ record: SyncRecord) {
+        _ = store(record)
+    }
+
+    public func remove(_ ref: RecordRef) {
+        records[ref] = nil
+        log.append(.delete(ref))
+    }
+
+    func store(_ record: SyncRecord) -> Int {
+        let tag = nextTag
+        nextTag += 1
+        records[record.ref] = Stored(record: record, tag: tag)
+        log.append(.save(record.ref))
+        return tag
+    }
+
+    func changes(after cursor: Int) -> ArraySlice<Change> {
+        log.dropFirst(min(cursor, log.count))
+    }
+}
+
+/// A `CloudKitTransport` over `FakeCloudKitServer`, with the same semantics as the live one:
+/// cursors in `stateSerialization`, fetched changes in batches, and conflicts on stale change tags.
+public actor FakeCloudKitTransport: CloudKitTransport {
+    struct State: Codable {
+        var cursor: Int
+    }
+
+    public let server: FakeCloudKitServer
+    public let batchSize: Int
+    public var status: AccountStatus = .available
+    /// Change tags this client has seen, like the live transport's cache of server records.
+    private var knownTags: [RecordRef: Int] = [:]
+
+    public init(server: FakeCloudKitServer = FakeCloudKitServer(), batchSize: Int = 400) {
+        self.server = server
+        self.batchSize = max(1, batchSize)
+    }
+
+    public func setStatus(_ status: AccountStatus) {
+        self.status = status
+    }
+
+    public func accountStatus() async -> AccountStatus { status }
+
+    public func sync(_ request: SyncRequest) async throws -> SyncResponse {
+        guard status == .available else { throw TransportError.unavailable(status) }
+        var cursor = try Self.decodeState(request.stateSerialization)
+        var response = SyncResponse()
+
+        let pending = await server.changes(after: cursor)
+        let batch = pending.prefix(batchSize)
+        cursor += batch.count
+        response.moreComing = pending.count > batch.count
+        var latest: [RecordRef: FakeCloudKitServer.Change] = [:]
+        var order: [RecordRef] = []
+        for change in batch {
+            if latest[change.ref] == nil { order.append(change.ref) }
+            latest[change.ref] = change
+        }
+        for ref in order {
+            switch latest[ref] {
+            case .save:
+                if let stored = await server.records[ref] {
+                    knownTags[ref] = stored.tag
+                    response.fetched.append(stored.record)
+                }
+            case .delete:
+                knownTags[ref] = nil
+                response.deleted.append(ref)
+            case nil:
+                break
+            }
+        }
+
+        for record in request.saves {
+            let current = await server.records[record.ref]
+            if let current, current.tag != knownTags[record.ref] || current.record.isNewer(than: record) {
+                knownTags[record.ref] = current.tag
+                response.conflicts.append(current.record)
+                continue
+            }
+            knownTags[record.ref] = await server.store(record)
+            response.saved.append(record.ref)
+        }
+        for ref in request.deletes {
+            await server.remove(ref)
+            knownTags[ref] = nil
+        }
+
+        response.stateSerialization = try Self.encodeState(cursor)
+        return response
+    }
+
+    static func decodeState(_ serialization: String?) throws -> Int {
+        guard let serialization else { return 0 }
+        guard let data = Data(base64Encoded: serialization) else {
+            throw TransportError.failed("Unreadable sync state")
+        }
+        return try JSONDecoder().decode(State.self, from: data).cursor
+    }
+
+    static func encodeState(_ cursor: Int) throws -> String {
+        try JSONEncoder().encode(State(cursor: cursor)).base64EncodedString()
+    }
+}

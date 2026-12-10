@@ -22,18 +22,18 @@
   import { palette } from '#lib/palette-state.svelte.js';
   import { formatHours, parseDailyTarget } from '#lib/today.js';
   import { formatBytes } from '#lib/notes.js';
-  import type { SearchIndexStats, SemanticStatus } from '#lib/types.js';
+  import type { CloudSyncStatus, SearchIndexStats, SemanticStatus } from '#lib/types.js';
   import { page } from '$app/state';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { downloadPercent, semanticStatusLabel } from '#lib/semantic.js';
   import { refreshSemanticStatus, semantic } from '#lib/semantic-state.svelte.js';
+  import { cloudSyncLabel, cloudSyncState, lastSyncedText } from '#lib/cloud-sync.js';
+  import { cloudSync, inbound } from '#lib/cloud-sync-state.svelte.js';
+  import Cloud from '@lucide/svelte/icons/cloud';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { getVersion } from '@tauri-apps/api/app';
   import { checkForUpdate, updater } from '#lib/updater-state.svelte.js';
-  import { listen } from '@tauri-apps/api/event';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import type { AppleSyncStatus, RestoreReport } from '#lib/types.js';
-  import { APPLE_SYNC_STATUS_EVENT, appleSyncPill, formatLastSync, skippedSummary } from '#lib/apple-sync.js';
-  import { clock } from '#lib/tasks-state.svelte.js';
+  import type { RestoreReport } from '#lib/types.js';
 
   type Tab = 'customers' | 'preferences' | 'backup' | 'dev';
   let activeTab = $state<Tab>('customers');
@@ -50,15 +50,7 @@
       .then((s) => (globalShortcut = s))
       .catch(() => {});
     getVersion().then((v) => (appVersion = v)).catch(() => {});
-    void loadAppleSync();
-    let disposed = false;
-    let stopAppleSync: (() => void) | null = null;
-    listen(APPLE_SYNC_STATUS_EVENT, () => void loadAppleSync())
-      .then((stop) => (disposed ? stop() : (stopAppleSync = stop)))
-      .catch(() => {});
     return () => {
-      disposed = true;
-      stopAppleSync?.();
       palette.recording = false;
     };
   });
@@ -139,43 +131,6 @@
     node.focus();
   }
 
-  // ── Apple Reminders sync ──────────────────────────────────────────────────────
-  // Status from get_apple_sync_status, re-read on Rust's status events; actions reply with a fresh one.
-  type AppleSyncAction = 'toggle' | 'access' | 'sync' | 'recreate' | 'delete';
-  let appleSync = $state<AppleSyncStatus | null>(null);
-  let appleSyncBusy = $state<'' | AppleSyncAction>('');
-  let appleSyncError = $state('');
-  let confirmingDeleteAnyway = $state(false);
-  const appleSyncState = $derived(appleSync ? appleSyncPill(appleSync) : null);
-  const accessLabels = {
-    granted: 'Granted',
-    not_determined: 'Not asked yet',
-    denied: 'Denied in System Settings',
-    restricted: 'Restricted on this Mac',
-    unsupported: 'Not available',
-  } as const;
-
-  async function loadAppleSync() {
-    try {
-      appleSync = await invoke<AppleSyncStatus>('get_apple_sync_status');
-    } catch (e) {
-      appleSyncError = String(e);
-    }
-  }
-
-  async function appleSyncAction(kind: AppleSyncAction, command: string, args?: Record<string, unknown>) {
-    appleSyncBusy = kind;
-    appleSyncError = '';
-    try {
-      appleSync = await invoke<AppleSyncStatus>(command, args);
-    } catch (e) {
-      appleSyncError = String(e);
-    } finally {
-      appleSyncBusy = '';
-      confirmingDeleteAnyway = false;
-    }
-  }
-
   // ── Updates ───────────────────────────────────────────────────────────────────
   // The launch check (root layout) may already have found one; install_update only
   // returns on failure, because on success Badger restarts.
@@ -206,11 +161,41 @@
     }
   }
 
+  // ── iCloud Sync ───────────────────────────────────────────────────────────────
+  // Status comes from the shared store (the layout follows its events). Turning it on
+  // fails inline with the reason (no iCloud account, a build without the entitlement).
+  let cloudBusy = $state<'' | 'on' | 'off' | 'sync'>('');
+  let cloudError = $state('');
+  const cloudStatus = $derived(cloudSync.status);
+  const cloudState = $derived(cloudStatus ? cloudSyncState(cloudStatus) : null);
+
+  async function cloudAction(kind: 'on' | 'off' | 'sync') {
+    cloudBusy = kind;
+    cloudError = '';
+    try {
+      cloudSync.status = kind === 'sync'
+        ? await invoke<CloudSyncStatus>('sync_cloud_now')
+        : await invoke<CloudSyncStatus>('set_cloud_sync_enabled', { enabled: kind === 'on' });
+    } catch (e) {
+      cloudError = String(e);
+    } finally {
+      cloudBusy = '';
+    }
+  }
+
   // ── Hours target ──────────────────────────────────────────────────────────────
   let dailyTarget = $state('');
   let savedDailyTarget = $state<number | null>(null);
   let dailyTargetState = $state<'loading' | 'idle' | 'saving' | 'saved'>('loading');
   let dailyTargetError = $state('');
+
+  // Changed on another device (iCloud Sync): show it unless a new value is being typed.
+  let seenSettings = inbound.settings;
+  $effect(() => {
+    if (inbound.settings === seenSettings) return;
+    seenSettings = inbound.settings;
+    if (savedDailyTarget === null || dailyTarget === formatHours(savedDailyTarget)) void loadDailyTarget();
+  });
 
   async function loadDailyTarget() {
     try {
@@ -617,6 +602,58 @@
         {/if}
       </section>
 
+      <section class="panel-card mt-4 space-y-4" aria-labelledby="cloud-sync-title">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="cloud-sync-title" class="panel-title">iCloud Sync</h2>
+            <p class="panel-copy">Keeps tasks, reminders, notes, folders, handovers, the scratchpad, appearance and the hours target the same on this Mac and Badger on your iPhone, through your private iCloud. Time entries, customers and projects stay on this Mac.</p>
+          </div>
+          {#if cloudStatus && cloudState}
+            <span
+              class="semantic-pill"
+              class:semantic-pill-ready={cloudState === 'synced'}
+              class:semantic-pill-busy={cloudState === 'syncing'}
+              class:semantic-pill-error={cloudState === 'error'}
+              role="status"
+            >{cloudSyncLabel(cloudStatus)}</span>
+          {/if}
+        </div>
+
+        {#if !cloudStatus}
+          <p class="text-sm text-slate-500 dark:text-neutral-400">Loading…</p>
+        {:else}
+          {#if cloudState === 'error'}
+            <div class="alert-panel alert-error" role="alert">
+              <p class="alert-error-title">iCloud Sync couldn't finish</p>
+              <p class="alert-error-copy">{cloudStatus.error} Changes stay on this Mac and sync once it works again.</p>
+            </div>
+          {/if}
+
+          {#if cloudStatus.enabled}
+            <p class="text-sm text-slate-500 dark:text-neutral-400">{lastSyncedText(cloudStatus.last_sync_at)}</p>
+          {/if}
+
+          <div class="flex flex-wrap items-center gap-2">
+            {#if cloudStatus.enabled}
+              <button type="button" class="btn-primary gap-1.5" onclick={() => cloudAction('sync')} disabled={cloudBusy !== '' || cloudStatus.syncing}>
+                <RefreshCw size={16} class={cloudBusy === 'sync' || cloudStatus.syncing ? 'animate-spin' : ''} /> {cloudBusy === 'sync' || cloudStatus.syncing ? 'Syncing…' : 'Sync now'}
+              </button>
+              <button type="button" class="btn-secondary" onclick={() => cloudAction('off')} disabled={cloudBusy !== ''}>
+                {cloudBusy === 'off' ? 'Turning off…' : 'Turn off'}
+              </button>
+            {:else}
+              <button type="button" class="btn-primary gap-1.5" onclick={() => cloudAction('on')} disabled={cloudBusy !== ''}>
+                <Cloud size={16} /> {cloudBusy === 'on' ? 'Checking iCloud…' : 'Turn on iCloud Sync'}
+              </button>
+            {/if}
+          </div>
+        {/if}
+
+        {#if cloudError}
+          <p class="form-error" role="alert">{cloudError}</p>
+        {/if}
+      </section>
+
       <section class="panel-card mt-4 space-y-4">
         <div>
           <h2 class="panel-title">Command palette</h2>
@@ -802,144 +839,6 @@
 
         {#if semanticError}
           <p class="form-error" role="alert">{semanticError}</p>
-        {/if}
-      </section>
-
-      <section class="panel-card mt-4 space-y-4" aria-labelledby="apple-sync-title">
-        <div class="flex items-start justify-between gap-3">
-          <div>
-            <h2 id="apple-sync-title" class="panel-title">Apple Reminders</h2>
-            <p class="panel-copy">Syncs your tasks with one list in Apple Reminders, so iCloud brings them to your iPhone, their reminders as alerts. Changes made there come back here. Repeating tasks, and tasks you keep off the phone, stay on this Mac.</p>
-          </div>
-          {#if appleSync && appleSyncState}
-            <span
-              class="semantic-pill"
-              class:semantic-pill-ready={appleSyncState.tone === 'ok'}
-              class:semantic-pill-warn={appleSyncState.tone === 'warn'}
-              class:semantic-pill-error={appleSyncState.tone === 'error'}
-              role="status"
-            >{appleSyncState.label}</span>
-          {/if}
-        </div>
-
-        {#if !appleSync}
-          {#if !appleSyncError}
-            <p class="text-sm text-slate-500 dark:text-neutral-400">Loading…</p>
-          {/if}
-        {:else}
-          <div class="flex items-center gap-3">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={appleSync.enabled}
-              aria-labelledby="apple-sync-switch-label"
-              class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full ring-1 ring-inset transition-colors duration-150 focus:outline-none focus-visible:ring-4 focus-visible:ring-sky-200 disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-sky-500/30 {appleSync.enabled
-                ? 'bg-sky-500 ring-sky-500 dark:bg-sky-500 dark:ring-sky-500'
-                : 'bg-slate-200 ring-slate-300 dark:bg-neutral-800 dark:ring-neutral-700'}"
-              onclick={() => appleSyncAction('toggle', 'set_apple_sync_enabled', { enabled: !appleSync?.enabled })}
-              disabled={!appleSync.available || appleSyncBusy !== ''}
-            >
-              <span
-                class="inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 dark:bg-neutral-100 {appleSync.enabled ? 'translate-x-[1.375rem]' : 'translate-x-0.5'}"
-              ></span>
-            </button>
-            <span id="apple-sync-switch-label" class="text-sm font-medium text-slate-800 dark:text-neutral-100">Sync with Apple Reminders</span>
-            {#if appleSyncBusy === 'toggle'}
-              <span class="text-xs text-slate-500 dark:text-neutral-400">{appleSync.enabled ? 'Turning off…' : 'Turning on…'}</span>
-            {/if}
-          </div>
-
-          {#if !appleSync.available}
-            <p class="text-sm text-slate-500 dark:text-neutral-400">Only available in Badger for macOS.</p>
-          {:else if appleSync.enabled}
-            <div class="space-y-4" in:fade={{ duration: 150 }}>
-              <dl class="semantic-facts">
-                <div><dt>Access</dt><dd>{accessLabels[appleSync.access]}</dd></div>
-                <div><dt>List</dt><dd>{appleSync.list}</dd></div>
-                <div><dt>Last sync</dt><dd>{formatLastSync(appleSync.last_sync_at, new Date(clock.ms))}</dd></div>
-                {#if appleSync.skipped.length > 0}
-                  <div>
-                    <dt>Skipped</dt>
-                    <dd>
-                      {appleSync.skipped.length} {appleSync.skipped.length === 1 ? 'item' : 'items'} on the phone: {skippedSummary(appleSync.skipped)}
-                      <ul class="mt-1 space-y-0.5 text-xs text-slate-500 dark:text-neutral-400">
-                        {#each appleSync.skipped.slice(0, 3) as item, i (i)}
-                          <li><span class="text-slate-700 dark:text-neutral-200">{item.title}</span> · {item.list} · {item.reason}</li>
-                        {/each}
-                        {#if appleSync.skipped.length > 3}
-                          <li>and {appleSync.skipped.length - 3} more</li>
-                        {/if}
-                      </ul>
-                    </dd>
-                  </div>
-                {/if}
-              </dl>
-
-              {#if appleSync.access !== 'granted' || appleSync.paused === 'access'}
-                <div class="alert-panel alert-warning space-y-3" role="alert">
-                  <div>
-                    <p class="alert-warning-title">Badger can't reach Reminders</p>
-                    <p class="alert-warning-copy">
-                      {appleSync.access === 'not_determined'
-                        ? 'Grant access so Badger can create its list. Nothing syncs until then.'
-                        : 'Access was turned off. Sync is paused and nothing is deleted; allow Badger under Privacy & Security → Reminders.'}
-                    </p>
-                  </div>
-                  <button type="button" class="btn-primary" onclick={() => appleSyncAction('access', 'request_apple_sync_access')} disabled={appleSyncBusy !== ''}>
-                    {appleSyncBusy === 'access' ? 'Waiting…' : appleSync.access === 'not_determined' ? 'Grant access' : 'Open System Settings'}
-                  </button>
-                </div>
-              {:else if appleSync.paused === 'list_missing'}
-                <div class="alert-panel alert-warning space-y-3" role="alert">
-                  <div>
-                    <p class="alert-warning-title">The {appleSync.list} list is missing</p>
-                    <p class="alert-warning-copy">{appleSync.last_error}</p>
-                  </div>
-                  <button type="button" class="btn-primary" onclick={() => appleSyncAction('recreate', 'recreate_apple_sync_lists')} disabled={appleSyncBusy !== ''}>
-                    {appleSyncBusy === 'recreate' ? 'Recreating…' : 'Recreate list'}
-                  </button>
-                </div>
-              {:else if appleSync.paused === 'empty_fetch'}
-                <div class="alert-panel alert-warning space-y-3" role="alert">
-                  <div>
-                    <p class="alert-warning-title">Sync is paused</p>
-                    <p class="alert-warning-copy">{appleSync.last_error} If you deleted them on purpose, delete them in Badger too.</p>
-                  </div>
-                  {#if confirmingDeleteAnyway}
-                    <!-- svelte-ignore a11y_no_static_element_interactions -->
-                    <div class="flex flex-wrap items-center gap-1.5" onkeydown={(e) => { if (e.key === 'Escape') confirmingDeleteAnyway = false; }} in:fade={{ duration: 150 }}>
-                      <span class="text-xs font-medium text-red-700 dark:text-red-300">Delete the synced items in Badger?</span>
-                      <button type="button" class="btn-danger-sm" use:focusOnMount onclick={() => appleSyncAction('delete', 'apple_sync_delete_anyway')} disabled={appleSyncBusy !== ''}>
-                        {appleSyncBusy === 'delete' ? 'Deleting…' : 'Delete'}
-                      </button>
-                      <button type="button" class="btn-secondary-sm" onclick={() => (confirmingDeleteAnyway = false)}>Cancel</button>
-                    </div>
-                  {:else}
-                    <button type="button" class="btn-danger-sm" onclick={() => (confirmingDeleteAnyway = true)} disabled={appleSyncBusy !== ''}>Delete in Badger anyway</button>
-                  {/if}
-                </div>
-              {:else if appleSync.last_error}
-                <div class="alert-panel alert-error" role="alert">
-                  <p class="text-sm font-semibold text-red-900 dark:text-red-300">The last sync had a problem</p>
-                  <p class="alert-error-copy">{appleSync.last_error}</p>
-                </div>
-              {/if}
-
-              {#if appleSync.access === 'granted'}
-                <div class="flex flex-wrap items-center gap-2">
-                  <button type="button" class="btn-secondary gap-1.5" onclick={() => appleSyncAction('sync', 'sync_apple_reminders_now')} disabled={appleSyncBusy !== ''}>
-                    <RefreshCw size={16} class={appleSyncBusy === 'sync' ? 'animate-spin' : ''} />
-                    {appleSyncBusy === 'sync' ? 'Syncing…' : 'Sync now'}
-                  </button>
-                  <span class="text-xs text-slate-500 dark:text-neutral-400">Syncs by itself after changes and every minute while Badger runs.</span>
-                </div>
-              {/if}
-            </div>
-          {/if}
-        {/if}
-
-        {#if appleSyncError}
-          <p class="form-error" role="alert">{appleSyncError}</p>
         {/if}
       </section>
 

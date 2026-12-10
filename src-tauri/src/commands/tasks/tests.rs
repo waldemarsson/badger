@@ -91,7 +91,6 @@ async fn edit(t: &Task, f: impl FnOnce(&mut TaskInput), when: &str, pool: &Pool<
         month_day: t.month_day,
         issue_id: t.issue_id,
         note_id: t.note_id,
-        mac_only: None,
     };
     f(&mut i);
     inner_update_task(t.id, &i, at(when), pool).await.unwrap()
@@ -116,7 +115,7 @@ async fn create_trims_and_nulls_blank_fields() {
     .await;
     assert_eq!(t.title, "Buy milk 🥛 ü");
     assert_eq!((t.notes, t.due_date, t.due_time), (None, None, None));
-    assert!(!t.done && !t.mac_only);
+    assert!(!t.done);
     assert_eq!(t.repeat, "none");
     assert!(t.reminders.is_empty());
     assert_eq!(
@@ -264,7 +263,7 @@ async fn reminders_are_validated_and_capped_at_ten() {
 }
 
 #[tokio::test]
-async fn update_edits_fields_links_and_keeps_or_sets_mac_only() {
+async fn update_edits_and_unlinks_fields_and_links() {
     let pool = crate::test_db().await;
     let c = inner_create_customer("Acme", &pool).await.unwrap();
     let p = inner_create_project(c.id, "Web", &pool).await.unwrap();
@@ -272,16 +271,7 @@ async fn update_edits_fields_links_and_keeps_or_sets_mac_only() {
     let note = crate::commands::notes::inner_create_note_titled("Plan", None, &pool)
         .await
         .unwrap();
-    let t = create(
-        TaskInput {
-            mac_only: Some(true),
-            ..input("a")
-        },
-        &[],
-        &pool,
-    )
-    .await;
-    assert!(t.mac_only);
+    let t = create(input("a"), &[], &pool).await;
 
     let t = edit(
         &t,
@@ -307,7 +297,6 @@ async fn update_edits_fields_links_and_keeps_or_sets_mac_only() {
     assert_eq!(t.project_name.as_deref(), Some("Web"));
     assert_eq!(t.customer_name.as_deref(), Some("Acme"));
     assert_eq!(t.note_title.as_deref(), Some("Plan"));
-    assert!(t.mac_only, "an update that doesn't say keeps it");
 
     let t = edit(
         &t,
@@ -316,14 +305,12 @@ async fn update_edits_fields_links_and_keeps_or_sets_mac_only() {
             i.note_id = None;
             i.due_date = None;
             i.due_time = None;
-            i.mac_only = Some(false);
         },
         NOW,
         &pool,
     )
     .await;
     assert_eq!((t.issue_id, t.note_id, t.due_date), (None, None, None));
-    assert!(!t.mac_only);
 
     let missing = inner_update_task(42, &input("x"), now(), &pool).await;
     assert_eq!(err_msg(missing), "Task not found");

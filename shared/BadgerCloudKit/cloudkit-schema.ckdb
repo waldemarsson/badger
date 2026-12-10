@@ -1,0 +1,134 @@
+DEFINE SCHEMA
+
+    RECORD TYPE BadgerFolder (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        name            STRING,
+        parentSyncId    STRING,
+        position        INT64,
+        updatedAtUtc    STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BadgerHandover (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        body            STRING,
+        createdAt       STRING,
+        date            STRING,
+        dismissedAt     STRING,
+        updatedAt       STRING,
+        updatedAtUtc    STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BadgerNote (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        body            STRING,
+        bodyAsset       ASSET,
+        createdAt       STRING,
+        folderSyncId    STRING,
+        kind            STRING,
+        pinned          INT64,
+        position        INT64,
+        title           STRING,
+        updatedAt       STRING,
+        updatedAtUtc    STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BadgerScratchpad (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        body            STRING,
+        bodyAsset       ASSET,
+        kind            STRING,
+        updatedAt       STRING,
+        updatedAtUtc    STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BadgerSettings (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        dailyTarget     DOUBLE,
+        theme           STRING,
+        updatedAtUtc    STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BadgerTask (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        completedAt     STRING,
+        createdAt       STRING,
+        done            INT64,
+        dueDate         STRING,
+        dueTime         STRING,
+        monthDay        INT64,
+        noteSyncId      STRING,
+        notes           STRING,
+        repeatRule      STRING,
+        title           STRING,
+        updatedAt       STRING,
+        updatedAtUtc    STRING,
+        weekdays        STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BadgerTaskReminder (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        at              STRING,
+        createdAt       STRING,
+        firedFor        STRING,
+        offsetMinutes   INT64,
+        snoozedUntil    STRING,
+        state           STRING,
+        taskSyncId      STRING,
+        updatedAtUtc    STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );

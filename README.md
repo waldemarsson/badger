@@ -44,7 +44,7 @@ A task is open or done, with an optional due date and time and up to ten reminde
 
 When a reminder goes off you get a native macOS notification, or an in-app toast with *Done* and *Snooze* while the app is in front. Overdue tasks are counted on the nav tab and the dock badge, and reminders that came due while the app was closed show up on the next launch.
 
-Optionally, turn on sync in Settings › Preferences › Apple Reminders: open tasks (except repeating ones and any you mark *Keep off phone*) sync both ways with one Reminders list, "Badger", so iCloud carries them and their alerts to your iPhone.
+Optionally, turn on iCloud Sync in Settings › Preferences: tasks, reminders, notes, handovers, the scratchpad and your appearance and hours target stay the same on this Mac and Badger for iPhone, through your private iCloud. It needs a signed release build; local builds can't use it.
 
 | Light | Dark |
 | --- | --- |
@@ -109,8 +109,8 @@ Pre-built `.dmg` releases are published when a `v*` tag is pushed (see [Releasin
 
 1. Go to the [Releases](../../releases) page and download the latest `.dmg`.
 2. Open the `.dmg` and drag **Badger** into your `Applications` folder.
-3. On first launch macOS blocks the app because it is not notarized. Remove the
-   Gatekeeper quarantine flag from a terminal:
+3. Older releases (self-signed, not notarized) are blocked on first launch. For
+   those, remove the Gatekeeper quarantine flag from a terminal:
 
    ```bash
    xattr -dr com.apple.quarantine /Applications/Badger.app
@@ -125,8 +125,9 @@ Pre-built `.dmg` releases are published when a `v*` tag is pushed (see [Releasin
    xattr -dr com.apple.quarantine /Applications/Badger.app
    ```
 
-The build is arm64-only (Apple Silicon), signed with a self-signed certificate
-and not notarized, which is why the quarantine step above is required.
+The build is arm64-only (Apple Silicon). Releases are signed with Developer ID and
+notarized from the first release with iCloud Sync; the quarantine step above is
+only needed for older, self-signed releases.
 
 ## Development
 

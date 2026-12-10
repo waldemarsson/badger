@@ -774,7 +774,7 @@ const INDEXED_BODY: &str = "CASE WHEN Kind = 'json' THEN '' ELSE Body END";
 
 /// Writes (or rewrites) one note's index rows (search and links) from its stored title,
 /// body and kind.
-async fn index_note(id: i64, conn: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+pub(crate) async fn index_note(id: i64, conn: &mut SqliteConnection) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM notes_fts WHERE rowid = ?")
         .bind(id)
         .execute(&mut *conn)

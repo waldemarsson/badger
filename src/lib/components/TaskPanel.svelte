@@ -23,8 +23,6 @@
 		updateTask,
 		updateTaskReminder
 	} from '#lib/tasks-state.svelte.js';
-	import { appleSync } from '#lib/apple-sync-state.svelte.js';
-	import { taskMacOnlyControl } from '#lib/apple-sync.js';
 	import { requestLogTime } from '#lib/palette-state.svelte.js';
 	import Combobox from '#lib/components/Combobox.svelte';
 	import ContextMenu, { type MenuItem } from '#lib/components/ContextMenu.svelte';
@@ -58,7 +56,7 @@
 		onclose: () => void;
 	} = $props();
 
-	type Field = 'title' | 'notes' | 'due' | 'reminders' | 'repeat' | 'issue' | 'note' | 'mac' | 'delete';
+	type Field = 'title' | 'notes' | 'due' | 'reminders' | 'repeat' | 'issue' | 'note' | 'delete';
 	let error = $state<{ at: Field; message: string } | null>(null);
 	let confirmDelete = $state(false);
 
@@ -274,7 +272,7 @@
 		}
 	}
 
-	// ── Note, Mac only, delete ──────────────────────────────────────────────────
+	// ── Note, delete ──────────────────────────────────────────────────
 
 	let noteValue = $state('');
 	const noteItems = $derived(notes.map((n) => ({ value: n.id, label: n.title })));
@@ -285,8 +283,6 @@
 		noteValue = '';
 		void save('note', { noteId: id });
 	}
-
-	const macControl = $derived(taskMacOnlyControl(appleSync.on, task.repeat));
 
 	async function remove(): Promise<void> {
 		await run('delete', async () => {
@@ -524,26 +520,6 @@
 		{/if}
 		{@render fieldError('note')}
 	</div>
-
-	{#if macControl !== 'hidden'}
-		<div class="flex items-center justify-between gap-4" transition:fade={{ duration: 150 }}>
-			<span>
-				<span class="block text-sm font-medium text-slate-950 dark:text-neutral-100" id="task-mac-label">Keep off phone</span>
-				<span class="task-help block">{macControl === 'repeating' ? 'Repeating tasks stay on the Mac' : 'Stays out of Apple Reminders'}</span>
-			</span>
-			<button
-				type="button"
-				role="switch"
-				class="task-switch"
-				class:task-switch-on={task.mac_only || macControl === 'repeating'}
-				aria-checked={task.mac_only || macControl === 'repeating'}
-				aria-labelledby="task-mac-label"
-				disabled={macControl === 'repeating'}
-				onclick={() => void save('mac', { macOnly: !task.mac_only })}
-			><span class="task-switch-knob"></span></button>
-		</div>
-		{@render fieldError('mac')}
-	{/if}
 
 	<div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-neutral-800">
 		<span class="text-xs text-slate-500 dark:text-neutral-400">Created {formatDay(task.created_at.slice(0, 10), now)}</span>

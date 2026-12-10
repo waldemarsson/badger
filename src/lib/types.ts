@@ -108,8 +108,6 @@ export interface Task {
 	customer_name: string | null;
 	note_id: number | null;
 	note_title: string | null;
-	/** "Keep off phone": never synced to Apple Reminders (repeating tasks never sync either). */
-	mac_only: boolean;
 	created_at: string;
 	updated_at: string;
 	/** By fire_at (null last), then id. */
@@ -129,8 +127,6 @@ export interface TaskInput {
 	monthDay?: number | null;
 	issueId?: number | null;
 	noteId?: number | null;
-	/** Create: default false. Update: omitted keeps the current value. */
-	macOnly?: boolean;
 }
 
 /** Exactly one of `offsetMinutes` (0..40320) or `at` (a future local timestamp). */
@@ -215,30 +211,6 @@ export interface SemanticStatus {
 	indexed_notes: number;
 	notes: number;
 	index_bytes: number;
-}
-
-/** Reminders access as EventKit reports it (`unsupported` off macOS). */
-export type AppleSyncAccess = 'not_determined' | 'granted' | 'denied' | 'restricted' | 'unsupported';
-
-/** A phone item the last sync pass left alone, and why ("needs a date", "needs a title"). */
-export interface AppleSyncSkipped {
-	title: string;
-	list: string;
-	reason: string;
-}
-
-/** get_apple_sync_status and the other Apple Reminders sync commands. */
-export interface AppleSyncStatus {
-	available: boolean;
-	enabled: boolean;
-	access: AppleSyncAccess;
-	last_sync_at: string | null;
-	last_error: string | null;
-	/** Why the mass-delete guard holds sync, while it does. */
-	paused: 'access' | 'list_missing' | 'empty_fetch' | null;
-	skipped: AppleSyncSkipped[];
-	/** The synced list's name ("Badger"; "Badger Dev" in debug builds). */
-	list: string;
 }
 
 /** search_index_stats / rebuild_search_index. */

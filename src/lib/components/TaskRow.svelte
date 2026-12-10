@@ -26,7 +26,6 @@
 		now,
 		selected = false,
 		ticking = false,
-		syncOn = false,
 		menus = false,
 		onselect,
 		ontoggle,
@@ -41,8 +40,6 @@
 		selected?: boolean;
 		/** Mid-completion: the check pops and the title strikes through. */
 		ticking?: boolean;
-		/** Apple Reminders sync is on: show "Mac only". */
-		syncOn?: boolean;
 		/** Show Schedule (open tasks) and More (Complete, Copy link, Delete). */
 		menus?: boolean;
 		onselect: () => void;
@@ -59,7 +56,7 @@
 		actions?: Snippet<[Task]>;
 	} = $props();
 
-	const chips = $derived(task.done ? [] : taskChips(task, now, syncOn));
+	const chips = $derived(task.done ? [] : taskChips(task, now));
 
 	// ── Menus ───────────────────────────────────────────────────────────────────
 

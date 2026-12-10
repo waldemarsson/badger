@@ -326,7 +326,7 @@ function ordinal(n: number): string {
 // Row chips
 
 export type ChipTone = 'red' | 'amber' | 'sky' | 'violet' | 'slate';
-export type ChipIcon = 'cal' | 'due' | 'bell' | 'ring' | 'repeat' | 'link' | 'note' | 'mac';
+export type ChipIcon = 'cal' | 'due' | 'bell' | 'ring' | 'repeat' | 'link' | 'note';
 
 export interface Chip {
 	/** Empty: an icon-only chip; `title` then names it. */
@@ -348,10 +348,10 @@ function liveTimes(t: Task): { at: string; sent: boolean }[] {
 /**
  * Chips under a row: due (calendar icon, with a clock when timed), a label-less bell right after
  * it for a reminder at the due time, the reminder that
- * matters (the latest sent one in red, else the next pending one with `+N`), repeat, issue,
- * note, and `Mac only` while sync is on. Done rows show no reminder chip.
+ * matters (the latest sent one in red, else the next pending one with `+N`), repeat, issue
+ * and note. Done rows show no reminder chip.
  */
-export function taskChips(t: Task, now: Date, syncOn = false): Chip[] {
+export function taskChips(t: Task, now: Date): Chip[] {
 	const chips: Chip[] = [];
 	const group = taskGroup(t, now);
 	const due = t.due_date && t.due_time ? `${t.due_date}T${t.due_time}` : null;
@@ -385,7 +385,6 @@ export function taskChips(t: Task, now: Date, syncOn = false): Chip[] {
 		});
 	}
 	if (t.note_title) chips.push({ label: t.note_title, tone: 'slate', icon: 'note' });
-	if (syncOn && t.mac_only) chips.push({ label: 'Mac only', tone: 'slate', icon: 'mac' });
 	return chips;
 }
 
@@ -456,7 +455,6 @@ export function taskInput(t: Task, patch: Partial<TaskInput> = {}): TaskInput {
 		monthDay: t.month_day,
 		issueId: t.issue_id,
 		noteId: t.note_id,
-		macOnly: t.mac_only,
 		...patch
 	};
 }

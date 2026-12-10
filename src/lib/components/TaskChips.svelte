@@ -4,7 +4,6 @@
 	import BellRing from '@lucide/svelte/icons/bell-ring';
 	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
-	import Laptop from '@lucide/svelte/icons/laptop';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import Repeat from '@lucide/svelte/icons/repeat';
 	import FileText from '@lucide/svelte/icons/file-text';
@@ -35,8 +34,7 @@
 		ring: BellRing,
 		repeat: Repeat,
 		link: Link2,
-		note: FileText,
-		mac: Laptop
+		note: FileText
 	};
 </script>
 

@@ -57,7 +57,6 @@ pub struct BackupTask {
     pub month_day: Option<i64>,
     pub issue_id: Option<i64>,
     pub note_id: Option<i64>,
-    pub mac_only: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -245,7 +244,7 @@ pub async fn inner_backup_data(pool: &Pool<Sqlite>) -> Result<String, AppError> 
     .await?;
 
     let tasks = sqlx::query_as::<_, BackupTask>(
-        "SELECT id, Title as title, Notes as notes, Done as done, CompletedAt as completed_at, DueDate as due_date, DueTime as due_time, Repeat as repeat, Weekdays as weekdays, MonthDay as month_day, IssueId as issue_id, NoteId as note_id, MacOnly as mac_only, CreatedAt as created_at, UpdatedAt as updated_at FROM tasks ORDER BY id",
+        "SELECT id, Title as title, Notes as notes, Done as done, CompletedAt as completed_at, DueDate as due_date, DueTime as due_time, Repeat as repeat, Weekdays as weekdays, MonthDay as month_day, IssueId as issue_id, NoteId as note_id, CreatedAt as created_at, UpdatedAt as updated_at FROM tasks ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
@@ -461,9 +460,6 @@ pub async fn inner_restore_data(
     // The search and link indexes are derived and not in the backup: rebuild them in the
     // same transaction.
     crate::commands::notes::rebuild_index(&mut tx).await?;
-    // Apple Reminders pairings are device-local and survive; the next sync pass treats
-    // Badger as authoritative. Set here so a crash can't lose it.
-    crate::app_settings::set_apple_sync_restore_pending(&mut tx, true).await?;
 
     tx.commit().await.map_err(|e| match &e {
         sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
@@ -631,7 +627,7 @@ async fn insert_tasks(
 ) -> Result<(), AppError> {
     for t in tasks {
         sqlx::query(
-            "INSERT INTO tasks (id, Title, Notes, Done, CompletedAt, DueDate, DueTime, Repeat, Weekdays, MonthDay, IssueId, NoteId, MacOnly, CreatedAt, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tasks (id, Title, Notes, Done, CompletedAt, DueDate, DueTime, Repeat, Weekdays, MonthDay, IssueId, NoteId, CreatedAt, UpdatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(t.id)
         .bind(&t.title)
@@ -645,7 +641,6 @@ async fn insert_tasks(
         .bind(t.month_day)
         .bind(t.issue_id)
         .bind(t.note_id)
-        .bind(t.mac_only)
         .bind(&t.created_at)
         .bind(&t.updated_at)
         .execute(&mut **tx)
@@ -804,13 +799,8 @@ pub async fn restore_data(
     app: tauri::AppHandle,
     pool: State<'_, Pool<Sqlite>>,
     semantic: State<'_, crate::semantic::SemanticState>,
-    sync: State<'_, crate::apple_sync::runner::SyncHandle>,
 ) -> Result<RestoreReport, AppError> {
-    let report = {
-        // No sync pass runs while the data is replaced.
-        let _sync = sync.lock.lock().await;
-        inner_restore_data(&json, &pool).await?
-    };
+    let report = inner_restore_data(&json, &pool).await?;
     crate::commands::semantic::after_restore(semantic.inner(), pool.inner()).await;
     crate::task_scheduler::tasks_changed(&app, pool.inner()).await; // nudges sync
     Ok(report)
@@ -1071,49 +1061,6 @@ mod tests {
             !json.contains("\"todos\"") && !json.contains("\"reminders\""),
             "the old fields are never exported"
         );
-    }
-
-    #[tokio::test]
-    async fn test_restore_keeps_apple_sync_pairings_and_backup_excludes_them() {
-        let pool = crate::test_db().await;
-        seed_test_data(&pool).await;
-        sqlx::query(
-            "INSERT INTO apple_sync_items (BadgerId, EkId, BadgerSnap, PhoneSnap, SyncedAt) \
-             VALUES (1, 'ek-1', '{}', '{}', 'x')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        let json = inner_backup_data(&pool).await.expect("backup failed");
-        assert!(!json.contains("ek-1"), "pairings are device-local");
-
-        inner_restore_data(&json, &pool)
-            .await
-            .expect("restore failed");
-
-        let (n,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM apple_sync_items WHERE BadgerId = 1")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(n, 1, "restore's deletes don't reach the pairings");
-        let sync = crate::app_settings::get_apple_sync_settings(&pool)
-            .await
-            .unwrap();
-        assert!(
-            sync.restore_pending,
-            "the next sync pass is Badger-authoritative"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_failed_restore_leaves_no_apple_sync_flag() {
-        let pool = crate::test_db().await;
-        assert!(inner_restore_data("{not json", &pool).await.is_err());
-        let sync = crate::app_settings::get_apple_sync_settings(&pool)
-            .await
-            .unwrap();
-        assert!(!sync.restore_pending);
     }
 
     #[tokio::test]
@@ -1887,7 +1834,7 @@ mod tests {
         seed_test_data(pool).await;
         sqlx::raw_sql(
             "INSERT INTO notes (id, Title, Body, CreatedAt, UpdatedAt) VALUES (2, 'Plan', '', 'c', 'u');
-             UPDATE tasks SET NoteId = 2, Repeat = 'weekly', Weekdays = '1,4', MacOnly = 1 WHERE id = 1;
+             UPDATE tasks SET NoteId = 2, Repeat = 'weekly', Weekdays = '1,4' WHERE id = 1;
              INSERT INTO task_reminders (id, TaskId, OffsetMinutes, At, State, SnoozedUntil, FiredFor, CreatedAt) VALUES
                  (1, 1, 15, NULL, 'sent', NULL, '2024-02-01T09:15:00.000', 'c'),
                  (2, 1, NULL, '2024-01-31T08:00:00.000', 'pending', '2024-01-31T08:30:00.000', '2024-01-31T08:00:00.000', 'c'),
@@ -1924,10 +1871,7 @@ mod tests {
         assert_eq!(result.tasks, original.tasks, "overwritten as usual");
         assert_eq!(result.task_reminders, original.task_reminders);
         let t = &result.tasks.unwrap()[0];
-        assert_eq!(
-            (t.note_id, t.weekdays.as_str(), t.mac_only),
-            (Some(2), "1,4", true)
-        );
+        assert_eq!((t.note_id, t.weekdays.as_str()), (Some(2), "1,4"));
         assert_eq!(
             result.task_reminders[1].snoozed_until.as_deref(),
             Some("2024-01-31T08:30:00.000")

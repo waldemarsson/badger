@@ -6,40 +6,10 @@ use sqlx::{
 use std::cmp::Ordering;
 use std::path::Path;
 
-/// DDL of the Apple Reminders pairing table, spliced into `SCHEMA_SQL`.
-///
-/// One Badger task ↔ one EventKit item in the "Badger" list, with the synced fields as each
-/// side looked after the last sync (JSON), for the three-way merge. PhoneAlarms is the JSON
-/// list of absolute alarm times last pushed (past ones stay, so they aren't re-pushed); the
-/// native notification skip checks a firing reminder's time against it. MissedPasses counts
-/// consecutive passes the open phone item was missing from its list; a phone delete applies
-/// to Badger on the second, so a one-pass glitch deletes nothing. No foreign keys on purpose:
-/// a missing task means it was deleted in Badger, and restore's DELETEs must not cascade
-/// pairings away. Device-local: not part of backups.
-macro_rules! apple_sync_items_ddl {
-    () => {
-        "CREATE TABLE IF NOT EXISTS apple_sync_items (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    BadgerId     INTEGER NOT NULL,
-    EkId         TEXT    NOT NULL,
-    ExternalId   TEXT,
-    BadgerSnap   TEXT    NOT NULL,
-    PhoneSnap    TEXT    NOT NULL,
-    PhoneAlarms  TEXT    NOT NULL DEFAULT '[]',
-    SyncedAt     TEXT    NOT NULL,
-    MissedPasses INTEGER NOT NULL DEFAULT 0,
-    UNIQUE (BadgerId),
-    UNIQUE (EkId)
-);
-"
-    };
-}
-
 /// Full schema DDL.  Uses PRAGMA lines so in-memory test pools also get FK enforcement.
 /// Execute via `sqlx::raw_sql()` — `sqlx::query()` only runs the first statement in a
 /// multi-statement string.
-pub const SCHEMA_SQL: &str = concat!(
-    "
+pub const SCHEMA_SQL: &str = "
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
@@ -124,8 +94,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     MonthDay    INTEGER CHECK (MonthDay IS NULL OR MonthDay BETWEEN 1 AND 31),
     IssueId     INTEGER REFERENCES issues(id) ON DELETE SET NULL,
     NoteId      INTEGER REFERENCES notes(id) ON DELETE SET NULL,
-    -- Keep off phone: never synced to Apple Reminders.
-    MacOnly     INTEGER NOT NULL DEFAULT 0 CHECK (MacOnly IN (0, 1)),
     CreatedAt   TEXT    NOT NULL,
     UpdatedAt   TEXT    NOT NULL,
     CHECK (DueTime IS NULL OR DueDate IS NOT NULL),
@@ -212,10 +180,7 @@ CREATE TABLE IF NOT EXISTS note_embeddings (
     Vector      BLOB    NOT NULL,
     PRIMARY KEY (NoteId, ChunkIndex)
 );
-
-",
-    apple_sync_items_ddl!()
-);
+";
 
 /// Opens (or creates) the SQLite database at `db_path` with WAL mode and FK enforcement,
 /// then runs `SCHEMA_SQL` to create all tables idempotently.
@@ -442,39 +407,6 @@ mod tests {
             names.contains(&"note_embeddings"),
             "note_embeddings table missing"
         );
-        assert!(
-            names.contains(&"apple_sync_items"),
-            "apple_sync_items table missing"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_apple_sync_items_is_unique_per_task_and_per_eventkit_id() {
-        let pool = crate::test_db().await;
-        let insert = |badger_id: i64, ek_id: &'static str| {
-            let pool = pool.clone();
-            async move {
-                sqlx::query(
-                    "INSERT INTO apple_sync_items (BadgerId, EkId, BadgerSnap, PhoneSnap, SyncedAt) \
-                     VALUES (?, ?, '{}', '{}', 'x')",
-                )
-                .bind(badger_id)
-                .bind(ek_id)
-                .execute(&pool)
-                .await
-            }
-        };
-        insert(1, "ek-1").await.unwrap();
-        assert!(insert(1, "ek-2").await.is_err(), "one pairing per task");
-        assert!(insert(2, "ek-1").await.is_err(), "EkId is unique");
-        // No foreign keys: a pairing may point at a task that doesn't exist.
-        insert(999, "ek-5").await.unwrap();
-        let alarms: String =
-            sqlx::query_scalar("SELECT PhoneAlarms FROM apple_sync_items WHERE BadgerId = 1")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(alarms, "[]");
     }
 
     #[tokio::test]

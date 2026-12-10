@@ -12,7 +12,6 @@
   import { palette } from '#lib/palette-state.svelte.js';
   import { FLUSH_REQUEST_EVENT, runFlushHandlers } from '#lib/flush-guard.js';
   import { watchSemanticStatus } from '#lib/semantic-state.svelte.js';
-  import { watchAppleSync } from '#lib/apple-sync-state.svelte.js';
   import { clock, requestOpen, tasks, watchTasks } from '#lib/tasks-state.svelte.js';
   import { overdueCount } from '#lib/tasks.js';
   import { openScratchpad, scratchpad, toggleScratchpad } from '#lib/scratchpad-state.svelte.js';
@@ -108,7 +107,6 @@
       .then((stop) => (disposed ? stop() : (stopEntries = stop)))
       .catch(() => {});
     const stopSemantic = watchSemanticStatus();
-    const stopAppleSync = watchAppleSync(); // "Keep off phone" controls show while sync is on
     // The shared tasks list (sync, scheduler and other windows' writes arrive as events).
     // Notification click (Rust already focused the window): open the task on /tasks.
     const stopTasks = watchTasks((id) => {
@@ -129,7 +127,6 @@
       stopAction?.();
       stopEntries?.();
       stopSemantic();
-      stopAppleSync();
       stopTasks();
       window.removeEventListener('keydown', onScratchpadKeydown, true);
     };

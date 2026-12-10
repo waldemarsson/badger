@@ -20,7 +20,6 @@
 	import type { Task, TimeEntryRow } from '#lib/types.js';
 	import { todayTasks } from '#lib/tasks.js';
 	import { clock, completeTask, completing, shownTasks, tasks } from '#lib/tasks-state.svelte.js';
-	import { appleSync } from '#lib/apple-sync-state.svelte.js';
 	import { keepRowFocus, rowLeave } from '#lib/task-transitions.js';
 	import TaskRow from '#lib/components/TaskRow.svelte';
 	import HandoverIncoming from '#lib/components/HandoverIncoming.svelte';
@@ -227,7 +226,6 @@
 										task={t}
 										{now}
 										ticking={completing.rows[t.id]?.phase === 'tick'}
-										syncOn={appleSync.on}
 										menus
 										onselect={() => openTask(t)}
 										ontoggle={() => void complete(t)}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invoke } from '@tauri-apps/api/core';
+	import { inbound } from '#lib/cloud-sync-state.svelte.js';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -139,6 +140,20 @@
 
 	onMount(() => {
 		void load();
+	});
+
+	// The hours target and handovers can change on another device (iCloud Sync).
+	let seenSettings = inbound.settings;
+	$effect(() => {
+		if (inbound.settings === seenSettings) return;
+		seenSettings = inbound.settings;
+		void load();
+	});
+	let seenHandovers = inbound.handovers;
+	$effect(() => {
+		if (inbound.handovers === seenHandovers) return;
+		seenHandovers = inbound.handovers;
+		void handovers.reloadFromSync();
 	});
 
 	// Reload when the command palette logs time.

@@ -12,6 +12,7 @@
   import { palette } from '#lib/palette-state.svelte.js';
   import { FLUSH_REQUEST_EVENT, runFlushHandlers } from '#lib/flush-guard.js';
   import { watchSemanticStatus } from '#lib/semantic-state.svelte.js';
+  import { inbound, watchCloudSync } from '#lib/cloud-sync-state.svelte.js';
   import { clock, requestOpen, tasks, watchTasks } from '#lib/tasks-state.svelte.js';
   import { overdueCount } from '#lib/tasks.js';
   import { openScratchpad, scratchpad, toggleScratchpad } from '#lib/scratchpad-state.svelte.js';
@@ -65,6 +66,16 @@
     })),
   ));
 
+  // Appearance changed on another device (iCloud Sync).
+  let seenSettings = inbound.settings;
+  $effect(() => {
+    if (inbound.settings === seenSettings) return;
+    seenSettings = inbound.settings;
+    invoke<string>('get_theme')
+      .then((mode) => applyTheme(toThemeMode(mode)))
+      .catch(() => {});
+  });
+
   onMount(() => {
     // Start from the mirrored mode (already painted by app.html), then defer to the DB.
     applyTheme(theme.mode);
@@ -107,6 +118,7 @@
       .then((stop) => (disposed ? stop() : (stopEntries = stop)))
       .catch(() => {});
     const stopSemantic = watchSemanticStatus();
+    const stopCloudSync = watchCloudSync();
     // The shared tasks list (sync, scheduler and other windows' writes arrive as events).
     // Notification click (Rust already focused the window): open the task on /tasks.
     const stopTasks = watchTasks((id) => {
@@ -127,6 +139,7 @@
       stopAction?.();
       stopEntries?.();
       stopSemantic();
+      stopCloudSync();
       stopTasks();
       window.removeEventListener('keydown', onScratchpadKeydown, true);
     };

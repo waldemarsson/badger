@@ -369,3 +369,11 @@ export interface UpdateInfo {
 	current_version: string;
 	notes: string | null;
 }
+
+/** get_cloud_sync_status, set_cloud_sync_enabled, sync_cloud_now. Times are RFC 3339 UTC. */
+export interface CloudSyncStatus {
+	enabled: boolean;
+	syncing: boolean;
+	last_sync_at: string | null;
+	error: string | null;
+}

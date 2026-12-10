@@ -22,11 +22,15 @@
   import { palette } from '#lib/palette-state.svelte.js';
   import { formatHours, parseDailyTarget } from '#lib/today.js';
   import { formatBytes } from '#lib/notes.js';
-  import type { SearchIndexStats, SemanticStatus } from '#lib/types.js';
+  import type { CloudSyncStatus, SearchIndexStats, SemanticStatus } from '#lib/types.js';
   import { page } from '$app/state';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { downloadPercent, semanticStatusLabel } from '#lib/semantic.js';
   import { refreshSemanticStatus, semantic } from '#lib/semantic-state.svelte.js';
+  import { cloudSyncLabel, cloudSyncState, lastSyncedText } from '#lib/cloud-sync.js';
+  import { cloudSync, inbound } from '#lib/cloud-sync-state.svelte.js';
+  import Cloud from '@lucide/svelte/icons/cloud';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { getVersion } from '@tauri-apps/api/app';
   import { checkForUpdate, updater } from '#lib/updater-state.svelte.js';
   import type { RestoreReport } from '#lib/types.js';
@@ -157,11 +161,41 @@
     }
   }
 
+  // ── iCloud Sync ───────────────────────────────────────────────────────────────
+  // Status comes from the shared store (the layout follows its events). Turning it on
+  // fails inline with the reason (no iCloud account, a build without the entitlement).
+  let cloudBusy = $state<'' | 'on' | 'off' | 'sync'>('');
+  let cloudError = $state('');
+  const cloudStatus = $derived(cloudSync.status);
+  const cloudState = $derived(cloudStatus ? cloudSyncState(cloudStatus) : null);
+
+  async function cloudAction(kind: 'on' | 'off' | 'sync') {
+    cloudBusy = kind;
+    cloudError = '';
+    try {
+      cloudSync.status = kind === 'sync'
+        ? await invoke<CloudSyncStatus>('sync_cloud_now')
+        : await invoke<CloudSyncStatus>('set_cloud_sync_enabled', { enabled: kind === 'on' });
+    } catch (e) {
+      cloudError = String(e);
+    } finally {
+      cloudBusy = '';
+    }
+  }
+
   // ── Hours target ──────────────────────────────────────────────────────────────
   let dailyTarget = $state('');
   let savedDailyTarget = $state<number | null>(null);
   let dailyTargetState = $state<'loading' | 'idle' | 'saving' | 'saved'>('loading');
   let dailyTargetError = $state('');
+
+  // Changed on another device (iCloud Sync): show it unless a new value is being typed.
+  let seenSettings = inbound.settings;
+  $effect(() => {
+    if (inbound.settings === seenSettings) return;
+    seenSettings = inbound.settings;
+    if (savedDailyTarget === null || dailyTarget === formatHours(savedDailyTarget)) void loadDailyTarget();
+  });
 
   async function loadDailyTarget() {
     try {
@@ -565,6 +599,58 @@
 
         {#if dailyTargetError}
           <p id="daily-target-error" class="form-error">{dailyTargetError}</p>
+        {/if}
+      </section>
+
+      <section class="panel-card mt-4 space-y-4" aria-labelledby="cloud-sync-title">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="cloud-sync-title" class="panel-title">iCloud Sync</h2>
+            <p class="panel-copy">Keeps tasks, reminders, notes, folders, handovers, the scratchpad, appearance and the hours target the same on this Mac and Badger on your iPhone, through your private iCloud. Time entries, customers and projects stay on this Mac.</p>
+          </div>
+          {#if cloudStatus && cloudState}
+            <span
+              class="semantic-pill"
+              class:semantic-pill-ready={cloudState === 'synced'}
+              class:semantic-pill-busy={cloudState === 'syncing'}
+              class:semantic-pill-error={cloudState === 'error'}
+              role="status"
+            >{cloudSyncLabel(cloudStatus)}</span>
+          {/if}
+        </div>
+
+        {#if !cloudStatus}
+          <p class="text-sm text-slate-500 dark:text-neutral-400">Loading…</p>
+        {:else}
+          {#if cloudState === 'error'}
+            <div class="alert-panel alert-error" role="alert">
+              <p class="alert-error-title">iCloud Sync couldn't finish</p>
+              <p class="alert-error-copy">{cloudStatus.error} Changes stay on this Mac and sync once it works again.</p>
+            </div>
+          {/if}
+
+          {#if cloudStatus.enabled}
+            <p class="text-sm text-slate-500 dark:text-neutral-400">{lastSyncedText(cloudStatus.last_sync_at)}</p>
+          {/if}
+
+          <div class="flex flex-wrap items-center gap-2">
+            {#if cloudStatus.enabled}
+              <button type="button" class="btn-primary gap-1.5" onclick={() => cloudAction('sync')} disabled={cloudBusy !== '' || cloudStatus.syncing}>
+                <RefreshCw size={16} class={cloudBusy === 'sync' || cloudStatus.syncing ? 'animate-spin' : ''} /> {cloudBusy === 'sync' || cloudStatus.syncing ? 'Syncing…' : 'Sync now'}
+              </button>
+              <button type="button" class="btn-secondary" onclick={() => cloudAction('off')} disabled={cloudBusy !== ''}>
+                {cloudBusy === 'off' ? 'Turning off…' : 'Turn off'}
+              </button>
+            {:else}
+              <button type="button" class="btn-primary gap-1.5" onclick={() => cloudAction('on')} disabled={cloudBusy !== ''}>
+                <Cloud size={16} /> {cloudBusy === 'on' ? 'Checking iCloud…' : 'Turn on iCloud Sync'}
+              </button>
+            {/if}
+          </div>
+        {/if}
+
+        {#if cloudError}
+          <p class="form-error" role="alert">{cloudError}</p>
         {/if}
       </section>
 

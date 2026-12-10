@@ -39,6 +39,8 @@
 		toastArea
 	} from '#lib/tasks-state.svelte.js';
 	import { groupLeave, keepRowFocus, motionMs, panelReveal, rowLeave } from '#lib/task-transitions.js';
+	import { cloudSyncState } from '#lib/cloud-sync.js';
+	import { cloudSync } from '#lib/cloud-sync-state.svelte.js';
 	import TaskRow from '#lib/components/TaskRow.svelte';
 	import TaskPanel from '#lib/components/TaskPanel.svelte';
 	import TaskChips from '#lib/components/TaskChips.svelte';
@@ -321,6 +323,15 @@
 				{/each}
 			</div>
 		</div>
+
+		{#if cloudSync.status && cloudSyncState(cloudSync.status) === 'error'}
+			<!-- Only a problem shows here; the normal sync state lives in Settings. -->
+			<p class="flex items-center gap-2 pl-1 text-xs text-slate-500 dark:text-neutral-400" role="status" transition:fade={{ duration: 150 }}>
+				<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 dark:bg-red-400" aria-hidden="true"></span>
+				<span>iCloud Sync couldn't finish: changes stay on this Mac until it works again.</span>
+				<a href="{resolve('/settings')}?tab=preferences" class="font-medium text-sky-700 hover:underline dark:text-sky-400">Settings</a>
+			</p>
+		{/if}
 
 		{#if actionError}
 			<p class="stack-error" role="alert" transition:fade={{ duration: 150 }}>{actionError}</p>

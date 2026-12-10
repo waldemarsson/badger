@@ -33,3 +33,27 @@ WixTools*/
 
 # trailmix
 .trailmix/
+
+# iOS / Xcode
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+*.xcresult
+Local.xcconfig
+
+# Apple signing material (public repo: never commit)
+*.mobileprovision
+*.p12
+*.p8
+*.cer
+
+# Local databases (real user data)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+
+# Agent evidence
+.evidence/

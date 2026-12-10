@@ -1,6 +1,7 @@
 // src-tauri/src/lib.rs
 pub mod app_settings;
 pub mod backup_crypto;
+pub mod cloud_sync;
 pub mod commands;
 pub mod db;
 pub mod error;

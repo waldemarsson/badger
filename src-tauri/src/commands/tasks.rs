@@ -236,6 +236,10 @@ pub struct TaskUndo {
     pub task_id: i64,
     /// `UpdatedAt` written by the completion: undo applies only while it's unchanged.
     pub completed_updated_at: String,
+    /// `UpdatedAtUtc` after the completion: iCloud Sync may change the task without
+    /// touching `UpdatedAt`'s text, so undo checks this too. Missing in older snapshots.
+    #[serde(default)]
+    pub completed_updated_at_utc: Option<String>,
     /// What the completion left (`Done`, `DueDate`): undo also requires the task to still
     /// look like that, so the same undo never applies twice.
     pub completed_done: bool,
@@ -843,10 +847,16 @@ pub async fn inner_complete_task(
         }
     }
     let task = get_task_in(id, &mut tx).await?;
+    let completed_updated_at_utc: Option<String> =
+        sqlx::query_scalar("SELECT UpdatedAtUtc FROM tasks WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
     tx.commit().await?;
     let undo = TaskUndo {
         task_id: id,
         completed_updated_at: ts,
+        completed_updated_at_utc,
         completed_done: task.done,
         completed_due_date: task.due_date.clone(),
         done: row.done,
@@ -888,7 +898,8 @@ pub async fn inner_undo_complete_task(
     let mut tx = pool.begin().await?;
     let result = sqlx::query(
         "UPDATE tasks SET Done = ?, CompletedAt = ?, DueDate = ?, DueTime = ?, UpdatedAt = ? \
-         WHERE id = ? AND UpdatedAt = ? AND Done = ? AND DueDate IS ?",
+         WHERE id = ? AND UpdatedAt = ? AND Done = ? AND DueDate IS ? \
+             AND (? IS NULL OR UpdatedAtUtc IS ?)",
     )
     .bind(undo.done)
     .bind(&undo.completed_at)
@@ -899,6 +910,8 @@ pub async fn inner_undo_complete_task(
     .bind(&undo.completed_updated_at)
     .bind(undo.completed_done)
     .bind(&undo.completed_due_date)
+    .bind(&undo.completed_updated_at_utc)
+    .bind(&undo.completed_updated_at_utc)
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {

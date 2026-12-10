@@ -6,7 +6,7 @@ pub const STARTUP_BACKUP_RETENTION_KEY: &str = "startup_backup_retention";
 pub const DEFAULT_STARTUP_BACKUP_RETENTION: i64 = 3;
 pub const THEME_KEY: &str = "theme";
 pub const DEFAULT_THEME: &str = "system";
-const THEMES: [&str; 3] = ["system", "light", "dark"];
+pub(crate) const THEMES: [&str; 3] = ["system", "light", "dark"];
 pub const PALETTE_SHORTCUT_KEY: &str = "palette_shortcut";
 pub const DEFAULT_PALETTE_SHORTCUT: &str = "Meta+K";
 /// Global "show Badger" shortcut (palette format, e.g. `Meta+Shift+B`); empty = off.
@@ -196,7 +196,7 @@ pub async fn set_palette_last_used(
     Ok(())
 }
 
-fn is_valid_daily_target(target: f64) -> bool {
+pub(crate) fn is_valid_daily_target(target: f64) -> bool {
     target.is_finite() && (0.0..=MAX_DAILY_TARGET).contains(&target)
 }
 

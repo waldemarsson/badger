@@ -68,6 +68,24 @@ struct LaunchConfigTests {
         #expect(config.problems.isEmpty)
     }
 
+    @Test(arguments: [("light", LaunchConfig.Appearance.light), ("dark", .dark)])
+    func appearanceOverride(value: String, expected: LaunchConfig.Appearance) {
+        let config = LaunchConfig.parse([executable, "-badger-appearance", value])
+        #expect(config.appearance == expected)
+        #expect(config.problems.isEmpty)
+    }
+
+    @Test func appearanceWithGarbageOrMissingValueIsIgnored() {
+        let garbage = LaunchConfig.parse([executable, "-badger-appearance", "Dark"])
+        #expect(garbage.appearance == nil)
+        #expect(garbage.problems.count == 1)
+
+        let missing = LaunchConfig.parse([executable, "-badger-appearance", "-badger-ui-test"])
+        #expect(missing.appearance == nil)
+        #expect(missing.problems.count == 1)
+        #expect(missing.isUITest)
+    }
+
     @Test func unknownFlagsAreIgnored() {
         let config = LaunchConfig.parse([
             executable, "-badger-seed-sample", "-AppleLanguages", "(en)", "-NSDoubleLocalizedStrings", "YES",

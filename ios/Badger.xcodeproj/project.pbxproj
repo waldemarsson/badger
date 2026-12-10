@@ -1,0 +1,620 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		6A85287F505D0925EF4DFFCE /* BadgerCore in Frameworks */ = {isa = PBXBuildFile; productRef = E703502DF1940E113DAB01DC /* BadgerCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		737DB16D634CD9A61E3C6D34 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 982E4700ACE4E67ABA4CB7EB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7453C6316269610FBE62FB06;
+			remoteInfo = Badger;
+		};
+		D141099DF1285C2C802BDD02 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 982E4700ACE4E67ABA4CB7EB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7453C6316269610FBE62FB06;
+			remoteInfo = Badger;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		457878EAAEB7778CB86B7AC8 /* Badger.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Badger.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D247A029F5157ABFF8DE0A8C /* BadgerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BadgerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4A146B92E0A65AB94C2CE5AD /* BadgerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BadgerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1EE0D42CC3534067381469E7 /* Exceptions for "Badger" folder in "Badger" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Badger.entitlements,
+				Info.plist,
+			);
+			target = 7453C6316269610FBE62FB06 /* Badger */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		12541333C54E2E01F7B118BA /* Badger */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1EE0D42CC3534067381469E7 /* Exceptions for "Badger" folder in "Badger" target */,
+			);
+			path = Badger;
+			sourceTree = "<group>";
+		};
+		15665E4893572291726AEC66 /* BadgerTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BadgerTests;
+			sourceTree = "<group>";
+		};
+		30DF742AC1271AEFBF736591 /* BadgerUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = BadgerUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		17F758EB87039FDC78A7001E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6A85287F505D0925EF4DFFCE /* BadgerCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		049015A26DE4698C90B54FAE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BA00ADC1465F5088F23B1268 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		373DB4F6759FC7B9E1EE85A4 = {
+			isa = PBXGroup;
+			children = (
+				12541333C54E2E01F7B118BA /* Badger */,
+				15665E4893572291726AEC66 /* BadgerTests */,
+				30DF742AC1271AEFBF736591 /* BadgerUITests */,
+				3EF5B049553AFBCF0B425B05 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3EF5B049553AFBCF0B425B05 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				457878EAAEB7778CB86B7AC8 /* Badger.app */,
+				D247A029F5157ABFF8DE0A8C /* BadgerTests.xctest */,
+				4A146B92E0A65AB94C2CE5AD /* BadgerUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7453C6316269610FBE62FB06 /* Badger */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 94D9BD672F1CBC0FF0B5B832 /* Build configuration list for PBXNativeTarget "Badger" */;
+			buildPhases = (
+				BDC219B7ADD82808E9884DDE /* Sources */,
+				17F758EB87039FDC78A7001E /* Frameworks */,
+				35D05C57B98C9370426B31B2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				12541333C54E2E01F7B118BA /* Badger */,
+			);
+			name = Badger;
+			packageProductDependencies = (
+				E703502DF1940E113DAB01DC /* BadgerCore */,
+			);
+			productName = Badger;
+			productReference = 457878EAAEB7778CB86B7AC8 /* Badger.app */;
+			productType = "com.apple.product-type.application";
+		};
+		16AB9360B13A513D650D09D9 /* BadgerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 46B02B20B3A21DDD6A3717B5 /* Build configuration list for PBXNativeTarget "BadgerTests" */;
+			buildPhases = (
+				75B423D076BEACA8D58A2B6B /* Sources */,
+				049015A26DE4698C90B54FAE /* Frameworks */,
+				3FDFD7DD25D802E52D98CC2C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F76544BFAA95FAAB288C57C0 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				15665E4893572291726AEC66 /* BadgerTests */,
+			);
+			name = BadgerTests;
+			packageProductDependencies = (
+			);
+			productName = BadgerTests;
+			productReference = D247A029F5157ABFF8DE0A8C /* BadgerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		399F9FF9EEFFB5478ED46952 /* BadgerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6917A07CFEED88E94FDC40CD /* Build configuration list for PBXNativeTarget "BadgerUITests" */;
+			buildPhases = (
+				B1038D2662310A6364FECF87 /* Sources */,
+				BA00ADC1465F5088F23B1268 /* Frameworks */,
+				E4585D025F8C2F79DAA8D0C0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4FC0B90C5BC808A14D2802F6 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				30DF742AC1271AEFBF736591 /* BadgerUITests */,
+			);
+			name = BadgerUITests;
+			packageProductDependencies = (
+			);
+			productName = BadgerUITests;
+			productReference = 4A146B92E0A65AB94C2CE5AD /* BadgerUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		982E4700ACE4E67ABA4CB7EB /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					7453C6316269610FBE62FB06 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					16AB9360B13A513D650D09D9 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 7453C6316269610FBE62FB06;
+					};
+					399F9FF9EEFFB5478ED46952 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 7453C6316269610FBE62FB06;
+					};
+				};
+			};
+			buildConfigurationList = 96B6EECA4E165681F7A4D029 /* Build configuration list for PBXProject "Badger" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 373DB4F6759FC7B9E1EE85A4;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B94F3FD10CD116B20B884D6E /* XCLocalSwiftPackageReference "Packages/BadgerCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3EF5B049553AFBCF0B425B05 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7453C6316269610FBE62FB06 /* Badger */,
+				16AB9360B13A513D650D09D9 /* BadgerTests */,
+				399F9FF9EEFFB5478ED46952 /* BadgerUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		35D05C57B98C9370426B31B2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3FDFD7DD25D802E52D98CC2C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E4585D025F8C2F79DAA8D0C0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BDC219B7ADD82808E9884DDE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		75B423D076BEACA8D58A2B6B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B1038D2662310A6364FECF87 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F76544BFAA95FAAB288C57C0 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7453C6316269610FBE62FB06 /* Badger */;
+			targetProxy = 737DB16D634CD9A61E3C6D34 /* PBXContainerItemProxy */;
+		};
+		4FC0B90C5BC808A14D2802F6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7453C6316269610FBE62FB06 /* Badger */;
+			targetProxy = D141099DF1285C2C802BDD02 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		03B1EF85E7383FE151F9B9B9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		8C2B64DF364DBC4A31512682 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		BACBA53445BA7271F3EDFC05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Badger/Badger.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Badger/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Badger;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narvallabs.badger.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		0D033CEDEA690A135DB71485 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Badger/Badger.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Badger/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Badger;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narvallabs.badger.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		19EC160F53F93A7ACE8BD1AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narvallabs.badger.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Badger.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Badger";
+			};
+			name = Debug;
+		};
+		E50599EE3D5ED4CAD1A2ADDF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narvallabs.badger.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Badger.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Badger";
+			};
+			name = Release;
+		};
+		B49A57C768153490665374D6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narvallabs.badger.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Badger;
+			};
+			name = Debug;
+		};
+		D5DA0215E1E21D6450688D1F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.narvallabs.badger.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Badger;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		96B6EECA4E165681F7A4D029 /* Build configuration list for PBXProject "Badger" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				03B1EF85E7383FE151F9B9B9 /* Debug */,
+				8C2B64DF364DBC4A31512682 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		94D9BD672F1CBC0FF0B5B832 /* Build configuration list for PBXNativeTarget "Badger" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BACBA53445BA7271F3EDFC05 /* Debug */,
+				0D033CEDEA690A135DB71485 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		46B02B20B3A21DDD6A3717B5 /* Build configuration list for PBXNativeTarget "BadgerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				19EC160F53F93A7ACE8BD1AA /* Debug */,
+				E50599EE3D5ED4CAD1A2ADDF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6917A07CFEED88E94FDC40CD /* Build configuration list for PBXNativeTarget "BadgerUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B49A57C768153490665374D6 /* Debug */,
+				D5DA0215E1E21D6450688D1F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		B94F3FD10CD116B20B884D6E /* XCLocalSwiftPackageReference "Packages/BadgerCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/BadgerCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E703502DF1940E113DAB01DC /* BadgerCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BadgerCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 982E4700ACE4E67ABA4CB7EB /* Project object */;
+}

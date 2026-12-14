@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 
 -- Tasks: open or done, an optional due date (and time), an optional repeat rule (needs a due
--- date; Mac-only: never synced), optional links to one issue and one note (deleting either
+-- date), optional links to one issue and one note (deleting either
 -- unlinks the task). Times are naive local wall-clock strings like everywhere else.
 CREATE TABLE IF NOT EXISTS tasks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,8 +103,8 @@ CREATE TABLE IF NOT EXISTS tasks (
 -- A task's reminders: relative to its due (OffsetMinutes before it; a date-only due counts
 -- from 09:00) or at a custom time (At). State is pending → sent (notified) → dismissed, and
 -- applies to the fire time in FiredFor: when edits move that time, the row re-arms (future)
--- or is dismissed silently (past). SnoozedUntil moves only this reminder. Fired/snoozed state
--- is Badger-only (not synced).
+-- or is dismissed silently (past). SnoozedUntil moves only this reminder. State, snooze and
+-- FiredFor sync with iCloud, so dismissing on one device clears the other.
 CREATE TABLE IF NOT EXISTS task_reminders (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     TaskId        INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -506,6 +506,16 @@ pub async fn migrate_cloud_sync(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> 
             .bind(APPLE_SYNC_REMOVED_KEY)
             .execute(&mut *tx)
             .await?;
+        // First run on this database: a theme or hours target set before sync existed is
+        // a real choice, so it syncs. (A fresh install has neither and stays unsent.)
+        sqlx::query(
+            "INSERT INTO sync_meta (Key, Value) SELECT 'settings_updated_at_utc', ?
+             WHERE EXISTS (SELECT 1 FROM app_settings WHERE Key IN ('theme', 'daily_target'))
+             ON CONFLICT (Key) DO NOTHING",
+        )
+        .bind(&now)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await
 }
@@ -1416,6 +1426,13 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(keys, vec!["apple_sync_removed", "theme"]);
+        // The customised theme is sent on the first sync, not only after its next change.
+        let settings_stamp: Option<String> =
+            sqlx::query_scalar("SELECT Value FROM sync_meta WHERE Key = 'settings_updated_at_utc'")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert!(settings_stamp.is_some_and(|s| s.ends_with('Z')));
         for table in [
             "sync_tombstones",
             "sync_meta",
@@ -1466,6 +1483,15 @@ mod tests {
         let snapshot = db.0.with_file_name(super::PRE_SYNC_SNAPSHOT);
         let pool = super::init_db(&db.0).await.unwrap();
         assert!(!snapshot.exists(), "nothing to protect on a fresh file");
+        let settings_stamp: Option<String> =
+            sqlx::query_scalar("SELECT Value FROM sync_meta WHERE Key = 'settings_updated_at_utc'")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            settings_stamp, None,
+            "a fresh install must not clobber iCloud's settings"
+        );
         sqlx::query("INSERT INTO folders (Name) VALUES ('A')")
             .execute(&pool)
             .await

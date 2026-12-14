@@ -1,6 +1,5 @@
 //! The task reminder scheduler: a 30 s loop that sends due task reminders, shows one native
-//! notification per tick (single or batched, skipped while the window is focused and for
-//! reminders the phone alarms for), keeps the dock badge at the overdue count (D10, which
+//! notification per tick (single or batched, skipped while the window is focused), keeps the dock badge at the overdue count (D10, which
 //! moves with the clock, so it's recomputed every tick), and turns a notification click into
 //! a `tasks-open` event. Errors are logged and the loop continues.
 

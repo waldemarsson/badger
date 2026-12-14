@@ -775,6 +775,37 @@ async fn a_restore_makes_icloud_match_the_mac() {
 }
 
 #[tokio::test]
+async fn a_restore_wins_over_a_phone_whose_clock_is_ahead() {
+    let server = server();
+    let mac = Device::new(&server).await;
+    let phone = Device::new(&server).await;
+    mac.exec(SEVEN).await;
+    mac.sync().await;
+    let backup = crate::commands::backup::inner_backup_data(&mac.pool)
+        .await
+        .unwrap();
+    phone.sync().await;
+    // The phone's clock runs ahead: its edit is stamped later than the Mac's "now".
+    phone
+        .exec(&format!(
+            "UPDATE tasks SET Title = 'Phone edit', UpdatedAtUtc = '{}'",
+            utc(1)
+        ))
+        .await;
+    phone.sync().await;
+
+    crate::commands::backup::inner_restore_data(&backup, &mac.pool)
+        .await
+        .unwrap();
+    let out = mac.sync().await;
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    mac.sync().await; // a normal pass must not undo the restore
+    phone.sync().await;
+    assert_eq!(mac.one::<String>("SELECT Title FROM tasks").await, "Call");
+    assert_eq!(phone.one::<String>("SELECT Title FROM tasks").await, "Call");
+}
+
+#[tokio::test]
 async fn synced_devices_settle_with_no_feedback_loop() {
     let server = server();
     let mac = Device::new(&server).await;

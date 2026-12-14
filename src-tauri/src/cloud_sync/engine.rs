@@ -4,7 +4,7 @@
 use super::records::{self, ApplyError, Changed};
 use super::transport::*;
 use crate::commands::notes::MAX_TITLE_CHARS;
-use crate::db::{APPLYING_REMOTE_KEY, RESTORE_PENDING_KEY, SQL_NOW_UTC};
+use crate::db::{APPLYING_REMOTE_KEY, RESTORE_PENDING_KEY};
 use sqlx::{Connection, Pool, Sqlite, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 
@@ -141,8 +141,9 @@ pub fn stamp_after(latest: &str) -> String {
 /// window: they (and their reminders) wait for the next pass.
 ///
 /// After a restore (`cloud_sync_restore_pending`) the pass is Mac-authoritative: it fetches
-/// everything without applying it, sends every local row with a fresh `UpdatedAtUtc` (so
-/// other devices take it), and deletes remote records the restored data doesn't have.
+/// everything without applying it, sends every local row stamped later than anything it
+/// fetched (so other devices take it, even with clocks ahead of this one), and deletes
+/// remote records the restored data doesn't have. The flag stays until a pass settles.
 pub async fn run_pass<T: CloudSyncTransport>(
     pool: &Pool<Sqlite>,
     transport: &T,
@@ -157,6 +158,7 @@ pub async fn run_pass<T: CloudSyncTransport>(
     }
     let mut state = get_meta(pool, STATE_KEY).await?;
     let mut seen: HashSet<RecordRef> = HashSet::new();
+    let mut latest_remote = String::new();
 
     for _ in 0..MAX_FETCH_ROUNDS {
         let request = SyncRequest {
@@ -165,6 +167,11 @@ pub async fn run_pass<T: CloudSyncTransport>(
         };
         let response = transport.sync(request).await?;
         let more = response.more_coming;
+        for record in &response.fetched {
+            if is_newer(record.updated_at_utc(), &latest_remote) {
+                latest_remote = record.updated_at_utc().to_string();
+            }
+        }
         state = absorb(pool, response, state, restore, &mut seen, &mut out).await?;
         if !more {
             break;
@@ -173,6 +180,7 @@ pub async fn run_pass<T: CloudSyncTransport>(
 
     let mut remote_only: Vec<RecordRef> = Vec::new();
     if restore {
+        stamp_restored(pool, &stamp_after(&latest_remote)).await?;
         let mut conn = pool.acquire().await?;
         for reference in &seen {
             if reference.record_type != RecordType::Settings
@@ -184,11 +192,13 @@ pub async fn run_pass<T: CloudSyncTransport>(
             }
         }
     }
+    let mut settled = false;
     for _ in 0..MAX_SEND_ROUNDS {
         let outgoing = collect(pool, holdback).await?;
         let mut deletes: Vec<RecordRef> = outgoing.tombstones.keys().cloned().collect();
         deletes.append(&mut remote_only);
         if outgoing.saves.is_empty() && deletes.is_empty() {
+            settled = true;
             break;
         }
         out.sent += outgoing.saves.len();
@@ -239,11 +249,12 @@ pub async fn run_pass<T: CloudSyncTransport>(
         }
         tx.commit().await?;
         if !lost_conflicts {
+            settled = true;
             break;
         }
     }
 
-    if restore && out.problems.is_empty() {
+    if restore && settled && out.problems.is_empty() {
         delete_meta(pool, RESTORE_PENDING_KEY).await?;
     }
     set_meta(pool, INITIAL_DONE_KEY, "1").await?;
@@ -269,9 +280,17 @@ async fn queue_everything(exec: &mut SqliteConnection) -> Result<(), sqlx::Error
     Ok(())
 }
 
-/// A restore's changes must win everywhere: every restored row gets a fresh `UpdatedAtUtc`
-/// and is queued, and the next fetch starts from scratch.
+/// A restore's changes must win everywhere: every restored row is queued, and the next
+/// fetch starts from scratch (to see everything iCloud holds).
 async fn prepare_restore(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    delete_meta(&mut *tx, STATE_KEY).await?;
+    queue_everything(&mut tx).await?;
+    tx.commit().await
+}
+
+/// Stamps every restored row `stamp`: later than anything iCloud holds, so it wins there.
+async fn stamp_restored(pool: &Pool<Sqlite>, stamp: &str) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     for table in [
         "folders",
@@ -281,14 +300,13 @@ async fn prepare_restore(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
         "handovers",
         "scratchpad",
     ] {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-            "UPDATE {table} SET UpdatedAtUtc = {SQL_NOW_UTC}"
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE {table} SET UpdatedAtUtc = ?"
         )))
+        .bind(stamp)
         .execute(&mut *tx)
         .await?;
     }
-    delete_meta(&mut *tx, STATE_KEY).await?;
-    queue_everything(&mut tx).await?;
     tx.commit().await
 }
 

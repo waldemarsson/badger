@@ -11,6 +11,9 @@ import Foundation
 /// Fetched and sent records are cached so a later save carries the server's change tag; after a
 /// relaunch the cache is empty, so the first save of an existing record comes back as a conflict
 /// and the caller's re-send (if local wins) rebases onto the server record.
+///
+/// Each call sends only what it was given: changes a failed call left pending are dropped
+/// (the caller still has them queued and sends them again when they are still current).
 public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     private let codec: RecordCodec
     private var engine: CKSyncEngine?
@@ -20,6 +23,10 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     private var cache: [CKRecord.ID: CKRecord] = [:]
     private var outgoing: [CKRecord.ID: SyncRecord] = [:]
     private var deleting: [CKRecord.ID: RecordRef] = [:]
+    /// Newer server records that arrived without their `bodyAsset` file: fetched in full.
+    private var refetch: Set<CKRecord.ID> = []
+    /// Temporary `bodyAsset` files written for this call's saves.
+    private var spilledFiles: [URL] = []
     private var response = SyncResponse()
 
     public init(zoneName: String) {
@@ -48,6 +55,8 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         let status = await accountStatus()
         guard status == .available else { throw TransportError.unavailable(status) }
         let engine = try engine(for: request.stateSerialization)
+        discardLeftovers(engine)
+        defer { discardLeftovers(engine) }
         response = SyncResponse()
         var changes: [CKSyncEngine.PendingRecordZoneChange] = []
         for record in request.saves {
@@ -64,7 +73,10 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         do {
             try await engine.fetchChanges()
             rejectOlderSaves(engine)
-            try await engine.sendChanges()
+            if !engine.state.pendingRecordZoneChanges.isEmpty || !engine.state.pendingDatabaseChanges.isEmpty {
+                try await engine.sendChanges()
+            }
+            try await fetchRefetches(engine.database)
         } catch {
             throw TransportError.failed(error.localizedDescription)
         }
@@ -141,14 +153,56 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
 
     /// Last-write-wins: a save older than the server copy just fetched is dropped and the
     /// server copy returned as a conflict, so a slow device can't overwrite a newer edit.
+    /// Compares the stamps directly, so a server copy whose asset isn't here still counts.
     private func rejectOlderSaves(_ syncEngine: CKSyncEngine) {
         for (id, record) in outgoing {
-            guard let server = cache[id], let decoded = try? codec.decode(server), decoded.isNewer(than: record)
+            guard let server = cache[id], let serverStamp = server["updatedAtUtc"] as? String,
+                serverStamp > (record.updatedAtUtc ?? "")
             else { continue }
             syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
             outgoing[id] = nil
-            response.conflicts.append(decoded)
+            reportConflict(server)
         }
+    }
+
+    /// Returns the server version; one that can't be decoded here (its `bodyAsset` came
+    /// without the file) is fetched in full after the send.
+    private func reportConflict(_ server: CKRecord) {
+        if let decoded = try? codec.decode(server) {
+            response.conflicts.append(decoded)
+        } else {
+            refetch.insert(server.recordID)
+        }
+    }
+
+    private func fetchRefetches(_ database: CKDatabase) async throws {
+        let ids = Array(refetch)
+        refetch.removeAll()
+        guard !ids.isEmpty else { return }
+        for (id, result) in try await database.records(for: ids) {
+            do {
+                let record = try result.get()
+                cache[id] = record
+                response.conflicts.append(try codec.decode(record))
+            } catch {
+                if let ref = ref(id, type: cache[id]?.recordType ?? "") {
+                    response.failed.append(
+                        FailedRecord(ref: ref, message: "Couldn't read iCloud's newer copy: \(error)"))
+                }
+            }
+        }
+    }
+
+    /// Forgets saves and deletes a previous call left pending (database changes such as
+    /// creating the zone stay) and removes this call's temporary asset files.
+    private func discardLeftovers(_ syncEngine: CKSyncEngine) {
+        let leftovers = syncEngine.state.pendingRecordZoneChanges
+        if !leftovers.isEmpty { syncEngine.state.remove(pendingRecordZoneChanges: leftovers) }
+        outgoing.removeAll()
+        deleting.removeAll()
+        refetch.removeAll()
+        for url in spilledFiles { try? FileManager.default.removeItem(at: url) }
+        spilledFiles.removeAll()
     }
 
     private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) {
@@ -165,10 +219,10 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
                 outgoing[id] = nil
                 if let server = failure.error.serverRecord {
                     cache[id] = server
-                    if let decoded = try? codec.decode(server) { response.conflicts.append(decoded) }
+                    reportConflict(server)
                 }
             case .zoneNotFound:
-                // Left pending: the engine retries after creating the zone.
+                // Not reported saved: the caller sends it again next pass, after the zone exists.
                 syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: codec.zoneID))])
             case .unknownItem:
                 // Deleted on the server since we cached it: retried as a new record.
@@ -205,8 +259,9 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     }
 
     private func outgoingRecord(_ id: CKRecord.ID) -> CKRecord? {
-        guard let record = outgoing[id] else { return nil }
-        return try? codec.encode(record, onto: cache[id])
+        guard let record = outgoing[id], let encoded = try? codec.encode(record, onto: cache[id]) else { return nil }
+        if let url = (encoded["bodyAsset"] as? CKAsset)?.fileURL { spilledFiles.append(url) }
+        return encoded
     }
 
     private func ref(_ id: CKRecord.ID, type: CKRecord.RecordType) -> RecordRef? {

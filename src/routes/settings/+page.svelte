@@ -29,6 +29,7 @@
   import { refreshSemanticStatus, semantic } from '#lib/semantic-state.svelte.js';
   import { cloudSyncLabel, cloudSyncState, lastSyncedText } from '#lib/cloud-sync.js';
   import { cloudSync, inbound } from '#lib/cloud-sync-state.svelte.js';
+  import { clock } from '#lib/tasks-state.svelte.js';
   import Cloud from '@lucide/svelte/icons/cloud';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { getVersion } from '@tauri-apps/api/app';
@@ -630,7 +631,7 @@
           {/if}
 
           {#if cloudStatus.enabled}
-            <p class="text-sm text-slate-500 dark:text-neutral-400">{lastSyncedText(cloudStatus.last_sync_at)}</p>
+            <p class="text-sm text-slate-500 dark:text-neutral-400">{lastSyncedText(cloudStatus.last_sync_at, new Date(clock.ms))}</p>
           {/if}
 
           <div class="flex flex-wrap items-center gap-2">

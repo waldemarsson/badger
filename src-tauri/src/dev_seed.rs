@@ -217,7 +217,6 @@ async fn seed_tasks_if_empty(
         (
             TaskInput {
                 due_date: day(today + Duration::days(14)),
-                mac_only: Some(true),
                 ..task("Renew passport")
             },
             vec![],

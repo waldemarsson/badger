@@ -19,6 +19,8 @@
 	import { splitSearchQuery, type LinkFollow } from '#lib/note-links.js';
 	import { HYBRID_DEBOUNCE_MS, qualifiesForSemantic, semanticHintVisible, semanticReady, shouldApply, type SearchResponse } from '#lib/semantic.js';
 	import { semantic } from '#lib/semantic-state.svelte.js';
+	import { canReloadBuffer } from '#lib/cloud-sync.js';
+	import { inbound } from '#lib/cloud-sync-state.svelte.js';
 	import { linkData } from '#lib/editor/links.js';
 	import {
 		buildTree,
@@ -341,6 +343,34 @@
 		if (openId === null || current?.id !== openId) return;
 		if (fresh) show(fresh);
 		else showNothing();
+	}
+
+	// iCloud Sync changed notes or folders on another device.
+	let seenSync = inbound.notes;
+	$effect(() => {
+		if (inbound.notes === seenSync) return;
+		seenSync = inbound.notes;
+		untrack(() => void reloadFromSync());
+	});
+
+	/**
+	 * Reloads the list, and the open note unless its text or title has unsaved edits: those
+	 * are kept, and their save (newer) then wins on every device.
+	 */
+	async function reloadFromSync(): Promise<void> {
+		void load();
+		const open = current;
+		const untouched = () => current?.id === open?.id && canReloadBuffer(queue.status(open!.id)) && titleDraft === open!.title;
+		if (!open || !untouched()) return;
+		try {
+			const fresh = await invoke<Note>('get_note', { id: open.id });
+			if (!untouched()) return;
+			if (fresh.body === editor?.text() && fresh.title === open.title && fresh.kind === open.kind) return;
+			editor?.forget(open.id);
+			show(fresh);
+		} catch (e) {
+			if (String(e) === NOT_FOUND && untouched()) showNothing();
+		}
 	}
 
 	// ── List ──────────────────────────────────────────────────────────────────────

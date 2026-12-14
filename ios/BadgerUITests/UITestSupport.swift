@@ -33,10 +33,11 @@ class LocalUITestCase: XCTestCase {
         app.tabBars.buttons[identifier]
     }
 
-    /// Selects a tab and waits for its placeholder content.
+    /// Selects a tab and waits for its placeholder content. The tab wait is long because a cold CI
+    /// simulator can show the first screen several seconds before the tab bar is in the accessibility tree.
     func open(_ app: XCUIApplication, tab name: String) {
         let button = tab(app, "tab.\(name)")
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "no \(name) tab")
+        XCTAssertTrue(button.waitForExistence(timeout: 30), "no \(name) tab")
         button.tap()
         XCTAssertTrue(app.otherElements["placeholder.\(name)"].waitForExistence(timeout: 10), "no \(name) content")
     }

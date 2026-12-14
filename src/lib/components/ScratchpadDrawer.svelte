@@ -10,6 +10,8 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { fade, fly } from 'svelte/transition';
 	import { NoteSaveQueue } from '#lib/note-save-queue.js';
+	import { canReloadBuffer } from '#lib/cloud-sync.js';
+	import { inbound } from '#lib/cloud-sync-state.svelte.js';
 	import { registerFlushHandler } from '#lib/flush-guard.js';
 	import { linkData } from '#lib/editor/links.js';
 	import { isBlank, PAD_ID, panelKeyAction } from '#lib/scratchpad.js';
@@ -225,6 +227,17 @@
 		if (scratchpad.restored === seenRestore) return;
 		seenRestore = scratchpad.restored;
 		untrack(() => void reloadAfterRestore());
+	});
+
+	// Changed on another device (iCloud Sync): reload unless typing here is still unsaved
+	// (then this pad's save is newer and wins everywhere).
+	let seenSync = inbound.scratchpad;
+	$effect(() => {
+		if (inbound.scratchpad === seenSync) return;
+		seenSync = inbound.scratchpad;
+		untrack(() => {
+			if (canReloadBuffer(queue.status(PAD_ID))) void reloadAfterRestore();
+		});
 	});
 
 	async function reloadAfterRestore(): Promise<void> {

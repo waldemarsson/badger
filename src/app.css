@@ -649,7 +649,7 @@
     @apply bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400;
   }
 
-  /* Also used by Settings › Apple Reminders (paused, no access). */
+  /* Also used by Settings › iCloud Sync (unavailable). */
   .semantic-pill-warn {
     @apply bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400;
   }

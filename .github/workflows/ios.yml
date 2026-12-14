@@ -44,7 +44,7 @@ jobs:
           xcodebuild -version
 
       - name: Lint Swift
-        run: xcrun swift-format lint --strict -r ios/
+        run: xcrun swift-format lint --strict -r ios/ shared/
 
       - name: Test BadgerCore
         working-directory: ios/Packages/BadgerCore
@@ -52,7 +52,6 @@ jobs:
           TZ: Pacific/Auckland
         run: swift test
 
-      # Arrives with SWF-36; until then there is nothing to test.
       - name: Test BadgerCloudKit
         env:
           TZ: Pacific/Auckland

@@ -38,9 +38,9 @@
 		tasks,
 		toastArea
 	} from '#lib/tasks-state.svelte.js';
-	import { appleSync } from '#lib/apple-sync-state.svelte.js';
-	import { appleSyncPill, formatLastSync } from '#lib/apple-sync.js';
 	import { groupLeave, keepRowFocus, motionMs, panelReveal, rowLeave } from '#lib/task-transitions.js';
+	import { cloudSyncState } from '#lib/cloud-sync.js';
+	import { cloudSync } from '#lib/cloud-sync-state.svelte.js';
 	import TaskRow from '#lib/components/TaskRow.svelte';
 	import TaskPanel from '#lib/components/TaskPanel.svelte';
 	import TaskChips from '#lib/components/TaskChips.svelte';
@@ -236,18 +236,6 @@
 		return () => clearTimeout(timer);
 	});
 
-	// ── Sync status beside the totals ──────────────────────────────────────────
-
-	const sync = $derived.by(() => {
-		const status = appleSync.status;
-		if (!status || !appleSync.on) return null;
-		const pill = appleSyncPill(status);
-		if (pill.tone === 'ok') return { dot: 'bg-emerald-500 dark:bg-emerald-400', text: `Synced with Apple Reminders · ${formatLastSync(status.last_sync_at, now).toLowerCase()}` };
-		if (pill.tone === 'error') return { dot: 'bg-red-500 dark:bg-red-400', text: 'Apple Reminders sync failed — see Settings' };
-		if (pill.tone === 'warn') return { dot: 'bg-amber-500 dark:bg-amber-400', text: `Apple Reminders sync: ${pill.label.toLowerCase()} — see Settings` };
-		return { dot: 'bg-slate-400 dark:bg-neutral-500', text: 'Syncing with Apple Reminders…' };
-	});
-
 	onMount(() => {
 		void loadTargets();
 		// The layout keeps the list current from `tasks-changed` (deleted or renamed projects
@@ -262,7 +250,6 @@
 		{now}
 		selected={t.id === selectedId}
 		ticking={completing.rows[t.id]?.phase === 'tick'}
-		syncOn={appleSync.on}
 		menus
 		onselect={() => toggleSelect(t.id)}
 		ontoggle={() => void toggle(t)}
@@ -335,12 +322,16 @@
 					</button>
 				{/each}
 			</div>
-			{#if sync}
-				<a href={resolve('/settings')} class="ml-auto inline-flex items-center gap-1.5 rounded-md text-xs text-slate-500 transition hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:text-neutral-400 dark:hover:text-neutral-200">
-					<span class="h-2 w-2 rounded-full {sync.dot}"></span>{sync.text}
-				</a>
-			{/if}
 		</div>
+
+		{#if cloudSync.status && cloudSyncState(cloudSync.status) === 'error'}
+			<!-- Only a problem shows here; the normal sync state lives in Settings. -->
+			<p class="flex items-center gap-2 pl-1 text-xs text-slate-500 dark:text-neutral-400" role="status" transition:fade={{ duration: 150 }}>
+				<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 dark:bg-red-400" aria-hidden="true"></span>
+				<span>iCloud Sync couldn't finish: changes stay on this Mac until it works again.</span>
+				<a href="{resolve('/settings')}?tab=preferences" class="font-medium text-sky-700 hover:underline dark:text-sky-400">Settings</a>
+			</p>
+		{/if}
 
 		{#if actionError}
 			<p class="stack-error" role="alert" transition:fade={{ duration: 150 }}>{actionError}</p>

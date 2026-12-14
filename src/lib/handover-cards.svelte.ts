@@ -9,6 +9,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { tick } from 'svelte';
 import { NoteSaveQueue, type SaveStatus } from '#lib/note-save-queue.js';
+import { canReloadBuffer } from '#lib/cloud-sync.js';
 import { linkData, type LinkData } from '#lib/editor/links.js';
 import { handoverKey, isBlank, keyDate, selectIncoming } from '#lib/handovers.js';
 import type { LinkFollow } from '#lib/note-links.js';
@@ -18,6 +19,7 @@ import type { Handover, LinkTargets, Note, TagSuggestion } from '#lib/types.js';
 /** What the cards need from a NoteEditor instance (bound with bind:this). */
 export interface HandoverEditor {
 	open(id: number, body: string): void;
+	forget(id: number): void;
 	focus(): void;
 	focusEnd(): void;
 	setEditable(editable: boolean): void;
@@ -162,6 +164,18 @@ export class HandoverCards {
 	private async start(): Promise<void> {
 		await unmountFlush;
 		if (await this.load()) await this.openToday();
+	}
+
+	/** iCloud Sync changed handovers: reload, and show today's new text unless typing is unsaved. */
+	async reloadFromSync(): Promise<void> {
+		if (!(await this.load()) || !this.editorReady) return;
+		const key = this.todayKey;
+		if (!canReloadBuffer(this.queue.status(key))) return;
+		const body = this.list.find((h) => h.date === this.editorDate)?.body ?? '';
+		if (body === this.text) return;
+		this.todayEditor?.forget(key);
+		this.todayEditor?.open(key, body);
+		this.text = body;
 	}
 
 	retry(): void {

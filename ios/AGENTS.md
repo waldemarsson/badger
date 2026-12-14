@@ -5,7 +5,7 @@ The iPhone app lives under `ios/`; layout, test tiers, and owner setup are in `d
 ## Gates — in fail-fast order (CI runs the same in `ios.yml`)
 
 ```bash
-xcrun swift-format lint --strict -r ios/
+xcrun swift-format lint --strict -r ios/ shared/
 (cd ios/Packages/BadgerCore && TZ=Pacific/Auckland swift test)
 ios/scripts/test-ci-post-clone.sh
 xcodebuild test -project ios/Badger.xcodeproj -scheme Badger -testPlan BadgerCI \

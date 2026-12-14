@@ -77,7 +77,6 @@ const task = (over = {}) => ({
 	customer_name: null,
 	note_id: null,
 	note_title: null,
-	mac_only: false,
 	created_at: '2026-11-20T10:00:00.000',
 	updated_at: '2026-11-20T10:00:00.000',
 	reminders: [],
@@ -278,7 +277,7 @@ test('schedule presets: today, tomorrow, this weekend, next week, no date', () =
 });
 
 test('schedule input: keeps the time, moves only the date; No date clears time and repeat; same date is a no-op', () => {
-	const t = task({ title: 'Call', notes: 'n', due_date: '2026-11-25', due_time: '15:30', repeat: 'weekly', weekdays: [3], issue_id: 7, note_id: 2, mac_only: true });
+	const t = task({ title: 'Call', notes: 'n', due_date: '2026-11-25', due_time: '15:30', repeat: 'weekly', weekdays: [3], issue_id: 7, note_id: 2 });
 	assert.deepEqual(scheduleInput(t, 'tomorrow', NOW), {
 		title: 'Call',
 		notes: 'n',
@@ -288,8 +287,7 @@ test('schedule input: keeps the time, moves only the date; No date clears time a
 		weekdays: [3],
 		monthDay: null,
 		issueId: 7,
-		noteId: 2,
-		macOnly: true
+		noteId: 2
 	});
 	assert.equal(scheduleInput(t, 'today', NOW), null, 'already due today');
 	const cleared = scheduleInput(t, 'none', NOW);
@@ -387,11 +385,10 @@ test('chips: due tone per group, a reminder at the due is a bell after the due c
 	// A sent reminder (not at due) wins over pending ones.
 	const mixed = [rem({ state: 'sent', fire_at: '2026-11-25T08:00:00.000' }), rem({ fire_at: '2026-11-26T08:00:00.000' })];
 	assert.deepEqual(kinds(taskChips(task({ reminders: mixed }), NOW)), ['ring:red:08:00']);
-	// Relative without a due: no chip. Repeat, note, Mac only (only while sync is on).
+	// Relative without a due: no chip. Repeat, note.
 	const dormant = rem({ offset_minutes: 15, fire_at: null });
-	const t = task({ reminders: [dormant], note_title: 'Architecture review', mac_only: true, repeat: 'daily', due_date: '2026-11-25', due_time: '18:00' });
+	const t = task({ reminders: [dormant], note_title: 'Architecture review', repeat: 'daily', due_date: '2026-11-25', due_time: '18:00' });
 	assert.deepEqual(kinds(taskChips(t, NOW)), ['due:amber:18:00', 'repeat:slate:Daily', 'note:slate:Architecture review']);
-	assert.deepEqual(kinds(taskChips(t, NOW, true)).at(-1), 'mac:slate:Mac only');
 	// Done: slate due, no reminder chip.
 	assert.deepEqual(kinds(taskChips(task({ done: true, due_date: '2026-11-20', reminders: mixed }), NOW)), ['cal:slate:Fri 20 Nov']);
 });
@@ -441,7 +438,7 @@ test('custom reminder starts at the due when ahead, else the next whole hour', (
 });
 
 test('update input keeps every field; due edits follow D4/D6', () => {
-	const t = task({ id: 5, title: 'X', notes: 'n', due_date: '2026-11-27', due_time: '10:00', repeat: 'weekly', weekdays: [5], issue_id: 3, note_id: 4, mac_only: true });
+	const t = task({ id: 5, title: 'X', notes: 'n', due_date: '2026-11-27', due_time: '10:00', repeat: 'weekly', weekdays: [5], issue_id: 3, note_id: 4 });
 	assert.deepEqual(taskInput(t, { title: 'Y' }), {
 		title: 'Y',
 		notes: 'n',
@@ -451,8 +448,7 @@ test('update input keeps every field; due edits follow D4/D6', () => {
 		weekdays: [5],
 		monthDay: null,
 		issueId: 3,
-		noteId: 4,
-		macOnly: true
+		noteId: 4
 	});
 	assert.deepEqual(dueEdit('2026-11-28', null, NOW), { dueDate: '2026-11-28', dueTime: null });
 	assert.deepEqual(dueEdit(null, '14:00', NOW), { dueDate: '2026-11-25', dueTime: '14:00' }, 'a time without a date sets today');
@@ -462,7 +458,7 @@ test('update input keeps every field; due edits follow D4/D6', () => {
 
 const ISSUES = [
 	{ id: 1, title: 'Invoicing', context: 'Northwind / Billing' },
-	{ id: 2, title: 'Apple sync', context: 'Badger / Desktop' },
+	{ id: 2, title: 'Cloud sync', context: 'Badger / Desktop' },
 	{ id: 3, title: 'Portal v2', context: 'Contoso / Web' }
 ];
 
@@ -471,7 +467,7 @@ test('matchIssue: by id, then title, then customer/project', () => {
 	assert.equal(matchIssue('issue/9', ISSUES), null);
 	assert.equal(matchIssue('portal', ISSUES)?.id, 3);
 	assert.equal(matchIssue('Contoso', ISSUES)?.id, 3);
-	assert.equal(matchIssue('apple-sync', ISSUES)?.id, 2);
+	assert.equal(matchIssue('cloud-sync', ISSUES)?.id, 2);
 	assert.equal(matchIssue('nope', ISSUES), null);
 });
 

@@ -1,7 +1,7 @@
 // src-tauri/src/lib.rs
 pub mod app_settings;
-pub mod apple_sync;
 pub mod backup_crypto;
+pub mod cloud_sync;
 pub mod commands;
 pub mod db;
 pub mod error;
@@ -44,6 +44,9 @@ pub(crate) async fn test_db() -> sqlx::SqlitePool {
         .execute(&pool)
         .await
         .expect("Schema init failed");
+    crate::db::migrate_cloud_sync(&pool)
+        .await
+        .expect("Sync migration failed");
 
     pool
 }
@@ -92,7 +95,6 @@ pub fn run() {
         .plugin(global_shortcut::plugin())
         .manage(flush_guard::FlushGuard::default())
         .manage(commands::playground::RunState::default())
-        .manage(apple_sync::runner::SyncHandle::default())
         .manage(tray::TrayState::default())
         .on_menu_event(|app, event| {
             if event.id() == flush_guard::QUIT_MENU_ID {
@@ -124,7 +126,6 @@ pub fn run() {
             // Background task writes the daily backup (if retention > 0) at launch and
             // again on each new day while the app stays open. Logs any errors.
             let pool_for_tasks = pool.clone();
-            let pool_for_sync = pool.clone();
             app.manage(startup_backup::BackupState::default());
             tauri::async_runtime::spawn(run_daily_backups(
                 app.handle().clone(),
@@ -179,20 +180,15 @@ pub fn run() {
                     global_shortcut::install(&app, &pool).await;
                 });
             }
-            tauri::async_runtime::spawn(task_scheduler::run(app.handle().clone(), pool_for_tasks));
-
-            // ── Apple Reminders sync ─────────────────────────────────────────
-            // Off until switched on in Settings. One pass at launch, then on nudges and
-            // every 60 s; passes are serialized with each other and with restore.
-            let sync = app
-                .state::<apple_sync::runner::SyncHandle>()
-                .inner()
-                .clone();
-            tauri::async_runtime::spawn(apple_sync::runner::run(
+            // ── iCloud Sync ──────────────────────────────────────────────────
+            // Idle until turned on in Settings; then sends local changes within ~2 s and
+            // fetches every 60 s.
+            app.manage(cloud_sync::runner::CloudSync::default());
+            tauri::async_runtime::spawn(cloud_sync::runner::run(
                 app.handle().clone(),
-                pool_for_sync,
-                sync,
+                pool_for_tasks.clone(),
             ));
+            tauri::async_runtime::spawn(task_scheduler::run(app.handle().clone(), pool_for_tasks));
 
             // ── Quit/close flush guard ───────────────────────────────────────
             // ⌘Q must reach RunEvent::ExitRequested so unsaved notes get flushed.
@@ -302,6 +298,9 @@ pub fn run() {
                     commands::backup::backup_data_to_file,
                     commands::backup::read_backup_file,
                     commands::backup::restore_data,
+                    commands::cloud_sync::get_cloud_sync_status,
+                    commands::cloud_sync::set_cloud_sync_enabled,
+                    commands::cloud_sync::sync_cloud_now,
                     commands::backup::get_startup_backup_retention,
                     commands::backup::set_startup_backup_retention,
                     commands::backup::list_startup_backups,
@@ -334,13 +333,6 @@ pub fn run() {
                     commands::semantic::cancel_semantic_download,
                     commands::semantic::remove_semantic_model,
                     commands::semantic::rebuild_semantic_index,
-                    // Apple Reminders sync
-                    commands::apple_sync::get_apple_sync_status,
-                    commands::apple_sync::set_apple_sync_enabled,
-                    commands::apple_sync::request_apple_sync_access,
-                    commands::apple_sync::sync_apple_reminders_now,
-                    commands::apple_sync::recreate_apple_sync_lists,
-                    commands::apple_sync::apple_sync_delete_anyway,
                     // Updater
                     commands::updater::check_for_update,
                     commands::updater::install_update,
@@ -447,6 +439,9 @@ pub fn run() {
                     commands::backup::backup_data_to_file,
                     commands::backup::read_backup_file,
                     commands::backup::restore_data,
+                    commands::cloud_sync::get_cloud_sync_status,
+                    commands::cloud_sync::set_cloud_sync_enabled,
+                    commands::cloud_sync::sync_cloud_now,
                     commands::backup::get_startup_backup_retention,
                     commands::backup::set_startup_backup_retention,
                     commands::backup::list_startup_backups,
@@ -479,13 +474,6 @@ pub fn run() {
                     commands::semantic::cancel_semantic_download,
                     commands::semantic::remove_semantic_model,
                     commands::semantic::rebuild_semantic_index,
-                    // Apple Reminders sync
-                    commands::apple_sync::get_apple_sync_status,
-                    commands::apple_sync::set_apple_sync_enabled,
-                    commands::apple_sync::request_apple_sync_access,
-                    commands::apple_sync::sync_apple_reminders_now,
-                    commands::apple_sync::recreate_apple_sync_lists,
-                    commands::apple_sync::apple_sync_delete_anyway,
                     // Updater
                     commands::updater::check_for_update,
                     commands::updater::install_update,

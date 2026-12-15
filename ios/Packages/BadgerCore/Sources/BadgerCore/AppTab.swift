@@ -1,4 +1,4 @@
-/// The app's top-level tabs. Placeholder content until SWF-37.
+/// The app's top-level tabs.
 public enum AppTab: String, CaseIterable, Identifiable, Sendable {
     case today, tasks, settings
 

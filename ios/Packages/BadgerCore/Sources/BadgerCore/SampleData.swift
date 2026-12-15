@@ -23,8 +23,15 @@ public enum SampleData {
         try tasks.create(TaskInput(title: "Plan the offsite", notes: "Venue, agenda, budget"))
         let done = try tasks.create(TaskInput(title: "Renew passport", dueDate: day(-2)))
         _ = try tasks.complete(id: done.id)
+        // Written an hour ago with a reminder half an hour ago, so it is sent (not dismissed) once
+        // the store fires due reminders: the Snooze / Dismiss state.
+        let anHourAgo = FixedClock(clock.now().addingTimeInterval(-3600))
+        try TaskRepository(database: database, clock: anHourAgo).create(
+            TaskInput(title: "Call the bank", dueDate: day(0)), reminders: [.at(now.adding(minutes: -30).description)])
 
         let previous = previousWorkingDay(before: today)
+        try handovers.save(
+            date: previousWorkingDay(before: previous).description, body: "Quiet day.\n- [x] Inbox zero")
         try handovers.save(
             date: previous.description,
             body:

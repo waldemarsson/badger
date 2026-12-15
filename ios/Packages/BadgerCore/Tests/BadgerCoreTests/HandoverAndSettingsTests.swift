@@ -43,6 +43,15 @@ struct HandoverTests {
         #expect(HandoverRepository.toggleCheckbox(in: body, index: 3) == nil)
     }
 
+    @Test func linesNumberCheckboxesLikeToggle() {
+        let body = "Notes\n- [ ] one\n  * [x] two\n- [link](x)\n+ [ ] three"
+        #expect(
+            HandoverRepository.lines(of: body) == [
+                .init(text: "Notes"), .init(text: "one", checkbox: 0), .init(text: "two", checkbox: 1, ticked: true),
+                .init(text: "- [link](x)"), .init(text: "three", checkbox: 2),
+            ])
+    }
+
     @Test func invalidDatesAreRejected() throws {
         let env = try Env()
         for bad in ["2026-1-05", "2026-02-30", "today", ""] {

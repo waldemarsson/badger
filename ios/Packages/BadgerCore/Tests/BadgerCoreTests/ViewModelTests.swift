@@ -92,13 +92,17 @@ struct ViewModelTests {
 
     @Test func sampleSeedFillsEveryState() async throws {
         let h = try await make(seed: .sample)
-        #expect(h.today.tasks.map(\.title) == ["Send the invoice", "Review pull request", "Standup notes"])
+        #expect(
+            h.today.tasks.map(\.title) == ["Send the invoice", "Review pull request", "Call the bank", "Standup notes"])
         #expect(h.today.incoming?.date == "2026-11-10")
-        #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 6, today: 3, tomorrow: 1, week: 5, attention: 1))
+        #expect(h.today.past.map(\.date) == ["2026-11-10", "2026-11-09"])
+        let bank = try #require(h.tasks.all.first { $0.title == "Call the bank" })
+        #expect(bank.reminders.map(\.state) == [.sent])
+        #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 7, today: 4, tomorrow: 1, week: 6, attention: 2))
         #expect(h.tasks.completed.thisWeek.map(\.title) == ["Renew passport"])
         // The 09:00 standup reminder had passed when the sample was written, so only 15:45 is scheduled.
         #expect(await h.center.pending.map(\.value.fireAt) == [local("2026-11-11T15:45")])
-        #expect(await h.center.badge == 1)
+        #expect(await h.center.badge == 2)
     }
 
     @Test func emptySeedShowsEmptyStates() async throws {
@@ -162,6 +166,45 @@ struct ViewModelTests {
         #expect(try h.services.handovers.handover(on: "2026-11-10")?.dismissedAt != nil)
     }
 
+    @Test func handoverHistoryBrowsing() async throws {
+        let h = try await make()
+        for (date, body) in [("2026-11-06", "Fri"), ("2026-11-09", "- [ ] Mon"), ("2026-11-10", "Tue")] {
+            try h.services.handovers.save(date: date, body: body)
+        }
+        await h.store.refresh()
+        #expect(h.today.shownHandover?.date == "2026-11-10")
+        #expect(!h.today.canShowNewer)
+        h.today.showOlder()
+        #expect(h.today.shownHandover?.date == "2026-11-09")
+        await h.today.toggleIncomingCheckbox(0)
+        #expect(h.today.shownHandover?.body == "- [x] Mon")
+        h.today.showOlder()
+        #expect(h.today.shownHandover?.date == "2026-11-06")
+        #expect(!h.today.canShowOlder)
+        h.today.showNewer()
+        h.today.showNewer()
+        #expect(h.today.historyIndex == nil)
+        #expect(h.today.shownHandover?.date == "2026-11-10")
+
+        // Dismissed: no incoming card, but ← still browses every past one, newest first.
+        await h.today.dismissIncoming()
+        #expect(h.today.shownHandover == nil)
+        h.today.showOlder()
+        #expect(h.today.shownHandover?.date == "2026-11-10")
+        #expect(h.today.shownHandover?.dismissedAt != nil)
+        h.today.showNewer()
+        #expect(h.today.shownHandover == nil)
+    }
+
+    @Test func handoverSavedAcrossMidnightKeepsItsDay() async throws {
+        let h = try await make(now: "2026-11-11T23:59")
+        h.clock.set(instant("2026-11-12T00:01"))
+        await h.store.refresh()
+        await h.today.saveHandover("Late note", date: "2026-11-11")
+        #expect(try h.services.handovers.handover(on: "2026-11-11")?.body == "Late note")
+        #expect(h.today.handoverText.isEmpty)
+    }
+
     @Test func todaySnoozeAndDismissMoveTheReminder() async throws {
         let h = try await make(now: "2026-11-11T09:00")
         try h.services.tasks.create(
@@ -212,6 +255,48 @@ struct ViewModelTests {
         #expect(h.tasks.errorMessage == nil)
         #expect(h.tasks.all.map(\.title) == ["Dentist"])
         #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:30"))
+    }
+
+    @Test func problemMatchesWhatUpdateRejects() async throws {
+        let h = try await make()
+        let task = try h.services.tasks.create(TaskInput(title: "Offsite"))
+        let cases: [(TaskInput, String?)] = [
+            (TaskInput(title: "  "), "Title is required"),
+            (TaskInput(title: "x", dueTime: "09:00"), "A due time needs a due date"),
+            (TaskInput(title: "x", repeatRule: "weekly", weekdays: [1, 5]), "A repeating task needs a due date"),
+            (TaskInput(title: "x", dueDate: "2026-11-11", repeatRule: "weekly", weekdays: [1, 5]), nil),
+        ]
+        for (input, expected) in cases {
+            #expect(h.tasks.problem(with: input) == expected)
+            #expect(await h.tasks.update(task, input) == (expected == nil))
+            #expect(h.tasks.errorMessage == expected)
+        }
+    }
+
+    @Test func presetsAndRemindersFollowTheUnsavedDue() async throws {
+        let h = try await make()
+        let task = try h.services.tasks.create(TaskInput(title: "Offsite"))
+        #expect(h.tasks.reminderPresets(for: task).allSatisfy { $0.disabled && $0.hint == "Needs a due date" })
+
+        var draft = TaskInput(task)
+        draft.dueDate = "2026-11-12"
+        draft.dueTime = "10:00"
+        let presets = h.tasks.reminderPresets(for: task, draft: draft)
+        #expect(presets.first { $0.offset == 60 }?.hint == "Tomorrow 09:00")
+        #expect(presets.allSatisfy { !$0.disabled })
+
+        // A draft that can't be saved adds nothing.
+        var invalid = draft
+        invalid.dueDate = nil
+        #expect(await !h.tasks.addReminder(to: task, .offset(60), draft: invalid))
+        #expect(h.tasks.errorMessage == "A due time needs a due date")
+        #expect(try h.services.tasks.task(id: task.id).reminders.isEmpty)
+
+        #expect(await h.tasks.addReminder(to: task, .offset(60), draft: draft))
+        let saved = try h.services.tasks.task(id: task.id)
+        #expect(saved.dueDate == "2026-11-12" && saved.dueTime == "10:00")
+        #expect(saved.reminders.map(\.fireAt) == ["2026-11-12T09:00:00.000"])
+        #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:00"))
     }
 
     @Test func completeUndoReopenDeleteAndReminderEdits() async throws {

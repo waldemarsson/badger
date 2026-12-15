@@ -115,25 +115,50 @@ public struct HandoverRepository: Sendable {
         var lines = body.components(separatedBy: "\n")
         var seen = 0
         for (i, line) in lines.enumerated() {
-            let indent = line.prefix { $0 == " " || $0 == "\t" }
-            let rest = line.dropFirst(indent.count)
-            guard let bullet = rest.first, "-*+".contains(bullet) else { continue }
-            let marker = rest.dropFirst().prefix(4)
-            let ticked: Bool
-            switch marker {
-            case " [ ]": ticked = false
-            case " [x]", " [X]": ticked = true
-            default: continue
-            }
-            let after = rest.dropFirst(5)
-            guard after.isEmpty || after.first == " " else { continue }
+            guard let (ticked, _) = checkbox(line) else { continue }
             if seen == index {
-                lines[i] = "\(indent)\(bullet) [\(ticked ? " " : "x")]\(after)"
+                let indent = line.prefix { $0 == " " || $0 == "\t" }
+                let rest = line.dropFirst(indent.count)
+                lines[i] = "\(indent)\(rest.prefix(1)) [\(ticked ? " " : "x")]\(rest.dropFirst(5))"
                 return lines.joined(separator: "\n")
             }
             seen += 1
         }
         return nil
+    }
+
+    /// One line of a handover body, for rendering its checkboxes as buttons.
+    public struct Line: Equatable, Sendable {
+        public var text: String
+        /// The checkbox's index for `toggleCheckbox`; `nil` for plain text.
+        public var checkbox: Int?
+        public var ticked = false
+    }
+
+    /// `body` split into lines, checkboxes numbered exactly as `toggleCheckbox(in:index:)` counts them.
+    public static func lines(of body: String) -> [Line] {
+        var seen = 0
+        return body.components(separatedBy: "\n").map { line in
+            guard let (ticked, text) = checkbox(line) else { return Line(text: line) }
+            defer { seen += 1 }
+            return Line(text: text, checkbox: seen, ticked: ticked)
+        }
+    }
+
+    /// Whether `line` is a task checkbox, and its text after the marker.
+    private static func checkbox(_ line: String) -> (ticked: Bool, text: String)? {
+        let indent = line.prefix { $0 == " " || $0 == "\t" }
+        let rest = line.dropFirst(indent.count)
+        guard let bullet = rest.first, "-*+".contains(bullet) else { return nil }
+        let ticked: Bool
+        switch rest.dropFirst().prefix(4) {
+        case " [ ]": ticked = false
+        case " [x]", " [X]": ticked = true
+        default: return nil
+        }
+        let after = rest.dropFirst(5)
+        guard after.isEmpty || after.first == " " else { return nil }
+        return (ticked, after.trimmingCharacters(in: .whitespaces))
     }
 
     /// A real date written exactly as `YYYY-MM-DD`.

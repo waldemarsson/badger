@@ -116,7 +116,8 @@ struct TaskDetailView: View {
         }
     }
 
-    /// Reminders change the saved task right away; presets count from its saved due.
+    /// Reminders change the saved task right away; presets count from the due shown in the sheet,
+    /// which is saved along with a preset reminder.
     private func reminders(_ task: TaskItem) -> some View {
         Section {
             ForEach(task.reminders) { reminder in
@@ -143,9 +144,9 @@ struct TaskDetailView: View {
                 for index in offsets { Task { await tasks.deleteReminder(task.reminders[index]) } }
             }
             if task.reminders.count < TaskRepository.maxReminders {
-                ForEach(tasks.reminderPresets(for: task), id: \.offset) { preset in
+                ForEach(tasks.reminderPresets(for: task, draft: draft), id: \.offset) { preset in
                     Button {
-                        Task { await tasks.addReminder(to: task, .offset(preset.offset)) }
+                        Task { await tasks.addReminder(to: task, .offset(preset.offset), draft: draft) }
                     } label: {
                         LabeledContent {
                             Text(preset.hint)
@@ -198,12 +199,17 @@ struct TaskDetailView: View {
         customReminder = tasks.now.adding(minutes: 60).minuteFloor.instant() ?? .now
     }
 
-    private func save(_ task: TaskItem) {
-        let input = TaskInput(
+    /// The sheet's fields as an edit, saved or not.
+    private var draft: TaskInput {
+        TaskInput(
             title: title, notes: notes.isEmpty ? nil : notes, dueDate: hasDue ? dueDate.dayString : nil,
             dueTime: hasDue && hasTime ? dueTime.timeString : nil, repeatRule: repeatRule,
             weekdays: repeatRule == "weekly" ? weekdays.sorted() : [],
             monthDay: repeatRule == "monthly" ? monthDay : nil)
+    }
+
+    private func save(_ task: TaskItem) {
+        let input = draft
         problem = tasks.problem(with: input)
         guard problem == nil else { return }
         // Close now: the save is instant, but `update` also waits for notifications and sync.

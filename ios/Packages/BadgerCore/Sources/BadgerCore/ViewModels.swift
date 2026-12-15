@@ -191,6 +191,14 @@ public final class TasksViewModel {
         TaskLists.reminderPresets(task, now: now)
     }
 
+    /// The presets as the edit sheet shows them: counted from its unsaved due date and time.
+    public func reminderPresets(for task: TaskItem, draft: TaskInput) -> [TaskLists.ReminderPreset] {
+        var preview = task
+        preview.dueDate = draft.dueDate
+        preview.dueTime = draft.dueDate == nil ? nil : draft.dueTime
+        return TaskLists.reminderPresets(preview, now: now)
+    }
+
     func reload() {
         now = services.clock.localNow()
         do {
@@ -248,6 +256,16 @@ public final class TasksViewModel {
     @discardableResult
     public func addReminder(to task: TaskItem, _ input: ReminderInput) async -> Bool {
         await run { try self.services.tasks.addReminder(taskId: task.id, input) }
+    }
+
+    /// Adds a reminder from the edit sheet: an unsaved draft is saved first, so the reminder counts
+    /// from the due the sheet shows. A draft that can't be saved adds nothing.
+    @discardableResult
+    public func addReminder(to task: TaskItem, _ input: ReminderInput, draft: TaskInput) async -> Bool {
+        await run {
+            if draft != TaskInput(task) { try self.services.tasks.update(id: task.id, draft) }
+            try self.services.tasks.addReminder(taskId: task.id, input)
+        }
     }
 
     public func deleteReminder(_ reminder: ReminderItem) async {

@@ -273,6 +273,32 @@ struct ViewModelTests {
         }
     }
 
+    @Test func presetsAndRemindersFollowTheUnsavedDue() async throws {
+        let h = try await make()
+        let task = try h.services.tasks.create(TaskInput(title: "Offsite"))
+        #expect(h.tasks.reminderPresets(for: task).allSatisfy { $0.disabled && $0.hint == "Needs a due date" })
+
+        var draft = TaskInput(task)
+        draft.dueDate = "2026-11-12"
+        draft.dueTime = "10:00"
+        let presets = h.tasks.reminderPresets(for: task, draft: draft)
+        #expect(presets.first { $0.offset == 60 }?.hint == "Tomorrow 09:00")
+        #expect(presets.allSatisfy { !$0.disabled })
+
+        // A draft that can't be saved adds nothing.
+        var invalid = draft
+        invalid.dueDate = nil
+        #expect(await !h.tasks.addReminder(to: task, .offset(60), draft: invalid))
+        #expect(h.tasks.errorMessage == "A due time needs a due date")
+        #expect(try h.services.tasks.task(id: task.id).reminders.isEmpty)
+
+        #expect(await h.tasks.addReminder(to: task, .offset(60), draft: draft))
+        let saved = try h.services.tasks.task(id: task.id)
+        #expect(saved.dueDate == "2026-11-12" && saved.dueTime == "10:00")
+        #expect(saved.reminders.map(\.fireAt) == ["2026-11-12T09:00:00.000"])
+        #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:00"))
+    }
+
     @Test func completeUndoReopenDeleteAndReminderEdits() async throws {
         let h = try await make()
         #expect(await h.tasks.create(TaskInput(title: "x", dueDate: "2026-11-13")))

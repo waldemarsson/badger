@@ -26,6 +26,16 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             app.swipeUp()
             shot(app, "\(number(3))-\(appearance)-task-detail")
             app.buttons["detail.cancel"].tap()
+            if appearance == "light" {
+                // An undated task with its due date just turned on: presets count from it unsaved.
+                let offsite = element(app, "task.row.Plan the offsite")
+                scroll(app, to: offsite)
+                offsite.tap()
+                app.switches["detail.hasDue"].switches.firstMatch.tap()
+                scroll(app, to: app.buttons["detail.preset.60"])
+                shot(app, "13-light-unsaved-due-presets")
+                app.buttons["detail.cancel"].tap()
+            }
             open(app, tab: "settings")
             shot(app, "\(number(4))-\(appearance)-settings")
             app.terminate()

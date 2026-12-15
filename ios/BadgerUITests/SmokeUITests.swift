@@ -98,7 +98,7 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertFalse(app.buttons["task.complete.Buy milk"].exists, "Tomorrow scope shows undated tasks")
         scope.buttons["All"].tap()
 
-        // Edit: due date, weekly on Mon + Fri, a reminder.
+        // Edit: due date, weekly on Mon + Fri, and a reminder counted from the still unsaved due.
         let offsite = app.otherElements["task.row.Plan the offsite"]
         scroll(app, to: offsite)
         offsite.tap()
@@ -111,16 +111,18 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(monday))
         monday.tap()
         app.buttons["detail.weekday.5"].tap()
+        let preset = app.buttons["detail.preset.0"]
+        scroll(app, to: preset)
+        XCTAssertTrue(preset.isEnabled, "presets ignore the unsaved due date")
+        preset.tap()
+        XCTAssertTrue(appears(element(app, "detail.reminder")), "reminder not added")
         app.buttons["detail.save"].tap()
         XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "save did not close the sheet")
         scroll(app, to: offsite)
         XCTAssertTrue(appears(app.staticTexts["Weekly · Mon, Fri"]), "repeat not saved")
 
         offsite.tap()
-        let preset = app.buttons["detail.preset.0"]
-        scroll(app, to: preset)
-        preset.tap()
-        XCTAssertTrue(appears(element(app, "detail.reminder")), "reminder not added")
+        XCTAssertTrue(appears(element(app, "detail.reminder")), "reminder not kept")
         let delete = app.buttons["detail.delete"]
         scroll(app, to: delete)
         delete.tap()

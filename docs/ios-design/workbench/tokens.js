@@ -116,9 +116,12 @@
     name: "A+C · Refined Blend",
     tagline: "A's flat Mac canvas and docked tab bar + C's reminder strip",
     color: {
-      light: { ...tokens.a.color.light, controlBorder: "#CBD5E1", segmentOn: "#FFFFFF" },
-      dark: { ...tokens.a.color.dark, controlBorder: "#404040", segmentOn: "#404040" },
+      light: { ...tokens.a.color.light, controlBorder: "#CBD5E1", segmentOn: "#FFFFFF", linkTint: "#F5F3FF" },
+      dark: { ...tokens.a.color.dark, controlBorder: "#404040", segmentOn: "#404040", linkTint: "#1C1530" },
     },
+    // Phase 2 lock: subhead and mono snap to Apple text styles (.subheadline 15 pt,
+    // .footnote.monospaced() 13 pt) so every Font.theme member is a Dynamic Type style.
+    type: { ...tokens.a.type, subhead: t(15, 400), mono: t(13, 400, MONO) },
   };
 
   // Text/background pairs that must meet WCAG AA, checked by capture.mjs. ink3 is tertiary text
@@ -139,6 +142,15 @@
     ["warning", "warningTint", 4.5],
     ["success", "successTint", 4.5],
     ["ink", "accentTint", 4.5],
+    // Phase 2 (A+C) surfaces: Related pills, segmented controls, search highlights, chips.
+    ["link", "linkTint", 4.5],
+    ["ink", "linkTint", 4.5],
+    ["ink", "surfaceAlt", 4.5],
+    ["ink2", "surfaceAlt", 4.5],
+    ["ink2", "accentTint", 4.5],
+    ["ink", "warningTint", 4.5],
+    ["ink", "segmentOn", 4.5],
+    ["ink3", "surfaceAlt", 3],
   ];
 
   window.BadgerTokens = { tokens, contrastPairs };

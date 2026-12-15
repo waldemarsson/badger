@@ -106,5 +106,88 @@
     related: [{ title: "Payment flow retro", path: "Meetings" }],
   };
 
-  window.BadgerData = { tasks, groups, handover, tree, json, search, today: "Tuesday, December 15", todayShort: "Tue, Dec 15" };
+  // Phase 2 (locked A+C + R1) additions. A third sent reminder shows the strip's "+N more" rule
+  // without changing the Phase 1 archive's data.
+  const p2 = {
+    extraSent: { 1: { sent: "Reminder sent 08:00", sentShort: "Sent 08:00 · overdue" } },
+    pastHandover: {
+      from: "Thu, Dec 10",
+      lines: [
+        { text: "Northwind asked for the schema draft by Monday." },
+        { text: "Send the draft to Sam", checkbox: true, ticked: true },
+        { text: "Book the workshop room", checkbox: true, ticked: true },
+      ],
+    },
+    detail: {
+      title: "Review pull request",
+      notes: "Checkout redesign: card validation and 3DS fallback.",
+      date: "Tue, Dec 15",
+      time: "16:00",
+      weekdays: ["Tue", "Fri"],
+      reminders: [
+        ["15 min before", "Today 15:45"],
+        ["At due time", "Today 16:00"],
+      ],
+      presets: [
+        ["At due time", "Added"],
+        ["15 min before", "Added"],
+        ["1 hour before", "Today 15:00"],
+        ["1 day before", "Mon 14 Dec 16:00"],
+        ["1 week before", "Tue 8 Dec 16:00"],
+      ],
+      full: [
+        ["At due time", "Sent · Fri 11 Dec 09:00"], ["15 min before", "Sent · Fri 11 Dec 08:45"], ["1 hour before", "Done · Fri 11 Dec 08:00"],
+        ["1 day before", "Done · Thu 10 Dec 09:00"], ["1 week before", "Done · Fri 4 Dec 09:00"], ["Custom", "Mon 11 Jan 08:30"],
+        ["Custom", "Tue 12 Jan 13:00"], ["Custom", "Wed 13 Jan 09:00"], ["Custom", "Thu 14 Jan 17:30"], ["Custom", "Fri 15 Jan 07:45"],
+      ],
+    },
+    folderMoves: [
+      { title: "Notes", depth: 0, icon: "tray" },
+      { title: "Clients", depth: 0, current: true },
+      { title: "Northwind", depth: 1 },
+      { title: "Data platform", depth: 2, picked: true },
+      { title: "Meetings", depth: 0 },
+      { title: "Archive", depth: 0 },
+    ],
+    search: {
+      query: "northwind",
+      tags: ["#northwind", "#northwind/data-platform", "#billing"],
+      notes: [
+        { title: "Northwind kickoff", path: "Clients / Northwind", snippet: ["Scope, owners and first milestone for ", "Northwind", "; data platform kickoff on Thursday."] },
+        { title: "Ingest pipeline review", path: "Clients / Northwind / Data platform / Reviews 2026", snippet: ["Consumer lag by topic for the ", "Northwind", " ingest; retention stays at 7 days."] },
+        { title: "Workshop agenda", path: "Pinned", snippet: ["Architecture review with ", "Northwind", ", Thursday 13:00."] },
+      ],
+      tasks: [{ title: "Workshop prep with Northwind", meta: "Dec 21", tone: "muted", bell: true }],
+      related: [
+        { title: "Event schema v2", path: "Clients / Northwind / Data platform", why: "Similar: schema versioning" },
+        { title: "Payment flow retro", path: "Meetings", why: "Similar: checkout latency" },
+      ],
+      suggestions: ["#northwind", "#billing", "#portal-v2", "#meetings"],
+    },
+    scratch: {
+      md: ["# Call notes — Sam", "- ask about the invoice", "- [ ] send the deck", "- [ ] book #northwind workshop room"],
+      json: ['{', '  "event": "invoice.sent",', '  "customer": "Northwind",', '  "amount": 1250.0', '}'],
+    },
+    diagnostics:
+      "Couldn't open the database at ~/Library/Group Containers/group.app.badger/Library/Application Support/Badger/badger.sqlite: disk I/O error (SQLITE_IOERR_SHORT_READ, code 522) while reading page 4096 of 18432; journal_mode=WAL; free space 112 MB",
+    timesheet: {
+      week: "Week 51 · Dec 14–20",
+      days: [["Mon", 7.5], ["Tue", 5, true], ["Wed", 0], ["Thu", 0], ["Fri", 0]],
+      customers: [["Northwind", "Data platform", 8.5], ["Internal", "Release 1.12", 3], ["Contoso", "Portal v2", 1]],
+    },
+    reports: {
+      kpis: [["Logged", "32.5 h", "of 40 h"], ["Tasks done", "14", "+3 vs last week"], ["Notes", "6", "edited"]],
+      days: [["Mon", 7.5], ["Tue", 8], ["Wed", 6], ["Thu", 5.5], ["Fri", 5.5]],
+      customers: [["Northwind", 18.5], ["Internal", 9], ["Contoso", 5]],
+    },
+    travel: {
+      trips: [
+        { title: "Oslo · Northwind workshop", when: "Thu–Fri, Dec 17–18", meta: "Flight SK 1467 · Hotel booked", tone: "accent", tag: "Upcoming" },
+        { title: "Gothenburg · Contoso review", when: "Tue, Dec 8", meta: "Train · 2 receipts", tone: "success", tag: "Done" },
+        { title: "Uppsala · Customer visit", when: "Wed, Dec 2", meta: "Car · 142 km", tone: "success", tag: "Done" },
+      ],
+    },
+  };
+
+  window.BadgerData = { tasks, groups, handover, tree, json, search, p2, today: "Tuesday, December 15", todayShort: "Tue, Dec 15" };
 })();

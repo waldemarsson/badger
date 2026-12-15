@@ -589,4 +589,12 @@
   }
 
   window.BadgerScreens = SCREENS;
+  // Building blocks reused by the Phase 2 screens (phase2.js), which lock "ac" with R1 rows.
+  window.BadgerKit = {
+    statusBar, tabBar, iconBtn, header, section, btn, todayEditor, treeRow, source, keyboard, jsonEditor,
+    acRow: (task, ctx) => {
+      ROW = "r1";
+      return acRow(task, ctx);
+    },
+  };
 })();

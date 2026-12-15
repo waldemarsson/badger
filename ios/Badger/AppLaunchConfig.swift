@@ -28,7 +28,7 @@
             if current.isUITest {
                 UIView.setAnimationsEnabled(false)
             }
-            // No database yet (SWF-37), so the store is just this app's UserDefaults domain.
+            // `AppStore.live` deletes the database itself; this clears the rest of the local state.
             if current.resetStore, let domain = Bundle.main.bundleIdentifier {
                 UserDefaults.standard.removePersistentDomain(forName: domain)
             }

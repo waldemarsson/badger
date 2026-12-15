@@ -1,20 +1,13 @@
+import BadgerCore
 import SwiftUI
 
 @main
 struct BadgerApp: App {
-    init() {
-        #if DEBUG
-            AppLaunchConfig.apply()
-        #endif
-    }
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-                RootView().preferredColorScheme(AppLaunchConfig.colorScheme)
-            #else
-                RootView()
-            #endif
+            RootView(store: delegate.store)
         }
     }
 }

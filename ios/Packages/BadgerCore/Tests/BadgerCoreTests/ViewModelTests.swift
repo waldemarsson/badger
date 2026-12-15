@@ -5,6 +5,29 @@ import os
 
 @testable import BadgerCore
 
+/// A transport whose every call waits until the test releases it, oldest first.
+actor GatedTransport: CloudKitTransport {
+    let inner: FakeCloudKitTransport
+    private var gates: [CheckedContinuation<Void, Never>] = []
+
+    init(inner: FakeCloudKitTransport) {
+        self.inner = inner
+    }
+
+    var waiting: Int { gates.count }
+
+    func releaseOldest() {
+        if !gates.isEmpty { gates.removeFirst().resume() }
+    }
+
+    func accountStatus() async -> AccountStatus { .available }
+
+    func sync(_ request: SyncRequest) async throws -> SyncResponse {
+        await withCheckedContinuation { gates.append($0) }
+        return try await inner.sync(request)
+    }
+}
+
 /// Now is Wednesday 2026-11-11 10:00 unless a test says otherwise.
 @MainActor
 struct ViewModelTests {
@@ -286,6 +309,32 @@ struct ViewModelTests {
         await h.settings.syncNow()
         #expect(h.settings.syncLabel == "Needs attention")
         #expect(h.settings.syncStatus.error == "iCloud is temporarily unavailable; try again later")
+    }
+
+    @Test func syncingStaysOnUntilTheLastOverlappingPassEnds() async throws {
+        let database = try BadgerDatabase.inMemory()
+        try SettingsRepository(database: database).setCloudSyncEnabled(true)
+        let gate = GatedTransport(inner: FakeCloudKitTransport())
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")), openDatabase: { database }, transport: gate)
+        await store.bootstrap()
+        let settings = try #require(store.settings)
+
+        let first = Task { await store.syncNow() }
+        while await gate.waiting < 1 { await Task.yield() }
+        let second = Task { await store.syncNow() }
+        while await gate.waiting < 2 { await Task.yield() }
+        #expect(settings.syncStatus.syncing)
+
+        await gate.releaseOldest()
+        await first.value
+        #expect(settings.syncStatus.syncing)
+        #expect(settings.syncLabel == "Syncing…")
+
+        await gate.releaseOldest()
+        await second.value
+        #expect(!settings.syncStatus.syncing)
+        #expect(settings.syncLabel == "Synced")
     }
 
     @Test func notificationActionsGoThroughTheStore() async throws {

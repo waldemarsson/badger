@@ -51,6 +51,7 @@ public final class AppStore {
     public private(set) var settings: SettingsViewModel?
 
     public let clock: any BadgerClock
+    private var activeSyncs = 0
     private let openDatabase: @Sendable () throws -> BadgerDatabase
     private let notificationCenter: (any NotificationCenterClient)?
     private let transport: (any CloudKitTransport)?
@@ -139,9 +140,12 @@ public final class AppStore {
         guard let services, let sync = services.sync, (try? services.settings.isCloudSyncEnabled()) == true else {
             return
         }
+        // Passes queue on the coordinator; "Syncing…" stays until the last one ends.
+        activeSyncs += 1
         settings?.syncing = true
         _ = try? await sync.syncOnce()
-        settings?.syncing = false
+        activeSyncs -= 1
+        settings?.syncing = activeSyncs > 0
         await refresh()
     }
 

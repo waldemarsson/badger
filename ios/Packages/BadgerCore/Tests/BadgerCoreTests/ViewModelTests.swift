@@ -92,13 +92,17 @@ struct ViewModelTests {
 
     @Test func sampleSeedFillsEveryState() async throws {
         let h = try await make(seed: .sample)
-        #expect(h.today.tasks.map(\.title) == ["Send the invoice", "Review pull request", "Standup notes"])
+        #expect(
+            h.today.tasks.map(\.title) == ["Send the invoice", "Review pull request", "Call the bank", "Standup notes"])
         #expect(h.today.incoming?.date == "2026-11-10")
-        #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 6, today: 3, tomorrow: 1, week: 5, attention: 1))
+        #expect(h.today.past.map(\.date) == ["2026-11-10", "2026-11-09"])
+        let bank = try #require(h.tasks.all.first { $0.title == "Call the bank" })
+        #expect(bank.reminders.map(\.state) == [.sent])
+        #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 7, today: 4, tomorrow: 1, week: 6, attention: 2))
         #expect(h.tasks.completed.thisWeek.map(\.title) == ["Renew passport"])
         // The 09:00 standup reminder had passed when the sample was written, so only 15:45 is scheduled.
         #expect(await h.center.pending.map(\.value.fireAt) == [local("2026-11-11T15:45")])
-        #expect(await h.center.badge == 1)
+        #expect(await h.center.badge == 2)
     }
 
     @Test func emptySeedShowsEmptyStates() async throws {

@@ -81,6 +81,9 @@ jobs:
       - name: Frontend unit tests
         run: node --test tests/*.mjs
 
+      - name: Release script tests
+        run: /usr/bin/python3 -m unittest discover -s scripts -v
+
       - name: Test BadgerCloudKit
         working-directory: shared/BadgerCloudKit
         env:
@@ -200,6 +203,9 @@ jobs:
             -c "Add :com.apple.developer.team-identifier string $APPLE_TEAM_ID" \
             "$entitlements" > /dev/null
           plutil -lint "$entitlements" > /dev/null
+          # AMFI kills the app at launch if the profile does not grant every entitlement
+          # (v1.11.0), although signing and notarization succeed. Fail before building.
+          /usr/bin/python3 scripts/verify-macos-signing-profile.py "$profile" "$entitlements" --cert-sha1 "$identity"
 
           # tauri-action notarizes with an App Store Connect API key read from this file.
           key_path="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"

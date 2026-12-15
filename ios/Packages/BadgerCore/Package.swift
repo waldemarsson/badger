@@ -8,8 +8,19 @@ let package = Package(
     products: [
         .library(name: "BadgerCore", targets: ["BadgerCore"])
     ],
+    dependencies: [
+        .package(path: "../../../shared/BadgerCloudKit"),
+        // SQLite persistence. MIT; built with FTS5 for Stage 3 search.
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1"),
+    ],
     targets: [
-        .target(name: "BadgerCore"),
+        .target(
+            name: "BadgerCore",
+            dependencies: [
+                .product(name: "BadgerCloudKit", package: "BadgerCloudKit"),
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ]
+        ),
         .testTarget(name: "BadgerCoreTests", dependencies: ["BadgerCore"]),
     ]
 )

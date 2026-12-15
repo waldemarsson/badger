@@ -15,6 +15,8 @@ public struct LaunchConfig: Equatable, Sendable {
     public var resetStore = false
     /// `-badger-appearance light|dark`: force a color scheme for screenshots. `nil` follows the system.
     public var appearance: Appearance?
+    /// `-badger-seed-<name>`: start from a fixed data set (implies an empty store first).
+    public var seed: Seed?
     /// Arguments that were recognized but unusable, for the app to log. Never fatal.
     public var problems: [String] = []
 
@@ -22,7 +24,19 @@ public struct LaunchConfig: Equatable, Sendable {
         case light, dark
     }
 
+    /// Deterministic starting data for UI tests and screenshots.
+    public enum Seed: String, Sendable {
+        /// A few tasks, reminders and handovers around the launch clock.
+        case sample
+        /// No data at all.
+        case empty
+        /// The store fails to open, to show the recovery screen.
+        case storeError = "store-error"
+    }
+
     public init() {}
+
+    private static let seedPrefix = "-badger-seed-"
 
     /// Parses `ProcessInfo.processInfo.arguments`. Unknown arguments are ignored; an unusable value
     /// for `-badger-now` or `-badger-appearance` is skipped and recorded in `problems`.
@@ -61,6 +75,12 @@ public struct LaunchConfig: Equatable, Sendable {
                     config.appearance = appearance
                 } else {
                     config.problems.append("\(flag) '\(raw)' is not light or dark; following the system")
+                }
+            case let flag where flag.hasPrefix(Self.seedPrefix):
+                if let seed = Seed(rawValue: String(flag.dropFirst(Self.seedPrefix.count))) {
+                    config.seed = seed
+                } else {
+                    config.problems.append("\(flag) is not a known seed; ignored")
                 }
             default: break
             }

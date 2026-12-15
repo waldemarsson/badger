@@ -30,7 +30,7 @@ In development, `.badger-dev/` lives at the repo root. The database file is crea
 | --- | --- |
 | `src-tauri/tauri.conf.json` | Tauri app metadata, build hooks, bundle targets, window config, icon list |
 | `vite.config.ts` | Frontend dev server port, strict-port behavior, optional Tauri host/HMR wiring, and SvelteKit config (static adapter with `index.html` fallback) |
-| `src-tauri/Entitlements.plist` | Release-only iCloud entitlements (see macOS code signing below); holds no team ID |
+| `src-tauri/Entitlements.plist` | Release-only iCloud and push entitlements (see macOS code signing below); holds no team ID |
 | `src-tauri/build.rs` | On macOS, builds `shared/BadgerCloudKit` with `swift build` and links it (needs Xcode 27 / Swift tools 6.4), plus clang's runtime for ONNX Runtime |
 | `.cargo/config.toml` | Forces SQLx offline mode |
 | `eslint.config.js` | Frontend linting rules and ignored generated/backend paths |
@@ -104,7 +104,9 @@ The model itself is not bundled: it is downloaded at runtime from HuggingFace at
 
 so local builds are signed ad-hoc, need no certificate and claim no entitlements. macOS 14 is the floor because `CKSyncEngine` needs it. Never add `entitlements` to `tauri.conf.json`: ad-hoc code that claims the restricted iCloud entitlements is killed by macOS (AMFI) at launch. Without them, iCloud Sync reports that it needs a signed build.
 
-Release builds are signed with a Developer ID Application certificate and notarized. `release.yml` imports the certificate into a temporary keychain, decodes the provisioning profile (it grants the iCloud entitlements), copies `src-tauri/Entitlements.plist` to `$RUNNER_TEMP` and adds `com.apple.application-identifier` and `com.apple.developer.team-identifier` from `APPLE_TEAM_ID` (the repo is public, so the team ID never lands in git), and passes identity, entitlements and `embedded.provisionprofile` to `tauri build` through a `--config` override. `tauri-action` notarizes with an App Store Connect API key written to `$RUNNER_TEMP/AuthKey_<key id>.p8` (`APPLE_API_KEY_PATH`). Signing material is deleted at the end of the job, even on failure.
+Release builds are signed with a Developer ID Application certificate and notarized. `release.yml` imports the certificate into a temporary keychain, decodes the provisioning profile (it grants the iCloud and Push Notifications entitlements), copies `src-tauri/Entitlements.plist` to `$RUNNER_TEMP` and adds `com.apple.application-identifier` and `com.apple.developer.team-identifier` from `APPLE_TEAM_ID` (the repo is public, so the team ID never lands in git), verifies the profile with `scripts/verify-macos-signing-profile.py`, and passes identity, entitlements and `embedded.provisionprofile` to `tauri build` through a `--config` override. `tauri-action` notarizes with an App Store Connect API key written to `$RUNNER_TEMP/AuthKey_<key id>.p8` (`APPLE_API_KEY_PATH`). Signing material is deleted at the end of the job, even on failure.
+
+The verification step fails the release before anything is built or published unless the profile grants every entitlement in that plist (Apple's wildcard rules: `*` and `<prefix>*`), is a Developer ID profile for macOS (`Platform` includes `OSX`, `ProvisionsAllDevices`), has not expired, and contains the signing certificate. It prints the failing entitlement keys, never their values. Without that check, a profile missing an entitlement still signs, notarizes and passes Gatekeeper, and macOS (AMFI) then kills the app at launch: `v1.11.0` shipped without Push Notifications in its profile and could not be opened. Its tests run in the `gates` job (`/usr/bin/python3 -m unittest discover -s scripts -v`, stdlib only).
 
 Why Developer ID: CloudKit needs the entitlements, and macOS keys privacy permissions (notifications) to the code-signing requirement, which stays the same across builds signed by the same team. The first Developer ID release changes the requirement once (from the earlier self-signed builds), so macOS asks for notification permission again after that update. Notarized, the first `.dmg` install needs no quarantine workaround.
 
@@ -114,13 +116,13 @@ GitHub Actions secrets (never commit them; the release fails with an `::error::`
 | --- | --- |
 | `MACOS_CERTIFICATE` | Developer ID Application certificate with its private key, `.p12`, base64 |
 | `MACOS_CERTIFICATE_PASSWORD` | The `.p12` password |
-| `MACOS_PROVISIONING_PROFILE` | Developer ID provisioning profile for `io.github.narvallabs.badger` with iCloud (CloudKit, container `iCloud.io.github.narvallabs.badger`), base64 |
+| `MACOS_PROVISIONING_PROFILE` | Developer ID provisioning profile for `io.github.narvallabs.badger` with iCloud (CloudKit, container `iCloud.io.github.narvallabs.badger`) and Push Notifications (`com.apple.developer.aps-environment`), base64. `release.yml` checks it against `src-tauri/Entitlements.plist` and the certificate before building |
 | `APPLE_TEAM_ID` | The 10-character team ID (the same name the Xcode Cloud workflow uses) |
 | `APPLE_API_ISSUER` | App Store Connect API issuer ID |
 | `APPLE_API_KEY` | App Store Connect API key ID |
 | `APPLE_API_KEY_PRIVATE_KEY` | Contents of that key's `.p8` file |
 
-One-time setup (maintainer): in the Apple Developer portal, enable iCloud with the container on the `io.github.narvallabs.badger` App ID, create a Developer ID Application certificate and a Developer ID provisioning profile for the App ID, and an App Store Connect API key with Developer access; then add the secrets above. Deploy the CloudKit schema (`docs/ios-setup.md`) to Production before the first signed release.
+One-time setup (maintainer): in the Apple Developer portal, enable both iCloud (CloudKit, container `iCloud.io.github.narvallabs.badger`) and Push Notifications on the `io.github.narvallabs.badger` App ID (CloudKit sync needs `com.apple.developer.aps-environment`), create a Developer ID Application certificate and a Developer ID provisioning profile for the App ID, and an App Store Connect API key with Developer access; then add the secrets above. After changing the App ID's capabilities, regenerate and download the profile and update `MACOS_PROVISIONING_PROFILE`: an existing profile keeps the old capabilities. Deploy the CloudKit schema (`docs/ios-setup.md`) to Production before the first signed release.
 
 ### Updater and release signing
 
@@ -131,6 +133,6 @@ In-app updates use `tauri-plugin-updater` (Rust-only: no JS package, no capabili
 - The private key and its password live with the maintainer (generated with `npm run tauri signer generate -- -w ~/.tauri/badger.key`, backed up in a password manager) and in the GitHub Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Never commit them. Losing either strands every install: they only accept updates signed by this key.
 - The public key (`badger.key.pub`, minisign) is `plugins.updater.pubkey`. Rotating it needs one release signed with the old key that ships the new public key.
 
-`release.yml` runs a `gates` job (the AGENTS.md gates plus a check that `pubkey` is not the `REPLACE_…` placeholder) before `release-macos`. With the secrets set, `tauri-action` also uploads `Badger.app.tar.gz`, its `.sig` and `latest.json`; `latest.json` takes its version from `tauri.conf.json`, not from the tag, so suffixed tags (`v1.3.0-1`) still work. `/releases/latest` skips drafts and pre-releases. Third-party actions are pinned to commit SHAs (version in a trailing comment).
+`release.yml` runs a `gates` job (the AGENTS.md gates, the release script tests, and a check that `pubkey` is not the `REPLACE_…` placeholder) before `release-macos`. With the secrets set, `tauri-action` also uploads `Badger.app.tar.gz`, its `.sig` and `latest.json`; `latest.json` takes its version from `tauri.conf.json`, not from the tag, so suffixed tags (`v1.3.0-1`) still work. `/releases/latest` skips drafts and pre-releases. Third-party actions are pinned to commit SHAs (version in a trailing comment).
 
 Updates are fetched and verified in Rust, so they never get `com.apple.quarantine`; only the first manual `.dmg` install needs it removed. See `docs/architecture.md` (Updater) for the install and restart path.

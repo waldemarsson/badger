@@ -21,6 +21,13 @@ let package = Package(
                 .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
-        .testTarget(name: "BadgerCoreTests", dependencies: ["BadgerCore"]),
+        .testTarget(
+            name: "BadgerCoreTests",
+            dependencies: [
+                "BadgerCore",
+                .product(name: "BadgerCloudKit", package: "BadgerCloudKit"),
+                .product(name: "GRDB", package: "GRDB.swift"),
+            ]
+        ),
     ]
 )

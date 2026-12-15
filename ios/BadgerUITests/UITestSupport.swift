@@ -69,6 +69,11 @@ class LocalUITestCase: XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element) never came on screen", file: file, line: line)
     }
 
+    /// Waits (with `patience`) for `element` to exist.
+    func appears(_ element: XCUIElement) -> Bool {
+        element.waitForExistence(timeout: Self.patience)
+    }
+
     func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = patience) -> Bool {
         wait(NSPredicate(format: "value == %@", value), element, timeout)
     }

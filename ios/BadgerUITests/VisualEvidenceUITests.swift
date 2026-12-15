@@ -16,12 +16,12 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             let task = element(app, "task.row.Water the plants")
             scroll(app, to: task)
             task.tap()
-            XCTAssertTrue(element(app, "screen.taskDetail").waitForExistence(timeout: Self.patience))
+            XCTAssertTrue(appears(element(app, "screen.taskDetail")))
             if appearance == "light" {
                 let preset = app.buttons["detail.preset.60"]
                 scroll(app, to: preset)
                 preset.tap()
-                XCTAssertTrue(element(app, "detail.reminder").waitForExistence(timeout: Self.patience))
+                XCTAssertTrue(appears(element(app, "detail.reminder")))
             }
             app.swipeUp()
             shot(app, "\(number(3))-\(appearance)-task-detail")
@@ -37,7 +37,7 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         XCTAssertTrue(element(app, "today.tasks.empty").waitForExistence(timeout: 30))
         shot(app, "09-empty-today")
         open(app, tab: "tasks")
-        XCTAssertTrue(element(app, "tasks.empty").waitForExistence(timeout: Self.patience))
+        XCTAssertTrue(appears(element(app, "tasks.empty")))
         shot(app, "10-empty-tasks")
         app.terminate()
 

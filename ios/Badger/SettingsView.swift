@@ -13,30 +13,35 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Appearance") {
-                    Picker(
-                        "Theme",
-                        selection: Binding(
-                            get: { settings.theme },
-                            set: { theme in Task { await settings.setTheme(theme) } })
-                    ) {
-                        ForEach(Theme.allCases, id: \.self) { theme in
-                            Text(theme.label).tag(theme)
-                        }
+        // Pushed from Today's gear and More, so no NavigationStack of its own.
+        List {
+            Section {
+                Picker(
+                    "Theme",
+                    selection: Binding(
+                        get: { settings.theme },
+                        set: { theme in Task { await settings.setTheme(theme) } })
+                ) {
+                    ForEach(Theme.allCases, id: \.self) { theme in
+                        Text(theme.label).tag(theme)
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("settings.theme")
                 }
-                dailyTarget
-                cloudSync
-                notificationSection
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("settings.theme")
+                .flatRow(top: Spacing.xs, bottom: Spacing.md, separator: false)
+            } header: {
+                SectionHeader(title: "Appearance", tone: .accent)
             }
-            .accessibilityIdentifier("screen.settings")
-            .navigationTitle("Settings")
-            .task(id: scenePhase) { await loadNotifications() }
+            dailyTarget
+            cloudSync
+            notificationSection
         }
+        .flatList()
+        .font(.theme.body)
+        .accessibilityIdentifier("screen.settings")
+        .navigationTitle("Settings")
+        .toolbarTitleDisplayMode(.inlineLarge)
+        .task(id: scenePhase) { await loadNotifications() }
     }
 
     private var dailyTarget: some View {
@@ -50,14 +55,18 @@ struct SettingsView: View {
                     .onSubmit { Task { await settings.commitDailyTarget() } }
                     .accessibilityIdentifier("settings.dailyTarget")
             }
+            .foregroundStyle(settings.dailyTargetError == nil ? Color.theme.ink : Color.theme.danger)
             .onChange(of: targetFocused) { _, focused in
                 if !focused { Task { await settings.commitDailyTarget() } }
             }
-            ErrorText(message: settings.dailyTargetError, identifier: "settings.dailyTargetError")
+            .flatRow(separator: settings.dailyTargetError == nil)
+            if settings.dailyTargetError != nil {
+                ErrorText(message: settings.dailyTargetError, identifier: "settings.dailyTargetError")
+                    .flatRow(top: 0)
+            }
+            footer("0–24 hours; 0 turns the target off.")
         } header: {
-            Text("Daily hours target")
-        } footer: {
-            Text("0–24 hours; 0 turns the target off.")
+            SectionHeader(title: "Daily hours target", tone: .success)
         }
     }
 
@@ -69,45 +78,72 @@ struct SettingsView: View {
                     get: { settings.syncStatus.enabled },
                     set: { enabled in Task { await settings.setCloudSync(enabled) } })
             )
+            .tint(Color.theme.success)
             .accessibilityIdentifier("settings.syncToggle")
+            .flatRow()
             LabeledContent("Status") {
-                Text(settings.syncLabel)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(statusColor)
-                    .accessibilityIdentifier("settings.syncStatus")
+                HStack(spacing: 6) {
+                    Circle().fill(statusColor).frame(width: 8, height: 8).accessibilityHidden(true)
+                    Text(settings.syncLabel)
+                        .font(.theme.subhead.weight(.semibold))
+                        .foregroundStyle(statusColor)
+                        .accessibilityIdentifier("settings.syncStatus")
+                }
             }
+            .flatRow()
             if let last = settings.syncStatus.lastSyncAt, let date = try? Date(last, strategy: .iso8601) {
                 LabeledContent("Last synced", value: date.formatted(date: .abbreviated, time: .shortened))
+                    .flatRow()
             }
             if let problem = settings.syncProblem ?? settings.syncStatus.error {
-                Label(problem, systemImage: "exclamationmark.icloud")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                Banner(message: problem, systemImage: "exclamationmark.icloud", tone: .warning)
                     .accessibilityIdentifier("settings.syncProblem")
+                    .flatRow(separator: false)
             }
-            Button("Sync now") { Task { await settings.syncNow() } }
+            HStack {
+                Button {
+                    Task { await settings.syncNow() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if settings.syncStatus.syncing { ProgressView().controlSize(.mini) }
+                        Text("Sync now")
+                    }
+                }
+                .buttonStyle(.compactBordered)
                 .disabled(!settings.syncStatus.enabled || settings.syncStatus.syncing)
                 .accessibilityIdentifier("settings.syncNow")
+                Spacer()
+            }
+            .flatRow(top: Spacing.xs, bottom: Spacing.xs, separator: false)
+            footer("Syncs tasks, handovers and settings with Badger on your Mac.")
         } header: {
-            Text("iCloud Sync")
-        } footer: {
-            Text("Syncs tasks, handovers and settings with Badger on your Mac.")
+            SectionHeader(title: "iCloud Sync", tone: syncTone)
         }
     }
 
-    private var statusColor: Color {
+    private func footer(_ text: String) -> some View {
+        Text(text)
+            .font(.theme.footnote)
+            .foregroundStyle(Color.theme.ink2)
+            .flatRow(top: 0, separator: false)
+    }
+
+    private var syncTone: Tone {
         switch settings.syncLabel {
-        case "Synced": .green
-        case "Needs attention": .orange
-        default: .secondary
+        case "Synced": .success
+        case "Needs attention": .warning
+        default: .muted
         }
     }
+
+    private var statusColor: Color { syncTone.color }
 
     private var notificationSection: some View {
-        Section("Notifications") {
+        Section {
             LabeledContent("Reminders") {
                 Text(notificationText).accessibilityIdentifier("settings.notificationStatus")
             }
+            .flatRow()
             switch notifications {
             case .notDetermined:
                 Button("Allow notifications") {
@@ -117,15 +153,21 @@ struct SettingsView: View {
                         await refresh()
                     }
                 }
+                .buttonStyle(.compactFilled)
                 .accessibilityIdentifier("settings.allowNotifications")
+                .flatRow(top: Spacing.xs, bottom: Spacing.xs, separator: false)
             case .denied:
                 Button("Open iOS Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
+                .buttonStyle(.compactBordered)
                 .accessibilityIdentifier("settings.openNotificationSettings")
+                .flatRow(top: Spacing.xs, bottom: Spacing.xs, separator: false)
             default:
                 EmptyView()
             }
+        } header: {
+            SectionHeader(title: "Notifications", tone: .accent)
         }
     }
 

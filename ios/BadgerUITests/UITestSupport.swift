@@ -99,16 +99,30 @@ class LocalUITestCase: XCTestCase {
 
     /// Selects a tab and waits for its screen. A cold simulator sometimes draws the floating tab bar
     /// but leaves it out of the accessibility tree; then the tab is tapped where it is drawn (left to
-    /// right in `AppTab` order), and the screen check below still proves the right tab opened.
+    /// right in `AppTab` order, Search detached on the right), and the screen check below still
+    /// proves the right tab opened.
     func open(_ app: XCUIApplication, tab name: String) {
         let button = tab(app, "tab.\(name)")
         if button.waitForExistence(timeout: 15) {
             button.tap()
         } else {
-            let index = ["today", "tasks", "settings"].firstIndex(of: name) ?? 0
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.286 + 0.214 * Double(index), dy: 0.94)).tap()
+            let x = ["today": 0.12, "tasks": 0.31, "notes": 0.5, "more": 0.69, "search": 0.89][name] ?? 0.12
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.94)).tap()
         }
-        XCTAssertTrue(appears(app.collectionViews["screen.\(name)"]), "no \(name) content")
+        XCTAssertTrue(appears(element(app, "screen.\(name)")), "no \(name) content")
+    }
+
+    /// Pushes Settings from Today's gear (Today must be showing).
+    func openSettingsFromToday(_ app: XCUIApplication) {
+        let gear = app.buttons["today.settings"]
+        XCTAssertTrue(appears(gear), "no Settings gear on Today")
+        gear.tap()
+        XCTAssertTrue(appears(app.collectionViews["screen.settings"]), "Settings not pushed")
+    }
+
+    /// The pushed screen's back button.
+    func goBack(_ app: XCUIApplication) {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
     }
 }
 

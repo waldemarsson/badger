@@ -88,9 +88,31 @@ struct LaunchConfigTests {
 
     @Test func unknownFlagsAreIgnored() {
         let config = LaunchConfig.parse([
-            executable, "-badger-seed-sample", "-AppleLanguages", "(en)", "-NSDoubleLocalizedStrings", "YES",
+            executable, "-badger-unknown", "-AppleLanguages", "(en)", "-NSDoubleLocalizedStrings", "YES",
         ])
         #expect(config == LaunchConfig())
+    }
+
+    @Test(arguments: [
+        ("-badger-seed-sample", LaunchConfig.Seed.sample), ("-badger-seed-empty", .empty),
+        ("-badger-seed-store-error", .storeError),
+    ])
+    func seedFlag(flag: String, expected: LaunchConfig.Seed) {
+        let config = LaunchConfig.parse([executable, "-badger-ui-test", flag])
+        #expect(config.seed == expected)
+        #expect(config.isUITest)
+        #expect(config.problems.isEmpty)
+    }
+
+    @Test func unknownSeedIsIgnoredWithAProblem() {
+        let config = LaunchConfig.parse([executable, "-badger-seed-everything"])
+        #expect(config.seed == nil)
+        #expect(config.problems == ["-badger-seed-everything is not a known seed; ignored"])
+    }
+
+    @Test func lastSeedWins() {
+        let config = LaunchConfig.parse([executable, "-badger-seed-sample", "-badger-seed-empty"])
+        #expect(config.seed == .empty)
     }
 
     @Test func runsInAucklandTimeZone() {

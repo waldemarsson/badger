@@ -1,0 +1,348 @@
+import BadgerCloudKit
+import Foundation
+import Testing
+import os
+
+@testable import BadgerCore
+
+/// A transport whose every call waits until the test releases it, oldest first.
+actor GatedTransport: CloudKitTransport {
+    let inner: FakeCloudKitTransport
+    private var gates: [CheckedContinuation<Void, Never>] = []
+
+    init(inner: FakeCloudKitTransport) {
+        self.inner = inner
+    }
+
+    var waiting: Int { gates.count }
+
+    func releaseOldest() {
+        if !gates.isEmpty { gates.removeFirst().resume() }
+    }
+
+    func accountStatus() async -> AccountStatus { .available }
+
+    func sync(_ request: SyncRequest) async throws -> SyncResponse {
+        await withCheckedContinuation { gates.append($0) }
+        return try await inner.sync(request)
+    }
+}
+
+/// Now is Wednesday 2026-11-11 10:00 unless a test says otherwise.
+@MainActor
+struct ViewModelTests {
+    @MainActor struct Harness {
+        let store: AppStore
+        let clock: FixedClock
+        let center: FakeNotificationCenter
+        let server: FakeCloudKitServer
+        let transport: FakeCloudKitTransport
+
+        var today: TodayViewModel { store.today! }
+        var tasks: TasksViewModel { store.tasks! }
+        var settings: SettingsViewModel { store.settings! }
+        var services: AppServices { store.services! }
+    }
+
+    private func make(now: String = "2026-11-11T10:00", seed: LaunchConfig.Seed? = nil) async throws -> Harness {
+        let database = try BadgerDatabase.inMemory()
+        let clock = FixedClock(instant(now))
+        let center = FakeNotificationCenter()
+        let server = FakeCloudKitServer()
+        let transport = FakeCloudKitTransport(server: server)
+        let store = AppStore(
+            clock: clock, openDatabase: { database }, notificationCenter: center, transport: transport, seed: seed)
+        await store.bootstrap()
+        #expect(store.phase == .ready)
+        return Harness(store: store, clock: clock, center: center, server: server, transport: transport)
+    }
+
+    // MARK: AppStore
+
+    @Test func storeOpenFailureShowsRecoveryAndRetryRecovers() async throws {
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")),
+            openDatabase: {
+                let attempt = attempts.withLock { count in
+                    count += 1
+                    return count
+                }
+                if attempt == 1 { throw StoreError.cannotOpen(path: "/x/badger.db", reason: "disk I/O error") }
+                return try BadgerDatabase.inMemory()
+            })
+        await store.bootstrap()
+        #expect(store.phase == .failed(diagnostics: "Couldn't open the database at /x/badger.db: disk I/O error"))
+        #expect(store.services == nil && store.today == nil && store.tasks == nil && store.settings == nil)
+        await store.bootstrap()
+        #expect(store.phase == .ready)
+        #expect(store.tasks?.all == [])
+    }
+
+    @Test func storeErrorSeedFailsWithoutTouchingTheRealStore() async {
+        let store = AppStore.live(
+            config: LaunchConfig.parse(["Badger", "-badger-seed-store-error", "-badger-disable-sync"]))
+        await store.bootstrap()
+        guard case .failed(let diagnostics) = store.phase else {
+            Issue.record("Expected the recovery state, got \(store.phase)")
+            return
+        }
+        #expect(diagnostics.contains("-badger-seed-store-error"))
+    }
+
+    @Test func sampleSeedFillsEveryState() async throws {
+        let h = try await make(seed: .sample)
+        #expect(h.today.tasks.map(\.title) == ["Send the invoice", "Review pull request", "Standup notes"])
+        #expect(h.today.incoming?.date == "2026-11-10")
+        #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 6, today: 3, tomorrow: 1, week: 5, attention: 1))
+        #expect(h.tasks.completed.thisWeek.map(\.title) == ["Renew passport"])
+        // The 09:00 standup reminder had passed when the sample was written, so only 15:45 is scheduled.
+        #expect(await h.center.pending.map(\.value.fireAt) == [local("2026-11-11T15:45")])
+        #expect(await h.center.badge == 1)
+    }
+
+    @Test func emptySeedShowsEmptyStates() async throws {
+        let h = try await make(seed: .empty)
+        #expect(h.today.tasks.isEmpty && h.today.incoming == nil && h.today.handoverText.isEmpty)
+        #expect(h.tasks.emptyText == "Nothing open. Nice.")
+        h.tasks.scope = .tomorrow
+        #expect(h.tasks.emptyText == "Nothing due tomorrow")
+    }
+
+    // MARK: Today
+
+    @Test func completeFromTodayWithUndoInsideTheWindow() async throws {
+        let h = try await make()
+        try h.services.tasks.create(TaskInput(title: "Pay rent", dueDate: "2026-11-11"))
+        await h.store.refresh()
+        let task = try #require(h.today.tasks.first)
+        await h.today.complete(task)
+        #expect(h.today.tasks.isEmpty)
+        #expect(h.today.pendingUndo?.message == "Completed “Pay rent”")
+        #expect(h.today.undoAvailable)
+        h.clock.advance(by: 4)
+        await h.today.undo()
+        #expect(h.today.tasks.map(\.title) == ["Pay rent"])
+        #expect(h.today.pendingUndo == nil)
+    }
+
+    @Test func undoAfterTheWindowDoesNothing() async throws {
+        let h = try await make()
+        try h.services.tasks.create(TaskInput(title: "Pay rent", dueDate: "2026-11-11"))
+        await h.store.refresh()
+        await h.today.complete(try #require(h.today.tasks.first))
+        h.clock.advance(by: 5)
+        #expect(!h.today.undoAvailable)
+        await h.today.undo()
+        #expect(h.today.tasks.isEmpty)
+        #expect(try h.services.tasks.list().first?.done == true)
+    }
+
+    @Test func repeatingCompletionSaysWhenItIsNextDue() async throws {
+        let h = try await make()
+        try h.services.tasks.create(TaskInput(title: "Standup", dueDate: "2026-11-11", repeatRule: "weekdays"))
+        await h.store.refresh()
+        await h.today.complete(try #require(h.today.tasks.first))
+        #expect(h.today.pendingUndo?.message == "“Standup” is next due Thu 12 Nov")
+    }
+
+    @Test func handoverEditingDismissAndCheckbox() async throws {
+        let h = try await make()
+        try h.services.handovers.save(date: "2026-11-10", body: "- [ ] Reply to Sam")
+        await h.store.refresh()
+        #expect(h.today.incoming?.body == "- [ ] Reply to Sam")
+        await h.today.toggleIncomingCheckbox(0)
+        #expect(h.today.incoming?.body == "- [x] Reply to Sam")
+        await h.today.saveHandover("Tomorrow: deploy")
+        #expect(h.today.handoverText == "Tomorrow: deploy")
+        await h.today.saveHandover("  ")
+        #expect(h.today.handoverText.isEmpty)
+        await h.today.dismissIncoming()
+        #expect(h.today.incoming == nil)
+        #expect(try h.services.handovers.handover(on: "2026-11-10")?.dismissedAt != nil)
+    }
+
+    @Test func todaySnoozeAndDismissMoveTheReminder() async throws {
+        let h = try await make(now: "2026-11-11T09:00")
+        try h.services.tasks.create(
+            TaskInput(title: "Call", dueDate: "2026-11-20"), reminders: [.at("2026-11-11T09:30")])
+        h.clock.set(instant("2026-11-11T09:30"))
+        await h.store.refresh()
+        let reminder = try #require(h.today.tasks.first?.reminders.first)
+        #expect(reminder.state == .sent)
+        await h.today.snooze(reminder, .oneHour)
+        #expect(h.today.tasks.isEmpty)
+        #expect(await h.center.pending.first?.value.fireAt == local("2026-11-11T10:30"))
+        h.clock.set(instant("2026-11-11T10:30"))
+        await h.store.refresh()
+        let again = try #require(h.today.tasks.first?.reminders.first)
+        await h.today.dismiss(again)
+        #expect(h.today.tasks.isEmpty)
+        #expect(await h.center.badge == 0)
+    }
+
+    // MARK: Tasks
+
+    @Test func scopesGroupsAndCounts() async throws {
+        let h = try await make()
+        for (title, due) in [
+            ("a", "2026-11-10"), ("b", "2026-11-11"), ("c", "2026-11-12"), ("d", "2026-11-14"), ("e", "2026-11-20"),
+        ] {
+            try h.services.tasks.create(TaskInput(title: title, dueDate: due))
+        }
+        try h.services.tasks.create(TaskInput(title: "f"))
+        await h.store.refresh()
+        #expect(h.tasks.groups.map(\.group) == [.overdue, .today, .tomorrow, .week, .later, .none])
+        h.tasks.scope = .today
+        #expect(h.tasks.groups.flatMap(\.items).map(\.title) == ["a", "b"])
+        h.tasks.scope = .week
+        #expect(h.tasks.groups.map(\.group) == [.overdue, .today, .tomorrow, .week])
+        #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 6, today: 2, tomorrow: 1, week: 4, attention: 1))
+    }
+
+    @Test func createShowsValidationErrorsAndSchedules() async throws {
+        let h = try await make()
+        #expect(await !h.tasks.create(TaskInput(title: " ")))
+        #expect(h.tasks.errorMessage == "Title is required")
+        #expect(await !h.tasks.create(TaskInput(title: "x", repeatRule: "daily")))
+        #expect(h.tasks.errorMessage == "A repeating task needs a due date")
+        #expect(
+            await h.tasks.create(
+                TaskInput(title: "Dentist", dueDate: "2026-11-12", dueTime: "10:30"), reminders: [.offset(60)]))
+        #expect(h.tasks.errorMessage == nil)
+        #expect(h.tasks.all.map(\.title) == ["Dentist"])
+        #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:30"))
+    }
+
+    @Test func completeUndoReopenDeleteAndReminderEdits() async throws {
+        let h = try await make()
+        #expect(await h.tasks.create(TaskInput(title: "x", dueDate: "2026-11-13")))
+        var task = try #require(h.tasks.all.first)
+        #expect(h.tasks.reminderPresets(for: task).first?.hint == "Fri 13 Nov 09:00")
+        #expect(await h.tasks.addReminder(to: task, .offset(0)))
+        task = try #require(h.tasks.task(id: task.id))
+        #expect(await h.center.pending.count == 1)
+        await h.tasks.complete(task)
+        #expect(h.tasks.completed.thisWeek.map(\.id) == [task.id])
+        #expect(await h.center.pending.isEmpty)
+        await h.tasks.undo()
+        #expect(h.tasks.task(id: task.id)?.done == false)
+        #expect(await h.center.pending.count == 1)
+        await h.tasks.complete(task)
+        h.clock.advance(by: 10)
+        await h.tasks.reopen(try #require(h.tasks.task(id: task.id)))
+        #expect(h.tasks.task(id: task.id)?.done == false)
+        await h.tasks.deleteReminder(try #require(h.tasks.task(id: task.id)?.reminders.first))
+        #expect(await h.center.pending.isEmpty)
+        await h.tasks.delete(try #require(h.tasks.task(id: task.id)))
+        #expect(h.tasks.all.isEmpty)
+    }
+
+    @Test func undoAfterAnInboundSyncChangeIsRejected() async throws {
+        let h = try await make()
+        try h.services.settings.setCloudSyncEnabled(true)
+        #expect(await h.tasks.create(TaskInput(title: "Shared")))
+        let task = try #require(h.tasks.all.first)
+        #expect(await h.server.allRecords.contains { $0.name == task.syncId })
+        await h.tasks.complete(task)
+        await h.server.put(macTask(task.syncId, title: "Shared, renamed on Mac", utc: "2099-01-01T00:00:00.000Z"))
+        await h.store.syncNow()
+        await h.tasks.undo()
+        #expect(h.tasks.errorMessage == TaskRepository.changedMeanwhile)
+        #expect(h.tasks.task(id: task.id)?.title == "Shared, renamed on Mac")
+    }
+
+    // MARK: Settings
+
+    @Test func dailyTargetValidation() async throws {
+        let h = try await make()
+        #expect(h.settings.dailyTargetText == "8")
+        h.settings.dailyTargetText = "7,5"
+        await h.settings.commitDailyTarget()
+        #expect(h.settings.dailyTargetError == nil)
+        #expect(h.settings.dailyTargetText == "7.5")
+        #expect(try h.services.settings.dailyTarget() == 7.5)
+        h.settings.dailyTargetText = "25"
+        await h.settings.commitDailyTarget()
+        #expect(h.settings.dailyTargetError == SettingsRepository.dailyTargetError)
+        #expect(h.settings.dailyTargetText == "25")
+        #expect(try h.services.settings.dailyTarget() == 7.5)
+        h.settings.dailyTargetText = "0"
+        await h.settings.commitDailyTarget()
+        #expect(h.settings.dailyTargetError == nil)
+        #expect(try h.services.settings.dailyTarget() == 0)
+    }
+
+    @Test func themeChangeReachesTheStore() async throws {
+        let h = try await make()
+        await h.settings.setTheme(.dark)
+        #expect(h.settings.theme == .dark)
+        #expect(h.store.theme == .dark)
+    }
+
+    @Test func iCloudSyncNeedsAUsableAccount() async throws {
+        let h = try await make()
+        try h.services.tasks.create(TaskInput(title: "Local"))
+        await h.transport.setStatus(.noAccount)
+        await h.settings.setCloudSync(true)
+        #expect(h.settings.syncProblem == "Sign in to iCloud in Settings to use iCloud Sync")
+        #expect(!h.settings.syncStatus.enabled)
+        #expect(h.settings.syncLabel == "Off")
+        await h.transport.setStatus(.restricted)
+        await h.settings.setCloudSync(true)
+        #expect(h.settings.syncProblem == "iCloud is restricted on this iPhone")
+
+        await h.transport.setStatus(.available)
+        await h.settings.setCloudSync(true)
+        #expect(h.settings.syncProblem == nil)
+        #expect(h.settings.syncLabel == "Synced")
+        #expect(await h.server.allRecords.map(\.type) == [.task])
+
+        await h.settings.setCloudSync(false)
+        #expect(h.settings.syncLabel == "Off")
+    }
+
+    @Test func syncFailureShowsNeedsAttention() async throws {
+        let h = try await make()
+        await h.settings.setCloudSync(true)
+        await h.transport.setStatus(.temporarilyUnavailable)
+        await h.settings.syncNow()
+        #expect(h.settings.syncLabel == "Needs attention")
+        #expect(h.settings.syncStatus.error == "iCloud is temporarily unavailable; try again later")
+    }
+
+    @Test func syncingStaysOnUntilTheLastOverlappingPassEnds() async throws {
+        let database = try BadgerDatabase.inMemory()
+        try SettingsRepository(database: database).setCloudSyncEnabled(true)
+        let gate = GatedTransport(inner: FakeCloudKitTransport())
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")), openDatabase: { database }, transport: gate)
+        await store.bootstrap()
+        let settings = try #require(store.settings)
+
+        let first = Task { await store.syncNow() }
+        while await gate.waiting < 1 { await Task.yield() }
+        let second = Task { await store.syncNow() }
+        while await gate.waiting < 2 { await Task.yield() }
+        #expect(settings.syncStatus.syncing)
+
+        await gate.releaseOldest()
+        await first.value
+        #expect(settings.syncStatus.syncing)
+        #expect(settings.syncLabel == "Syncing…")
+
+        await gate.releaseOldest()
+        await second.value
+        #expect(!settings.syncStatus.syncing)
+        #expect(settings.syncLabel == "Synced")
+    }
+
+    @Test func notificationActionsGoThroughTheStore() async throws {
+        let h = try await make()
+        let task = try h.services.tasks.create(TaskInput(title: "x", dueDate: "2026-11-12"), reminders: [.offset(0)])
+        await h.store.refresh()
+        await h.store.handle(.done, taskSyncId: task.syncId, reminderSyncId: task.reminders[0].syncId)
+        #expect(h.tasks.task(id: task.id)?.done == true)
+        #expect(await h.center.pending.isEmpty)
+    }
+}

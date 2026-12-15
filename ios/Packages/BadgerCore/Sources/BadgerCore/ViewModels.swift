@@ -1,0 +1,312 @@
+import BadgerCloudKit
+import Foundation
+import Observation
+
+extension AppStore {
+    /// After a local write: refresh every screen, then send it if iCloud Sync is on.
+    func changed() async {
+        await refresh()
+        await syncNow()
+    }
+}
+
+/// Completion with Undo, shared by Today and Tasks.
+@MainActor
+private func completeWithUndo(_ task: TaskItem, services: AppServices) throws -> PendingUndo? {
+    let completion = try services.tasks.complete(id: task.id)
+    guard let undo = completion.undo else { return nil }
+    return PendingUndo(
+        taskId: task.id,
+        message: TaskLists.completionMessage(title: task.title, after: completion.task, now: services.clock.localNow()),
+        undo: undo, expires: services.clock.now().addingTimeInterval(CompletionHoldback.window))
+}
+
+private func message(_ error: any Error) -> String {
+    (error as? BadgerError)?.message ?? "\(error)"
+}
+
+/// The Today screen: tasks needing attention, the incoming handover and today's handover.
+@MainActor @Observable
+public final class TodayViewModel {
+    public private(set) var now: LocalDateTime
+    public private(set) var tasks: [TaskItem] = []
+    /// The newest earlier handover, once its next working day has come and until dismissed.
+    public private(set) var incoming: Handover?
+    /// Today's own handover text, as saved.
+    public private(set) var handoverText = ""
+    public private(set) var pendingUndo: PendingUndo?
+    public var errorMessage: String?
+
+    private let services: AppServices
+    private weak var store: AppStore?
+
+    init(services: AppServices, store: AppStore) {
+        self.services = services
+        self.store = store
+        now = services.clock.localNow()
+    }
+
+    public var undoAvailable: Bool {
+        pendingUndo.map { services.clock.now() < $0.expires } ?? false
+    }
+
+    func reload() {
+        now = services.clock.localNow()
+        do {
+            tasks = TaskLists.today(try services.tasks.list(), now: now)
+            let handovers = try services.handovers.list()
+            incoming = HandoverRepository.selectIncoming(handovers, today: now.date)
+            handoverText = handovers.first { $0.date == now.date.description }?.body ?? ""
+        } catch {
+            errorMessage = message(error)
+        }
+    }
+
+    public func complete(_ task: TaskItem) async {
+        await run { self.pendingUndo = try completeWithUndo(task, services: self.services) }
+    }
+
+    /// Puts the last completed task back while the Undo window is open.
+    public func undo() async {
+        guard let pending = pendingUndo, undoAvailable else {
+            pendingUndo = nil
+            return
+        }
+        pendingUndo = nil
+        await run { try self.services.tasks.undoComplete(pending.undo) }
+    }
+
+    public func snooze(_ reminder: ReminderItem, _ choice: SnoozeChoice) async {
+        await run { try self.services.tasks.snoozeReminder(id: reminder.id, choice) }
+    }
+
+    public func dismiss(_ reminder: ReminderItem) async {
+        await run { try self.services.tasks.dismissReminder(id: reminder.id) }
+    }
+
+    /// Saves today's handover; empty text deletes it.
+    public func saveHandover(_ text: String) async {
+        let date = now.date.description
+        await run { try self.services.handovers.save(date: date, body: text) }
+    }
+
+    public func dismissIncoming() async {
+        guard let date = incoming?.date else { return }
+        await run { try self.services.handovers.dismiss(date: date) }
+    }
+
+    /// Ticks or unticks the `index`th checkbox of the incoming handover.
+    public func toggleIncomingCheckbox(_ index: Int) async {
+        guard let date = incoming?.date else { return }
+        await run { try self.services.handovers.toggleCheckbox(date: date, index: index) }
+    }
+
+    private func run(_ write: () throws -> Void) async {
+        do {
+            try write()
+            errorMessage = nil
+        } catch {
+            errorMessage = message(error)
+        }
+        await store?.changed()
+    }
+}
+
+/// The Tasks screen: scoped, grouped open tasks, completed ones, and every task and reminder edit.
+@MainActor @Observable
+public final class TasksViewModel {
+    public var scope: TaskLists.Scope = .all
+    public private(set) var now: LocalDateTime
+    public private(set) var all: [TaskItem] = []
+    public private(set) var pendingUndo: PendingUndo?
+    public var errorMessage: String?
+
+    private let services: AppServices
+    private weak var store: AppStore?
+
+    init(services: AppServices, store: AppStore) {
+        self.services = services
+        self.store = store
+        now = services.clock.localNow()
+    }
+
+    /// Open tasks in the scope, grouped.
+    public var groups: [TaskLists.GroupedTasks] {
+        TaskLists.grouped(TaskLists.scoped(all, scope, now: now), now: now)
+    }
+
+    /// Completed tasks (shown under All only).
+    public var completed: (thisWeek: [TaskItem], older: [TaskItem]) {
+        scope == .all ? TaskLists.completed(all, now: now) : ([], [])
+    }
+
+    public var counts: TaskLists.ScopeCounts { TaskLists.scopeCounts(all, now: now) }
+
+    public var emptyText: String? {
+        groups.isEmpty ? scope.emptyText : nil
+    }
+
+    public var undoAvailable: Bool {
+        pendingUndo.map { services.clock.now() < $0.expires } ?? false
+    }
+
+    public func task(id: Int64) -> TaskItem? { all.first { $0.id == id } }
+
+    public func reminderPresets(for task: TaskItem) -> [TaskLists.ReminderPreset] {
+        TaskLists.reminderPresets(task, now: now)
+    }
+
+    func reload() {
+        now = services.clock.localNow()
+        do {
+            all = try services.tasks.list()
+        } catch {
+            errorMessage = message(error)
+        }
+    }
+
+    /// Returns whether it was saved; otherwise `errorMessage` says why.
+    @discardableResult
+    public func create(_ input: TaskInput, reminders: [ReminderInput] = []) async -> Bool {
+        await run { try self.services.tasks.create(input, reminders: reminders) }
+    }
+
+    @discardableResult
+    public func update(_ task: TaskItem, _ input: TaskInput) async -> Bool {
+        await run { try self.services.tasks.update(id: task.id, input) }
+    }
+
+    public func complete(_ task: TaskItem) async {
+        await run { self.pendingUndo = try completeWithUndo(task, services: self.services) }
+    }
+
+    public func undo() async {
+        guard let pending = pendingUndo, undoAvailable else {
+            pendingUndo = nil
+            return
+        }
+        pendingUndo = nil
+        await run { try self.services.tasks.undoComplete(pending.undo) }
+    }
+
+    public func reopen(_ task: TaskItem) async {
+        await run { try self.services.tasks.reopen(id: task.id) }
+    }
+
+    public func delete(_ task: TaskItem) async {
+        await run { try self.services.tasks.delete(id: task.id) }
+    }
+
+    @discardableResult
+    public func addReminder(to task: TaskItem, _ input: ReminderInput) async -> Bool {
+        await run { try self.services.tasks.addReminder(taskId: task.id, input) }
+    }
+
+    public func deleteReminder(_ reminder: ReminderItem) async {
+        await run { try self.services.tasks.deleteReminder(id: reminder.id) }
+    }
+
+    public func snooze(_ reminder: ReminderItem, _ choice: SnoozeChoice) async {
+        await run { try self.services.tasks.snoozeReminder(id: reminder.id, choice) }
+    }
+
+    public func dismiss(_ reminder: ReminderItem) async {
+        await run { try self.services.tasks.dismissReminder(id: reminder.id) }
+    }
+
+    @discardableResult
+    private func run(_ write: () throws -> Void) async -> Bool {
+        var ok = true
+        do {
+            try write()
+            errorMessage = nil
+        } catch {
+            errorMessage = message(error)
+            ok = false
+        }
+        await store?.changed()
+        return ok
+    }
+}
+
+/// The Settings screen: theme, daily target and iCloud Sync.
+@MainActor @Observable
+public final class SettingsViewModel {
+    public private(set) var theme: Theme = .system
+    /// The target field's text; committed with `commitDailyTarget()`.
+    public var dailyTargetText = ""
+    public private(set) var dailyTargetError: String?
+    public private(set) var syncStatus = CloudSyncStatus(enabled: false)
+    /// Why iCloud Sync couldn't be turned on.
+    public private(set) var syncProblem: String?
+    var syncing = false {
+        didSet { syncStatus.syncing = syncing }
+    }
+
+    private let services: AppServices
+    private weak var store: AppStore?
+
+    init(services: AppServices, store: AppStore) {
+        self.services = services
+        self.store = store
+    }
+
+    /// iCloud Sync can't run at all in this build (`-badger-disable-sync`).
+    public var syncAvailable: Bool { services.sync != nil }
+
+    public var syncLabel: String { syncStatus.label }
+
+    func reload() {
+        theme = (try? services.settings.theme()) ?? .system
+        if dailyTargetError == nil {
+            dailyTargetText = SettingsRepository.format((try? services.settings.dailyTarget()) ?? 8)
+        }
+        syncStatus = (try? services.settings.syncStatus(syncing: syncing)) ?? CloudSyncStatus(enabled: false)
+    }
+
+    public func setTheme(_ theme: Theme) async {
+        try? services.settings.setTheme(theme)
+        await store?.changed()
+    }
+
+    /// Validates the field (0–24, `.` or `,`; 0 turns it off) and saves it.
+    public func commitDailyTarget() async {
+        switch SettingsRepository.parseDailyTarget(dailyTargetText) {
+        case .failure(let error):
+            dailyTargetError = error.message
+            return
+        case .success(let target):
+            do {
+                try services.settings.setDailyTarget(target)
+                dailyTargetError = nil
+            } catch {
+                dailyTargetError = message(error)
+                return
+            }
+        }
+        await store?.changed()
+    }
+
+    /// Turns iCloud Sync on (only when the account is usable; otherwise `syncProblem` says why) or
+    /// off (keeping the sync state, so turning it on again resumes).
+    public func setCloudSync(_ enabled: Bool) async {
+        if enabled {
+            guard let sync = services.sync else {
+                syncProblem = "iCloud Sync is off in this build"
+                return
+            }
+            if let problem = SettingsRepository.accountProblem(await sync.accountStatus()) {
+                syncProblem = problem
+                return
+            }
+        }
+        syncProblem = nil
+        try? services.settings.setCloudSyncEnabled(enabled)
+        reload()
+        if enabled { await store?.syncNow() }
+    }
+
+    public func syncNow() async {
+        await store?.syncNow()
+    }
+}

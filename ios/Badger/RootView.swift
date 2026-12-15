@@ -5,6 +5,8 @@ import SwiftUI
 /// and iCloud Sync current on launch, on foreground and every half minute while open.
 struct RootView: View {
     let store: AppStore
+    /// Opens the store once (shared with background launches); Retry reopens it directly.
+    let open: () async -> Void
     @State private var selection = AppTab.today
     @Environment(\.scenePhase) private var scenePhase
 
@@ -12,7 +14,7 @@ struct RootView: View {
         content
             .preferredColorScheme(colorScheme)
             .task {
-                await store.bootstrap()
+                await open()
                 await store.syncNow()
             }
             .task(id: scenePhase) {

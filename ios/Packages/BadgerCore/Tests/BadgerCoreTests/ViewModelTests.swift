@@ -257,6 +257,22 @@ struct ViewModelTests {
         #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:30"))
     }
 
+    @Test func problemMatchesWhatUpdateRejects() async throws {
+        let h = try await make()
+        let task = try h.services.tasks.create(TaskInput(title: "Offsite"))
+        let cases: [(TaskInput, String?)] = [
+            (TaskInput(title: "  "), "Title is required"),
+            (TaskInput(title: "x", dueTime: "09:00"), "A due time needs a due date"),
+            (TaskInput(title: "x", repeatRule: "weekly", weekdays: [1, 5]), "A repeating task needs a due date"),
+            (TaskInput(title: "x", dueDate: "2026-11-11", repeatRule: "weekly", weekdays: [1, 5]), nil),
+        ]
+        for (input, expected) in cases {
+            #expect(h.tasks.problem(with: input) == expected)
+            #expect(await h.tasks.update(task, input) == (expected == nil))
+            #expect(h.tasks.errorMessage == expected)
+        }
+    }
+
     @Test func completeUndoReopenDeleteAndReminderEdits() async throws {
         let h = try await make()
         #expect(await h.tasks.create(TaskInput(title: "x", dueDate: "2026-11-13")))

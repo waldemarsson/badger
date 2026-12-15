@@ -17,6 +17,7 @@ struct TaskDetailView: View {
     @State private var monthDay = 1
     @State private var customReminder = Date.now.addingTimeInterval(3600)
     @State private var confirmDelete = false
+    @State private var problem: String?
     @State private var loaded = false
 
     private static let rules = [
@@ -68,7 +69,7 @@ struct TaskDetailView: View {
             }
             reminders(task)
             Section {
-                ErrorText(message: tasks.errorMessage, identifier: "detail.error")
+                ErrorText(message: problem ?? tasks.errorMessage, identifier: "detail.error")
                 Button("Delete task", role: .destructive) { confirmDelete = true }
                     .accessibilityIdentifier("detail.delete")
             }
@@ -78,7 +79,11 @@ struct TaskDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }.accessibilityIdentifier("detail.cancel")
+                Button("Cancel") {
+                    tasks.errorMessage = nil
+                    dismiss()
+                }
+                .accessibilityIdentifier("detail.cancel")
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") { save(task) }.accessibilityIdentifier("detail.save")
@@ -86,10 +91,8 @@ struct TaskDetailView: View {
         }
         .confirmationDialog("Delete “\(task.title)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                Task {
-                    await tasks.delete(task)
-                    dismiss()
-                }
+                dismiss()
+                Task { await tasks.delete(task) }
             }
             .accessibilityIdentifier("detail.confirmDelete")
         }
@@ -201,8 +204,10 @@ struct TaskDetailView: View {
             dueTime: hasDue && hasTime ? dueTime.timeString : nil, repeatRule: repeatRule,
             weekdays: repeatRule == "weekly" ? weekdays.sorted() : [],
             monthDay: repeatRule == "monthly" ? monthDay : nil)
-        Task {
-            if await tasks.update(task, input) { dismiss() }
-        }
+        problem = tasks.problem(with: input)
+        guard problem == nil else { return }
+        // Close now: the save is instant, but `update` also waits for notifications and sync.
+        dismiss()
+        Task { await tasks.update(task, input) }
     }
 }

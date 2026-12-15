@@ -7,6 +7,7 @@ import UserNotifications
 /// pushes.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     let store: AppStore
+    private var opening: Task<Void, Never>?
 
     override init() {
         #if DEBUG
@@ -16,6 +17,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             store = AppStore.live(config: LaunchConfig())
         #endif
         super.init()
+    }
+
+    /// Opens the store once, whoever asks first: the UI, or a notification button or silent push
+    /// that launched the app in the background.
+    func openStore() async {
+        if opening == nil { opening = Task { await store.bootstrap() } }
+        await opening?.value
     }
 
     func application(
@@ -32,6 +40,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(
         _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
+        await openStore()
         await store.syncNow()
         return .newData
     }
@@ -50,6 +59,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             let task = info[NotificationScheduler.taskKey] as? String,
             let reminder = info[NotificationScheduler.reminderKey] as? String
         else { return }
+        await openStore()
         await store.handle(action, taskSyncId: task, reminderSyncId: reminder)
     }
 }

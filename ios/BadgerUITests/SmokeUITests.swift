@@ -104,6 +104,7 @@ final class SmokeUITests: LocalUITestCase {
         offsite.tap()
         XCTAssertTrue(element(app, "screen.taskDetail").waitForExistence(timeout: 5), "no detail sheet")
         app.switches["detail.hasDue"].switches.firstMatch.tap()
+        XCTAssertTrue(element(app, "detail.dueDate").waitForExistence(timeout: 5), "due date did not turn on")
         app.buttons["detail.repeat"].tap()
         app.buttons["Weekly"].tap()
         let monday = app.buttons["detail.weekday.1"]

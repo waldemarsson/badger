@@ -7,7 +7,7 @@ struct BadgerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(store: delegate.store)
+            RootView(store: delegate.store, open: delegate.openStore)
         }
     }
 }

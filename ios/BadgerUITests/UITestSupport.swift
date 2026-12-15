@@ -87,12 +87,17 @@ class LocalUITestCase: XCTestCase {
         app.tabBars.buttons[identifier]
     }
 
-    /// Selects a tab and waits for its screen. The tab wait is long because a cold CI
-    /// simulator can show the first screen several seconds before the tab bar is in the accessibility tree.
+    /// Selects a tab and waits for its screen. A cold simulator sometimes draws the floating tab bar
+    /// but leaves it out of the accessibility tree; then the tab is tapped where it is drawn (left to
+    /// right in `AppTab` order), and the screen check below still proves the right tab opened.
     func open(_ app: XCUIApplication, tab name: String) {
         let button = tab(app, "tab.\(name)")
-        XCTAssertTrue(button.waitForExistence(timeout: 30), "no \(name) tab")
-        button.tap()
+        if button.waitForExistence(timeout: 15) {
+            button.tap()
+        } else {
+            let index = ["today", "tasks", "settings"].firstIndex(of: name) ?? 0
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.286 + 0.214 * Double(index), dy: 0.94)).tap()
+        }
         XCTAssertTrue(element(app, "screen.\(name)").waitForExistence(timeout: 10), "no \(name) content")
     }
 }

@@ -66,13 +66,13 @@ struct TodayView: View {
     }
 
     private func add() {
-        let title = newTitle
-        Task {
-            if await tasks.create(TaskInput(title: title, dueDate: today.now.date.description)) {
-                newTitle = ""
-                adding = false
-            }
+        let input = TaskInput(title: newTitle, dueDate: today.now.date.description)
+        // An invalid title still goes through `create`, which shows why.
+        if tasks.problem(with: input) == nil {
+            newTitle = ""
+            adding = false
         }
+        Task { await tasks.create(input) }
     }
 
     @ViewBuilder private var handoverSection: some View {

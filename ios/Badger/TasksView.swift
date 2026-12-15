@@ -110,17 +110,14 @@ struct TasksView: View {
 
     /// Plain title; due today or tomorrow when that scope is showing.
     private func add() {
-        let title = newTitle
         let day: LocalDate? =
             switch tasks.scope {
             case .today: tasks.now.date
             case .tomorrow: tasks.now.date.adding(days: 1)
             case .all, .week: nil
             }
-        Task {
-            if await tasks.create(TaskInput(title: title, dueDate: day?.description)) {
-                newTitle = ""
-            }
-        }
+        let input = TaskInput(title: newTitle, dueDate: day?.description)
+        if tasks.problem(with: input) == nil { newTitle = "" }
+        Task { await tasks.create(input) }
     }
 }

@@ -200,6 +200,19 @@ public final class TasksViewModel {
         }
     }
 
+    /// Why `input` can't be saved (the same checks `create` and `update` make), `nil` when it can.
+    /// Lets the edit sheet close straight away instead of waiting for notifications and sync.
+    public func problem(with input: TaskInput) -> String? {
+        do {
+            _ = try TaskRepository.cleanTitle(input.title)
+            let (dueDate, _) = try TaskRepository.cleanDue(input.dueDate, input.dueTime)
+            _ = try TaskRepository.cleanRule(input, dueDate: dueDate)
+            return nil
+        } catch {
+            return message(error)
+        }
+    }
+
     /// Returns whether it was saved; otherwise `errorMessage` says why.
     @discardableResult
     public func create(_ input: TaskInput, reminders: [ReminderInput] = []) async -> Bool {

@@ -140,20 +140,19 @@ struct TaskDetailView: View {
                 for index in offsets { Task { await tasks.deleteReminder(task.reminders[index]) } }
             }
             if task.reminders.count < TaskRepository.maxReminders {
-                Menu {
-                    ForEach(tasks.reminderPresets(for: task), id: \.offset) { preset in
-                        Button {
-                            Task { await tasks.addReminder(to: task, .offset(preset.offset)) }
-                        } label: {
-                            Text(preset.label)
+                ForEach(tasks.reminderPresets(for: task), id: \.offset) { preset in
+                    Button {
+                        Task { await tasks.addReminder(to: task, .offset(preset.offset)) }
+                    } label: {
+                        LabeledContent {
                             Text(preset.hint)
+                        } label: {
+                            Label(preset.label, systemImage: "bell.badge")
                         }
-                        .disabled(preset.disabled)
                     }
-                } label: {
-                    Label("Add reminder", systemImage: "bell.badge.plus")
+                    .disabled(preset.disabled)
+                    .accessibilityIdentifier("detail.preset.\(preset.offset)")
                 }
-                .accessibilityIdentifier("detail.addReminder")
                 HStack {
                     DatePicker("Custom", selection: $customReminder)
                         .accessibilityIdentifier("detail.customReminder")
@@ -193,6 +192,7 @@ struct TaskDetailView: View {
         repeatRule = task.repeatRule
         weekdays = Set(task.weekdays)
         monthDay = task.monthDay ?? due?.day ?? 1
+        customReminder = tasks.now.adding(minutes: 60).minuteFloor.instant() ?? .now
     }
 
     private func save(_ task: TaskItem) {

@@ -10,13 +10,30 @@ class LocalUITestCase: XCTestCase {
         continueAfterFailure = false
     }
 
-    func launch(extraArguments: [String] = []) -> XCUIApplication {
+    /// Wednesday 11 November 2026, 10:00 in Auckland: the clock every seeded launch runs on.
+    static let now = "2026-11-11T10:00:00+13:00"
+
+    /// - Parameter sync: keep iCloud Sync available, to show the simulator's real (no account) state.
+    func launch(extraArguments: [String] = [], sync: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         // Debug-only: no animations, no sync (test simulators have no iCloud account), clean store.
-        app.launchArguments += ["-badger-ui-test", "-badger-disable-sync", "-badger-reset-store"]
+        app.launchArguments += ["-badger-ui-test", "-badger-reset-store"]
+        if !sync { app.launchArguments.append("-badger-disable-sync") }
         app.launchArguments += extraArguments
+        // The test plans' TZ reaches the test runner, not the app: dates must match `now`'s day.
+        app.launchEnvironment["TZ"] = "Pacific/Auckland"
         app.launch()
         return app
+    }
+
+    /// The sample data on the fixed clock: every Today and Tasks state.
+    func launchSample(extraArguments: [String] = [], sync: Bool = false) -> XCUIApplication {
+        launch(extraArguments: ["-badger-seed-sample", "-badger-now", Self.now] + extraArguments, sync: sync)
+    }
+
+    /// Any element by accessibility identifier (lists, forms and rows have different types).
+    func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
     /// Attaches a screenshot for review. CI skips these (`TEST_RUNNER_BADGER_SKIP_SCREENSHOTS=1`):
@@ -29,17 +46,54 @@ class LocalUITestCase: XCTestCase {
         add(attachment)
     }
 
+    /// A multi-line text field shows up as a text view or a text field depending on the OS.
+    func textInput(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(
+            NSPredicate(
+                format: "identifier == %@ AND (elementType == %d OR elementType == %d)", identifier,
+                XCUIElement.ElementType.textView.rawValue, XCUIElement.ElementType.textField.rawValue)
+        ).firstMatch
+    }
+
+    /// Swipes the screen up until `element` is on screen (lists build rows lazily).
+    func scroll(_ app: XCUIApplication, to element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        // Clear of the bottom edge too: tab bars and sheet edges swallow taps there.
+        let bottom = app.frame.maxY - 120
+        for _ in 0..<6 where !(element.exists && element.isHittable && element.frame.maxY < bottom) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable, "\(element) never came on screen", file: file, line: line)
+    }
+
+    func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = 5) -> Bool {
+        wait(NSPredicate(format: "value == %@", value), element, timeout)
+    }
+
+    func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = 5) -> Bool {
+        wait(NSPredicate(format: "label == %@", label), element, timeout)
+    }
+
+    /// Waits for something that is on screen now to go away (not a `waitForExistence` on absence).
+    func waitForAbsence(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        wait(NSPredicate(format: "exists == false"), element, timeout)
+    }
+
+    private func wait(_ predicate: NSPredicate, _ element: XCUIElement, _ timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     func tab(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.tabBars.buttons[identifier]
     }
 
-    /// Selects a tab and waits for its placeholder content. The tab wait is long because a cold CI
+    /// Selects a tab and waits for its screen. The tab wait is long because a cold CI
     /// simulator can show the first screen several seconds before the tab bar is in the accessibility tree.
     func open(_ app: XCUIApplication, tab name: String) {
         let button = tab(app, "tab.\(name)")
         XCTAssertTrue(button.waitForExistence(timeout: 30), "no \(name) tab")
         button.tap()
-        XCTAssertTrue(app.otherElements["placeholder.\(name)"].waitForExistence(timeout: 10), "no \(name) content")
+        XCTAssertTrue(element(app, "screen.\(name)").waitForExistence(timeout: 10), "no \(name) content")
     }
 }
 
@@ -54,5 +108,14 @@ class ScreenshotUITestCase: LocalUITestCase {
             ProcessInfo.processInfo.environment["BADGER_SCREENSHOT_RUN"] == "1",
             "Screenshot suite: run with -testPlan BadgerScreenshots"
         )
+    }
+}
+
+extension XCUIElement {
+    /// Replaces a text field's text: focuses it with the cursor at the end, deletes, types.
+    func clearAndType(_ text: String) {
+        coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        let current = value as? String ?? ""
+        typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count) + text)
     }
 }

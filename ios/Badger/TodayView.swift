@@ -21,6 +21,7 @@ struct TodayView: View {
                 }
             }
             .accessibilityIdentifier("screen.today")
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Today")
             .refreshable { await sync() }
             .safeAreaInset(edge: .bottom) {

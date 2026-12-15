@@ -32,6 +32,10 @@ public final class TodayViewModel {
     public private(set) var tasks: [TaskItem] = []
     /// The newest earlier handover, once its next working day has come and until dismissed.
     public private(set) var incoming: Handover?
+    /// Every handover written before today, newest first (dismissed ones included).
+    public private(set) var past: [Handover] = []
+    /// The `past` handover shown while browsing history with ← / →; `nil` shows `incoming`.
+    public private(set) var historyIndex: Int?
     /// Today's own handover text, as saved.
     public private(set) var handoverText = ""
     public private(set) var pendingUndo: PendingUndo?
@@ -56,6 +60,8 @@ public final class TodayViewModel {
             tasks = TaskLists.today(try services.tasks.list(), now: now)
             let handovers = try services.handovers.list()
             incoming = HandoverRepository.selectIncoming(handovers, today: now.date)
+            past = handovers.filter { $0.date < now.date.description }
+            if let index = historyIndex, index >= past.count { historyIndex = past.isEmpty ? nil : past.count - 1 }
             handoverText = handovers.first { $0.date == now.date.description }?.body ?? ""
         } catch {
             errorMessage = message(error)
@@ -84,10 +90,39 @@ public final class TodayViewModel {
         await run { try self.services.tasks.dismissReminder(id: reminder.id) }
     }
 
-    /// Saves today's handover; empty text deletes it.
-    public func saveHandover(_ text: String) async {
-        let date = now.date.description
+    /// Saves today's handover (or `date`'s, when an edit started before midnight); empty text deletes it.
+    public func saveHandover(_ text: String, date: String? = nil) async {
+        let date = date ?? now.date.description
         await run { try self.services.handovers.save(date: date, body: text) }
+    }
+
+    /// The handover card's content: the history entry being browsed, else the incoming one.
+    public var shownHandover: Handover? {
+        historyIndex.map { past[$0] } ?? incoming
+    }
+
+    /// Where `incoming` sits in `past` (it is always the newest one when shown).
+    private var incomingIndex: Int? {
+        incoming.flatMap { incoming in past.firstIndex { $0.date == incoming.date } }
+    }
+
+    public var canShowOlder: Bool {
+        (historyIndex ?? incomingIndex ?? -1) + 1 < past.count
+    }
+
+    public var canShowNewer: Bool { historyIndex != nil }
+
+    /// ←: one handover further back.
+    public func showOlder() {
+        guard canShowOlder else { return }
+        historyIndex = (historyIndex ?? incomingIndex ?? -1) + 1
+    }
+
+    /// →: one handover forward; past the newest browsed one it is back to the incoming card.
+    public func showNewer() {
+        guard let index = historyIndex else { return }
+        let newer = index - 1
+        historyIndex = newer < 0 || newer == incomingIndex ? nil : newer
     }
 
     public func dismissIncoming() async {
@@ -95,9 +130,9 @@ public final class TodayViewModel {
         await run { try self.services.handovers.dismiss(date: date) }
     }
 
-    /// Ticks or unticks the `index`th checkbox of the incoming handover.
+    /// Ticks or unticks the `index`th checkbox of the shown (incoming or history) handover.
     public func toggleIncomingCheckbox(_ index: Int) async {
-        guard let date = incoming?.date else { return }
+        guard let date = shownHandover?.date else { return }
         await run { try self.services.handovers.toggleCheckbox(date: date, index: index) }
     }
 

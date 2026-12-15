@@ -162,6 +162,45 @@ struct ViewModelTests {
         #expect(try h.services.handovers.handover(on: "2026-11-10")?.dismissedAt != nil)
     }
 
+    @Test func handoverHistoryBrowsing() async throws {
+        let h = try await make()
+        for (date, body) in [("2026-11-06", "Fri"), ("2026-11-09", "- [ ] Mon"), ("2026-11-10", "Tue")] {
+            try h.services.handovers.save(date: date, body: body)
+        }
+        await h.store.refresh()
+        #expect(h.today.shownHandover?.date == "2026-11-10")
+        #expect(!h.today.canShowNewer)
+        h.today.showOlder()
+        #expect(h.today.shownHandover?.date == "2026-11-09")
+        await h.today.toggleIncomingCheckbox(0)
+        #expect(h.today.shownHandover?.body == "- [x] Mon")
+        h.today.showOlder()
+        #expect(h.today.shownHandover?.date == "2026-11-06")
+        #expect(!h.today.canShowOlder)
+        h.today.showNewer()
+        h.today.showNewer()
+        #expect(h.today.historyIndex == nil)
+        #expect(h.today.shownHandover?.date == "2026-11-10")
+
+        // Dismissed: no incoming card, but ← still browses every past one, newest first.
+        await h.today.dismissIncoming()
+        #expect(h.today.shownHandover == nil)
+        h.today.showOlder()
+        #expect(h.today.shownHandover?.date == "2026-11-10")
+        #expect(h.today.shownHandover?.dismissedAt != nil)
+        h.today.showNewer()
+        #expect(h.today.shownHandover == nil)
+    }
+
+    @Test func handoverSavedAcrossMidnightKeepsItsDay() async throws {
+        let h = try await make(now: "2026-11-11T23:59")
+        h.clock.set(instant("2026-11-12T00:01"))
+        await h.store.refresh()
+        await h.today.saveHandover("Late note", date: "2026-11-11")
+        #expect(try h.services.handovers.handover(on: "2026-11-11")?.body == "Late note")
+        #expect(h.today.handoverText.isEmpty)
+    }
+
     @Test func todaySnoozeAndDismissMoveTheReminder() async throws {
         let h = try await make(now: "2026-11-11T09:00")
         try h.services.tasks.create(

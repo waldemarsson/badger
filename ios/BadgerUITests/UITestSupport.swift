@@ -10,6 +10,10 @@ class LocalUITestCase: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// How long to wait for the app to react. Waits end as soon as the condition holds; this only has
+    /// to cover the CI runner, where a single accessibility query can take 5–8 s.
+    static let patience: TimeInterval = 20
+
     /// Wednesday 11 November 2026, 10:00 in Auckland: the clock every seeded launch runs on.
     static let now = "2026-11-11T10:00:00+13:00"
 
@@ -65,16 +69,16 @@ class LocalUITestCase: XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element) never came on screen", file: file, line: line)
     }
 
-    func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = 5) -> Bool {
+    func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = patience) -> Bool {
         wait(NSPredicate(format: "value == %@", value), element, timeout)
     }
 
-    func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = 5) -> Bool {
+    func waitFor(_ element: XCUIElement, label: String, timeout: TimeInterval = patience) -> Bool {
         wait(NSPredicate(format: "label == %@", label), element, timeout)
     }
 
     /// Waits for something that is on screen now to go away (not a `waitForExistence` on absence).
-    func waitForAbsence(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+    func waitForAbsence(_ element: XCUIElement, timeout: TimeInterval = patience) -> Bool {
         wait(NSPredicate(format: "exists == false"), element, timeout)
     }
 
@@ -98,7 +102,7 @@ class LocalUITestCase: XCTestCase {
             let index = ["today", "tasks", "settings"].firstIndex(of: name) ?? 0
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.286 + 0.214 * Double(index), dy: 0.94)).tap()
         }
-        XCTAssertTrue(element(app, "screen.\(name)").waitForExistence(timeout: 10), "no \(name) content")
+        XCTAssertTrue(element(app, "screen.\(name)").waitForExistence(timeout: Self.patience), "no \(name) content")
     }
 }
 

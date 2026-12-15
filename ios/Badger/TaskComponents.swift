@@ -68,6 +68,15 @@ struct TaskRow: View {
 
 /// `Completed “X”` with Undo, for five seconds after a completion.
 struct UndoToast: View {
+    /// Debug UI tests keep it up longer: a slow CI runner can take longer than the Undo window to
+    /// find and tap the button. (The fixed `-badger-now` clock keeps the undo itself available.)
+    private static var visibleFor: TimeInterval {
+        #if DEBUG
+            if AppLaunchConfig.current.isUITest { return 60 }
+        #endif
+        return CompletionHoldback.window
+    }
+
     let pending: PendingUndo?
     let undo: () async -> Void
     @State private var visible: PendingUndo?
@@ -102,7 +111,7 @@ struct UndoToast: View {
         .task(id: pending?.expires) {
             visible = pending
             guard pending != nil else { return }
-            try? await Task.sleep(for: .seconds(CompletionHoldback.window))
+            try? await Task.sleep(for: .seconds(Self.visibleFor))
             if !Task.isCancelled { visible = nil }
         }
     }

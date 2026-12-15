@@ -9,18 +9,18 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
 
         let invoice = app.buttons["task.complete.Send the invoice"]
-        XCTAssertTrue(invoice.waitForExistence(timeout: 10))
+        XCTAssertTrue(invoice.waitForExistence(timeout: Self.patience))
         XCTAssertTrue(app.buttons["task.complete.Call the bank"].exists, "sent reminder task missing")
         invoice.tap()
-        XCTAssertTrue(app.buttons["undo.button"].waitForExistence(timeout: 3), "no Undo toast")
+        XCTAssertTrue(app.buttons["undo.button"].waitForExistence(timeout: Self.patience), "no Undo toast")
         app.buttons["undo.button"].tap()
-        XCTAssertTrue(app.buttons["task.complete.Send the invoice"].waitForExistence(timeout: 5), "Undo failed")
+        XCTAssertTrue(app.buttons["task.complete.Send the invoice"].waitForExistence(timeout: Self.patience), "Undo failed")
 
         app.buttons["today.add"].tap()
         let field = app.textFields["today.addField"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: Self.patience))
         field.typeText("Pay rent\n")
-        XCTAssertTrue(app.buttons["task.complete.Pay rent"].waitForExistence(timeout: 5), "quick add failed")
+        XCTAssertTrue(app.buttons["task.complete.Pay rent"].waitForExistence(timeout: Self.patience), "quick add failed")
 
         let checkbox = app.buttons["handover.checkbox.1"]
         scroll(app, to: checkbox)
@@ -37,9 +37,9 @@ final class SmokeUITests: LocalUITestCase {
         let dismiss = app.buttons["handover.dismiss"]
         scroll(app, to: dismiss)
         dismiss.tap()
-        XCTAssertTrue(app.staticTexts["handover.none"].waitForExistence(timeout: 5), "dismiss failed")
+        XCTAssertTrue(app.staticTexts["handover.none"].waitForExistence(timeout: Self.patience), "dismiss failed")
         app.buttons["handover.older"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["handover.dismissedBadge"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["handover.dismissedBadge"].waitForExistence(timeout: Self.patience))
 
         let editor = textInput(app, "handover.editor")
         scroll(app, to: editor)
@@ -50,7 +50,7 @@ final class SmokeUITests: LocalUITestCase {
         open(app, tab: "settings")
 
         let theme = app.segmentedControls["settings.theme"]
-        XCTAssertTrue(theme.waitForExistence(timeout: 5))
+        XCTAssertTrue(theme.waitForExistence(timeout: Self.patience))
         theme.buttons["Dark"].tap()
         XCTAssertTrue(theme.buttons["Dark"].isSelected)
         theme.buttons["System"].tap()
@@ -58,13 +58,13 @@ final class SmokeUITests: LocalUITestCase {
         let target = app.textFields["settings.dailyTarget"]
         target.clearAndType("25\n")
         let targetError = element(app, "settings.dailyTargetError")
-        XCTAssertTrue(targetError.waitForExistence(timeout: 5), "no inline validation error")
+        XCTAssertTrue(targetError.waitForExistence(timeout: Self.patience), "no inline validation error")
         target.clearAndType("7,5\n")
         XCTAssertTrue(waitFor(target, value: "7.5"), "valid target not saved")
         XCTAssertFalse(targetError.exists)
 
         app.switches["settings.syncToggle"].switches.firstMatch.tap()
-        XCTAssertTrue(element(app, "settings.syncProblem").waitForExistence(timeout: 5), "no sync explanation")
+        XCTAssertTrue(element(app, "settings.syncProblem").waitForExistence(timeout: Self.patience), "no sync explanation")
         XCTAssertTrue(app.staticTexts["settings.syncStatus"].label.hasSuffix("Off"))
         XCTAssertTrue(app.staticTexts["settings.notificationStatus"].exists)
 
@@ -79,7 +79,7 @@ final class SmokeUITests: LocalUITestCase {
         open(app, tab: "tasks")
 
         let snooze = app.buttons["reminder.snooze.Call the bank"]
-        XCTAssertTrue(snooze.waitForExistence(timeout: 5), "no sent-reminder banner")
+        XCTAssertTrue(snooze.waitForExistence(timeout: Self.patience), "no sent-reminder banner")
         snooze.tap()
         app.buttons["1 hour"].tap()
         XCTAssertTrue(waitForAbsence(snooze), "snooze did not clear the banner")
@@ -94,7 +94,7 @@ final class SmokeUITests: LocalUITestCase {
         let scope = app.segmentedControls["tasks.scope"]
         for _ in 0..<4 where !scope.isHittable { app.swipeDown() }
         scope.buttons["Tomorrow"].tap()
-        XCTAssertTrue(app.buttons["task.complete.Book dentist"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["task.complete.Book dentist"].waitForExistence(timeout: Self.patience))
         XCTAssertFalse(app.buttons["task.complete.Buy milk"].exists, "Tomorrow scope shows undated tasks")
         scope.buttons["All"].tap()
 
@@ -102,25 +102,25 @@ final class SmokeUITests: LocalUITestCase {
         let offsite = element(app, "task.row.Plan the offsite")
         scroll(app, to: offsite)
         offsite.tap()
-        XCTAssertTrue(element(app, "screen.taskDetail").waitForExistence(timeout: 5), "no detail sheet")
+        XCTAssertTrue(element(app, "screen.taskDetail").waitForExistence(timeout: Self.patience), "no detail sheet")
         app.switches["detail.hasDue"].switches.firstMatch.tap()
-        XCTAssertTrue(element(app, "detail.dueDate").waitForExistence(timeout: 5), "due date did not turn on")
+        XCTAssertTrue(element(app, "detail.dueDate").waitForExistence(timeout: Self.patience), "due date did not turn on")
         app.buttons["detail.repeat"].tap()
         app.buttons["Weekly"].tap()
         let monday = app.buttons["detail.weekday.1"]
-        XCTAssertTrue(monday.waitForExistence(timeout: 5))
+        XCTAssertTrue(monday.waitForExistence(timeout: Self.patience))
         monday.tap()
         app.buttons["detail.weekday.5"].tap()
         app.buttons["detail.save"].tap()
         XCTAssertTrue(waitForAbsence(element(app, "screen.taskDetail")), "save did not close the sheet")
         scroll(app, to: offsite)
-        XCTAssertTrue(app.staticTexts["Weekly · Mon, Fri"].waitForExistence(timeout: 5), "repeat not saved")
+        XCTAssertTrue(app.staticTexts["Weekly · Mon, Fri"].waitForExistence(timeout: Self.patience), "repeat not saved")
 
         offsite.tap()
         let preset = app.buttons["detail.preset.0"]
         scroll(app, to: preset)
         preset.tap()
-        XCTAssertTrue(element(app, "detail.reminder").waitForExistence(timeout: 5), "reminder not added")
+        XCTAssertTrue(element(app, "detail.reminder").waitForExistence(timeout: Self.patience), "reminder not added")
         let delete = app.buttons["detail.delete"]
         scroll(app, to: delete)
         delete.tap()
@@ -131,7 +131,7 @@ final class SmokeUITests: LocalUITestCase {
         // Complete with Undo, then reopen from Completed.
         scroll(app, to: milk)
         milk.tap()
-        XCTAssertTrue(app.staticTexts["undo.message"].waitForExistence(timeout: 3), "no Undo toast")
+        XCTAssertTrue(app.staticTexts["undo.message"].waitForExistence(timeout: Self.patience), "no Undo toast")
         XCTAssertEqual(app.staticTexts["undo.message"].label, "Completed “Buy milk”")
         let completed = element(app, "tasks.completed")
         scroll(app, to: completed)
@@ -149,7 +149,7 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(element(app, "screen.recovery").waitForExistence(timeout: 30), "no recovery screen")
         XCTAssertTrue(app.staticTexts["recovery.diagnostics"].label.contains("-badger-seed-store-error"))
         app.buttons["recovery.retry"].tap()
-        XCTAssertTrue(element(app, "screen.recovery").waitForExistence(timeout: 10), "retry left recovery")
+        XCTAssertTrue(element(app, "screen.recovery").waitForExistence(timeout: Self.patience), "retry left recovery")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "tabs shown without a store")
     }
 }

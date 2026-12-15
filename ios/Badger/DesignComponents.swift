@@ -83,6 +83,7 @@ struct SectionHeader<Actions: View>: View {
         }
         .textCase(nil)
         .frame(minHeight: HitTarget.minimum)
+        .listRowInsets(EdgeInsets(top: 0, leading: Spacing.rowX, bottom: 0, trailing: Spacing.sm))
     }
 }
 
@@ -102,6 +103,7 @@ extension SectionHeader where Actions == EmptyView {
 struct IconButton: View {
     let systemImage: String
     let label: String
+    var tint: Color = .theme.ink2
     let action: () -> Void
 
     var body: some View {
@@ -112,7 +114,7 @@ struct IconButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.borderless)
-        .tint(Color.theme.ink2)
+        .tint(tint)
         .accessibilityLabel(label)
     }
 }
@@ -140,7 +142,8 @@ struct CompactButtonStyle: ButtonStyle {
             configuration.label
                 .font(.theme.subhead.weight(.semibold))
                 .lineLimit(1)
-                .padding(.horizontal, Spacing.md)
+                .padding(.horizontal, 10)
+                .imageScale(.small)
                 .frame(height: HitTarget.compactButton)
                 .foregroundStyle(kind == .filled ? Color.theme.onAccent : Color.theme.ink)
                 .background(kind == .filled ? Color.theme.accent : Color.theme.surface, in: shape)
@@ -292,6 +295,8 @@ extension View {
     /// The screen's flat list: plain style on `bg`.
     func flatList() -> some View {
         listStyle(.plain)
+            .listSectionSpacing(18)
+            .environment(\.defaultMinListHeaderHeight, 0)
             .scrollContentBackground(.hidden)
             .background(Color.theme.bg)
     }

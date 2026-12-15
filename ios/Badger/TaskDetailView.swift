@@ -169,10 +169,9 @@ struct TaskDetailView: View {
                             .foregroundStyle(Color.theme.ink2)
                     }
                     Spacer()
-                    IconButton(systemImage: "trash", label: "Delete reminder") {
+                    IconButton(systemImage: "trash", label: "Delete reminder", tint: .theme.danger) {
                         Task { await tasks.deleteReminder(reminder) }
                     }
-                    .tint(Color.theme.danger)
                     .accessibilityIdentifier("detail.reminder.delete.\(reminder.id)")
                 }
                 .accessibilityIdentifier("detail.reminder")

@@ -2,8 +2,10 @@ import XCTest
 
 /// PR smoke journeys (in `BadgerCI`). Each test is one cold launch; logic is covered in `BadgerCore`.
 final class SmokeUITests: LocalUITestCase {
-    /// Today (complete + Undo, quick add, handover checkboxes, history, dismiss, autosaved handover)
-    /// and Settings (theme, daily target validation, iCloud Sync off, notification status).
+    /// Today (reminders strip, complete + Undo, quick add, handover checkboxes, history, dismiss,
+    /// autosaved handover, Hours), Settings pushed from Today's gear (theme, daily target validation,
+    /// iCloud Sync off, notification status), then the shell: More › Settings, Notes and Search
+    /// placeholders.
     func testTodayAndSettingsJourney() {
         let app = launchSample()
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
@@ -11,6 +13,8 @@ final class SmokeUITests: LocalUITestCase {
         let invoice = app.buttons["task.complete.Send the invoice"]
         XCTAssertTrue(appears(invoice))
         XCTAssertTrue(app.buttons["task.complete.Call the bank"].exists, "sent reminder task missing")
+        XCTAssertTrue(app.buttons["reminder.snooze.Call the bank"].exists, "no reminders strip on Today")
+        XCTAssertTrue(app.buttons["reminders.more"].exists, "strip shows more than two rows")
         invoice.tap()
         XCTAssertTrue(appears(app.buttons["undo.button"]), "no Undo toast")
         app.buttons["undo.button"].tap()
@@ -29,11 +33,11 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(waitFor(checkbox, value: "checked"), "checkbox did not persist")
 
         let title = app.staticTexts["handover.title"]
-        XCTAssertEqual(title.label, "Handover from Tue 10 Nov")
+        XCTAssertEqual(title.label, "from Tue 10 Nov")
         app.buttons["handover.older"].tap()
         XCTAssertTrue(waitFor(title, label: "Mon 9 Nov"), "← did not show the older handover")
         app.buttons["handover.newer"].tap()
-        XCTAssertTrue(waitFor(title, label: "Handover from Tue 10 Nov"))
+        XCTAssertTrue(waitFor(title, label: "from Tue 10 Nov"))
         let dismiss = app.buttons["handover.dismiss"]
         scroll(app, to: dismiss)
         dismiss.tap()
@@ -45,9 +49,10 @@ final class SmokeUITests: LocalUITestCase {
         scroll(app, to: editor)
         editor.tap()
         editor.typeText("Ship it")
-        // Scrolling hides the keyboard; leaving the field (and the tab) saves the draft.
+        // Scrolling hides the keyboard; leaving the field (and the screen) saves the draft.
         app.swipeDown()
-        open(app, tab: "settings")
+        for _ in 0..<6 where !app.buttons["today.settings"].isHittable { app.swipeDown() }
+        openSettingsFromToday(app)
 
         let theme = app.segmentedControls["settings.theme"]
         XCTAssertTrue(appears(theme))
@@ -66,20 +71,39 @@ final class SmokeUITests: LocalUITestCase {
         app.switches["settings.syncToggle"].switches.firstMatch.tap()
         XCTAssertTrue(appears(element(app, "settings.syncProblem")), "no sync explanation")
         XCTAssertTrue(app.staticTexts["settings.syncStatus"].label.hasSuffix("Off"))
-        XCTAssertTrue(app.staticTexts["settings.notificationStatus"].exists)
+        let notificationStatus = app.staticTexts["settings.notificationStatus"]
+        scroll(app, to: notificationStatus)
 
-        open(app, tab: "today")
+        goBack(app)
+        XCTAssertTrue(appears(app.buttons["today.settings"]), "back did not return to Today")
         scroll(app, to: editor)
         XCTAssertEqual(editor.value as? String, "Ship it", "handover not autosaved")
+        let hours = app.staticTexts["today.hours.target"]
+        scroll(app, to: hours)
+        XCTAssertEqual(hours.label, "7.5 h", "Hours does not show the synced target")
+
+        open(app, tab: "more")
+        app.buttons["more.settings"].tap()
+        XCTAssertTrue(appears(app.collectionViews["screen.settings"]), "More › Settings not pushed")
+        goBack(app)
+        XCTAssertTrue(appears(app.buttons["more.settings"]), "back did not return to More")
+        open(app, tab: "notes")
+        XCTAssertTrue(app.staticTexts["Notes arrive with the next update"].exists)
+        open(app, tab: "search")
+        XCTAssertTrue(app.staticTexts["Search arrives with Notes"].exists)
     }
 
-    /// Tasks: reminder snooze, quick add, scopes, edit sheet (repeat + reminder), delete, Undo, reopen.
+    /// Tasks: reminders strip (+N more, snooze), quick add, scopes, edit sheet (repeat + reminder shown
+    /// as row glyphs), delete, Undo, reopen.
     func testTasksJourney() {
         let app = launchSample()
         open(app, tab: "tasks")
 
         let snooze = app.buttons["reminder.snooze.Call the bank"]
         XCTAssertTrue(appears(snooze), "no sent-reminder banner")
+        XCTAssertFalse(app.buttons["reminder.snooze.Review pull request"].exists, "strip not capped at two")
+        app.buttons["reminders.more"].tap()
+        XCTAssertTrue(appears(app.buttons["reminder.snooze.Review pull request"]), "+N more did not expand")
         snooze.tap()
         app.buttons["1 hour"].tap()
         XCTAssertTrue(waitForAbsence(snooze), "snooze did not clear the banner")
@@ -119,12 +143,19 @@ final class SmokeUITests: LocalUITestCase {
         app.buttons["detail.save"].tap()
         XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "save did not close the sheet")
         scroll(app, to: offsite)
-        XCTAssertTrue(appears(app.staticTexts["Weekly · Mon, Fri"]), "repeat not saved")
+        let repeatGlyph = app.images["task.repeat.Plan the offsite"]
+        XCTAssertTrue(appears(repeatGlyph), "repeat not saved")
+        XCTAssertEqual(repeatGlyph.label, "Weekly · Mon, Fri")
+        // Its preset fired at 09:00, before now, so it is done and the row shows no bell; a sent
+        // reminder shows as a glyph only.
+        XCTAssertFalse(element(app, "task.reminder.Plan the offsite").exists, "done reminder shown as a glyph")
+        XCTAssertEqual(app.images["task.reminder.Review pull request"].label, "Reminder sent")
 
         offsite.tap()
-        XCTAssertTrue(appears(element(app, "detail.reminder")), "reminder not kept")
+        XCTAssertTrue(appears(app.buttons["detail.save"]), "no detail sheet")
         let delete = app.buttons["detail.delete"]
         scroll(app, to: delete)
+        XCTAssertTrue(element(app, "detail.reminder").exists, "reminder not kept")
         delete.tap()
         app.buttons["detail.confirmDelete"].firstMatch.tap()
         XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "delete did not close the sheet")
@@ -150,6 +181,7 @@ final class SmokeUITests: LocalUITestCase {
         let app = launch(extraArguments: ["-badger-seed-store-error"])
         XCTAssertTrue(element(app, "screen.recovery").waitForExistence(timeout: 30), "no recovery screen")
         XCTAssertTrue(app.staticTexts["recovery.diagnostics"].label.contains("-badger-seed-store-error"))
+        XCTAssertTrue(app.buttons["recovery.copy"].exists, "no Copy for the diagnostics")
         app.buttons["recovery.retry"].tap()
         XCTAssertTrue(appears(element(app, "screen.recovery")), "retry left recovery")
         XCTAssertFalse(app.tabBars.firstMatch.exists, "tabs shown without a store")

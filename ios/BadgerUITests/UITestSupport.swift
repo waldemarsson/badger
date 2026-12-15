@@ -11,8 +11,9 @@ class LocalUITestCase: XCTestCase {
     }
 
     /// How long to wait for the app to react. Waits end as soon as the condition holds; this only has
-    /// to cover the CI runner, where a single accessibility query can take 5–8 s.
-    static let patience: TimeInterval = 20
+    /// to cover the CI runner, where one query can take 5–8 s (and a `descendants(matching: .any)`
+    /// query up to 20 s, so absence checks use typed queries).
+    static let patience: TimeInterval = 40
 
     /// Wednesday 11 November 2026, 10:00 in Auckland: the clock every seeded launch runs on.
     static let now = "2026-11-11T10:00:00+13:00"
@@ -107,7 +108,7 @@ class LocalUITestCase: XCTestCase {
             let index = ["today", "tasks", "settings"].firstIndex(of: name) ?? 0
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.286 + 0.214 * Double(index), dy: 0.94)).tap()
         }
-        XCTAssertTrue(element(app, "screen.\(name)").waitForExistence(timeout: Self.patience), "no \(name) content")
+        XCTAssertTrue(appears(app.collectionViews["screen.\(name)"]), "no \(name) content")
     }
 }
 

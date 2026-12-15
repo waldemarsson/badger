@@ -84,13 +84,13 @@ final class SmokeUITests: LocalUITestCase {
         app.buttons["1 hour"].tap()
         XCTAssertTrue(waitForAbsence(snooze), "snooze did not clear the banner")
 
-        XCTAssertTrue(element(app, "tasks.group.overdue").exists, "Overdue group missing")
+        XCTAssertTrue(app.staticTexts["tasks.group.overdue"].exists, "Overdue group missing")
         let add = app.textFields["tasks.addField"]
         add.tap()
         add.typeText("Buy milk\n")
         let milk = app.buttons["task.complete.Buy milk"]
         scroll(app, to: milk)
-        XCTAssertTrue(element(app, "tasks.group.none").exists, "No date group missing")
+        XCTAssertTrue(app.staticTexts["tasks.group.none"].exists, "No date group missing")
         let scope = app.segmentedControls["tasks.scope"]
         for _ in 0..<4 where !scope.isHittable { app.swipeDown() }
         scope.buttons["Tomorrow"].tap()
@@ -99,10 +99,10 @@ final class SmokeUITests: LocalUITestCase {
         scope.buttons["All"].tap()
 
         // Edit: due date, weekly on Mon + Fri, a reminder.
-        let offsite = element(app, "task.row.Plan the offsite")
+        let offsite = app.otherElements["task.row.Plan the offsite"]
         scroll(app, to: offsite)
         offsite.tap()
-        XCTAssertTrue(appears(element(app, "screen.taskDetail")), "no detail sheet")
+        XCTAssertTrue(appears(app.buttons["detail.save"]), "no detail sheet")
         app.switches["detail.hasDue"].switches.firstMatch.tap()
         XCTAssertTrue(appears(element(app, "detail.dueDate")), "due date did not turn on")
         app.buttons["detail.repeat"].tap()
@@ -112,7 +112,7 @@ final class SmokeUITests: LocalUITestCase {
         monday.tap()
         app.buttons["detail.weekday.5"].tap()
         app.buttons["detail.save"].tap()
-        XCTAssertTrue(waitForAbsence(element(app, "screen.taskDetail")), "save did not close the sheet")
+        XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "save did not close the sheet")
         scroll(app, to: offsite)
         XCTAssertTrue(appears(app.staticTexts["Weekly · Mon, Fri"]), "repeat not saved")
 
@@ -125,7 +125,7 @@ final class SmokeUITests: LocalUITestCase {
         scroll(app, to: delete)
         delete.tap()
         app.buttons["detail.confirmDelete"].firstMatch.tap()
-        XCTAssertTrue(waitForAbsence(element(app, "screen.taskDetail")), "delete did not close the sheet")
+        XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "delete did not close the sheet")
         XCTAssertFalse(app.buttons["task.complete.Plan the offsite"].exists, "task not deleted")
 
         // Complete with Undo, then reopen from Completed.
@@ -133,7 +133,7 @@ final class SmokeUITests: LocalUITestCase {
         milk.tap()
         XCTAssertTrue(appears(app.staticTexts["undo.message"]), "no Undo toast")
         XCTAssertEqual(app.staticTexts["undo.message"].label, "Completed “Buy milk”")
-        let completed = element(app, "tasks.completed")
+        let completed = app.buttons["tasks.completed"]
         scroll(app, to: completed)
         completed.tap()
         let reopen = app.buttons["task.reopen.Renew passport"]

@@ -37,43 +37,73 @@ struct TaskDetailView: View {
     }
 
     private func form(_ task: TaskItem) -> some View {
-        Form {
+        List {
+            if let message = problem ?? tasks.errorMessage {
+                ErrorBanner(message: message, identifier: "detail.error")
+                    .flatRow(top: Spacing.sm, bottom: Spacing.xs, separator: false)
+            }
             Section {
-                TextField("Title", text: $title).accessibilityIdentifier("detail.title")
+                TextField("Title", text: $title)
+                    .font(.theme.body)
+                    .accessibilityIdentifier("detail.title")
+                    .flatRow()
                 TextField("Notes", text: $notes, axis: .vertical)
+                    .font(.theme.body)
                     .lineLimit(2...)
                     .accessibilityIdentifier("detail.notes")
+                    .flatRow()
+            } header: {
+                SectionHeader(title: "Task", tone: problem == nil ? .accent : .danger)
             }
-            Section("Due") {
-                Toggle("Due date", isOn: $hasDue.animation()).accessibilityIdentifier("detail.hasDue")
+            Section {
+                Toggle("Due date", isOn: $hasDue.animation())
+                    .accessibilityIdentifier("detail.hasDue")
+                    .tint(Color.theme.success)
+                    .flatRow()
                 if hasDue {
                     DatePicker("Date", selection: $dueDate, displayedComponents: .date)
                         .accessibilityIdentifier("detail.dueDate")
-                    Toggle("Due time", isOn: $hasTime.animation()).accessibilityIdentifier("detail.hasTime")
+                        .flatRow()
+                    Toggle("Due time", isOn: $hasTime.animation())
+                        .accessibilityIdentifier("detail.hasTime")
+                        .tint(Color.theme.success)
+                        .flatRow()
                     if hasTime {
                         DatePicker("Time", selection: $dueTime, displayedComponents: .hourAndMinute)
                             .accessibilityIdentifier("detail.dueTime")
+                            .flatRow()
                     }
                 }
+            } header: {
+                SectionHeader(title: "Due", tone: .warning)
             }
-            Section("Repeat") {
+            Section {
                 Picker("Repeat", selection: $repeatRule) {
                     ForEach(Self.rules, id: \.0) { rule, label in Text(label).tag(rule) }
                 }
                 .accessibilityIdentifier("detail.repeat")
-                if repeatRule == "weekly" { weekdayChips }
+                .flatRow()
+                if repeatRule == "weekly" { weekdayChips.flatRow(top: Spacing.xs, bottom: Spacing.xs) }
                 if repeatRule == "monthly" {
                     Stepper("Day \(monthDay) of the month", value: $monthDay, in: 1...31)
                         .accessibilityIdentifier("detail.monthDay")
+                        .flatRow()
                 }
+            } header: {
+                SectionHeader(title: "Repeat", tone: .accent)
             }
             reminders(task)
             Section {
-                ErrorText(message: problem ?? tasks.errorMessage, identifier: "detail.error")
                 Button("Delete task", role: .destructive) { confirmDelete = true }
+                    .foregroundStyle(Color.theme.danger)
+                    .frame(minHeight: HitTarget.minimum)
                     .accessibilityIdentifier("detail.delete")
+                    .flatRow(top: 0, bottom: 0)
             }
         }
+        .flatList()
+        .font(.theme.body)
+        .tint(Color.theme.accent)
         .accessibilityIdentifier("screen.taskDetail")
         .navigationTitle("Task")
         .navigationBarTitleDisplayMode(.inline)
@@ -105,10 +135,15 @@ struct TaskDetailView: View {
                 Button(Self.dayNames[day - 1]) {
                     if on { weekdays.remove(day) } else { weekdays.insert(day) }
                 }
-                .font(.caption.bold())
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .background(on ? Color.accentColor : Color.secondary.opacity(0.15), in: .capsule)
-                .foregroundStyle(on ? .white : .primary)
+                .font(.theme.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .foregroundStyle(on ? Color.theme.onAccent : Color.theme.ink)
+                .background(
+                    on ? Color.theme.accent : Color.theme.surfaceAlt,
+                    in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+                )
+                .frame(minHeight: HitTarget.minimum)
+                .contentShape(.rect)
                 .buttonStyle(.borderless)
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("detail.weekday.\(day)")
@@ -121,24 +156,27 @@ struct TaskDetailView: View {
     private func reminders(_ task: TaskItem) -> some View {
         Section {
             ForEach(task.reminders) { reminder in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(TaskLists.reminderLabel(reminder))
+                HStack(spacing: Spacing.md) {
+                    Image(systemName: "bell")
+                        .foregroundStyle(Color.theme.accent)
+                        .frame(width: 30, height: 30)
+                        .background(Color.theme.accentTint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(TaskLists.reminderLabel(reminder)).font(.theme.body).foregroundStyle(Color.theme.ink)
                         Text(reminderDetail(reminder))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.theme.footnote)
+                            .foregroundStyle(Color.theme.ink2)
                     }
                     Spacer()
-                    Button {
+                    IconButton(systemImage: "trash", label: "Delete reminder") {
                         Task { await tasks.deleteReminder(reminder) }
-                    } label: {
-                        Image(systemName: "trash")
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Delete reminder")
+                    .tint(Color.theme.danger)
                     .accessibilityIdentifier("detail.reminder.delete.\(reminder.id)")
                 }
                 .accessibilityIdentifier("detail.reminder")
+                .flatRow(top: Spacing.xs, bottom: Spacing.xs)
             }
             .onDelete { offsets in
                 for index in offsets { Task { await tasks.deleteReminder(task.reminders[index]) } }
@@ -148,14 +186,18 @@ struct TaskDetailView: View {
                     Button {
                         Task { await tasks.addReminder(to: task, .offset(preset.offset), draft: draft) }
                     } label: {
-                        LabeledContent {
-                            Text(preset.hint)
-                        } label: {
+                        HStack {
                             Label(preset.label, systemImage: "bell.badge")
+                                .foregroundStyle(preset.disabled ? Color.theme.ink3 : Color.theme.ink)
+                            Spacer()
+                            Text(preset.hint).font(.theme.footnote).foregroundStyle(Color.theme.ink2)
                         }
+                        .frame(minHeight: HitTarget.minimum)
+                        .contentShape(.rect)
                     }
                     .disabled(preset.disabled)
                     .accessibilityIdentifier("detail.preset.\(preset.offset)")
+                    .flatRow(top: 0, bottom: 0)
                 }
                 HStack {
                     DatePicker("Custom", selection: $customReminder)
@@ -164,12 +206,24 @@ struct TaskDetailView: View {
                         let at = LocalDateTime(customReminder).minuteFloor.description
                         Task { await tasks.addReminder(to: task, .at(at)) }
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.compactBordered)
                     .accessibilityIdentifier("detail.addCustomReminder")
                 }
+                .flatRow(top: Spacing.xs, bottom: Spacing.xs)
+            } else {
+                // At the cap (`TaskRepository.maxReminders`) presets and Custom are hidden.
+                Label(
+                    "\(TaskRepository.maxReminders) of \(TaskRepository.maxReminders) reminders. Delete one to add another.",
+                    systemImage: "info.circle"
+                )
+                .font(.theme.footnote)
+                .foregroundStyle(Color.theme.ink2)
+                .accessibilityIdentifier("detail.remindersFull")
+                .flatRow()
             }
         } header: {
-            Text("Reminders (\(task.reminders.count) of \(TaskRepository.maxReminders))")
+            SectionHeader(
+                title: "Reminders", tone: .accent, sub: "\(task.reminders.count) of \(TaskRepository.maxReminders)")
         }
     }
 

@@ -1,54 +1,50 @@
 import BadgerCore
 import SwiftUI
 
-/// Tasks: scope picker, sent reminders, quick add, grouped open tasks and the completed ones.
+/// Tasks, top to bottom (DESIGN-CONTRACT §4): sent reminders, quick add, scope, grouped open tasks
+/// and the folded completed ones.
 struct TasksView: View {
     @Bindable var tasks: TasksViewModel
     let sync: () async -> Void
     @State private var newTitle = ""
     @State private var editing: TaskItem?
     @State private var showCompleted = false
+    @FocusState private var addFocused: Bool
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Show", selection: $tasks.scope) {
-                        ForEach(TaskLists.Scope.allCases, id: \.self) { scope in
-                            Text(scope.label).tag(scope)
-                        }
+                reminderStrip
+                quickAdd
+                Picker("Show", selection: $tasks.scope) {
+                    ForEach(TaskLists.Scope.allCases, id: \.self) { scope in
+                        Text(scope.label).tag(scope)
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .accessibilityIdentifier("tasks.scope")
                 }
-                sentReminders
-                Section {
-                    TextField("Add a task", text: $newTitle)
-                        .submitLabel(.done)
-                        .onSubmit(add)
-                        .accessibilityIdentifier("tasks.addField")
-                    ErrorText(message: tasks.errorMessage, identifier: "tasks.error")
-                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("tasks.scope")
+                .flatRow(top: Spacing.xs, bottom: Spacing.sm, separator: false)
                 if let empty = tasks.emptyText {
-                    Text(empty)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("tasks.empty")
+                    emptyState(empty)
                 }
                 ForEach(tasks.groups, id: \.group) { group in
                     Section {
                         ForEach(group.items) { task in
-                            row(task) { Task { await tasks.complete(task) } }
+                            row(task, in: group.group) { Task { await tasks.complete(task) } }
                         }
                     } header: {
-                        Text(group.group.label).accessibilityIdentifier("tasks.group.\(group.group.rawValue)")
+                        SectionHeader(
+                            title: group.group.label, tone: Tone(group.group), count: group.items.count,
+                            titleIdentifier: "tasks.group.\(group.group.rawValue)")
                     }
                 }
                 completedSection
             }
+            .flatList()
             .accessibilityIdentifier("screen.tasks")
             .navigationTitle("Tasks")
+            .navigationSubtitle(eyebrow)
+            .toolbarTitleDisplayMode(.inlineLarge)
             .refreshable { await sync() }
             .safeAreaInset(edge: .bottom) {
                 UndoToast(pending: tasks.pendingUndo, undo: tasks.undo)
@@ -59,37 +55,98 @@ struct TasksView: View {
         }
     }
 
-    private func row(_ task: TaskItem, toggle: @escaping () -> Void) -> some View {
-        TaskRow(task: task, now: tasks.now, toggle: toggle)
-            .onTapGesture { editing = task }
-            .accessibilityAction(named: "Edit") { editing = task }
+    /// `6 open · 1 overdue`.
+    private var eyebrow: String {
+        let counts = TaskLists.grouped(tasks.all, now: tasks.now)
+        let overdue = counts.first { $0.group == .overdue }?.items.count ?? 0
+        return "\(tasks.counts.all) open" + (overdue > 0 ? " · \(overdue) overdue" : "")
     }
 
-    /// Open tasks' sent reminders, with Snooze and Dismiss.
-    @ViewBuilder private var sentReminders: some View {
-        let sent = tasks.all.filter { !$0.done }.flatMap { task in
-            task.reminders.filter { $0.state == .sent }.map { (task, $0) }
-        }
+    private func row(_ task: TaskItem, in section: TaskLists.Group, toggle: @escaping () -> Void) -> some View {
+        TaskRow(task: task, now: tasks.now, section: section, toggle: toggle)
+            .onTapGesture { editing = task }
+            .accessibilityAction(named: "Edit") { editing = task }
+            .flatRow(top: 0, bottom: 0)
+            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: Spacing.rowX))
+    }
+
+    @ViewBuilder private var reminderStrip: some View {
+        let sent = TaskLists.sentReminders(tasks.all)
         if !sent.isEmpty {
-            Section("Reminders") {
-                ForEach(sent, id: \.1.id) { task, reminder in
-                    HStack {
-                        Label(task.title, systemImage: "bell.badge.fill")
-                            .symbolRenderingMode(.multicolor)
-                        Spacer()
-                        Menu("Snooze") {
-                            ForEach(SnoozeChoice.allCases, id: \.self) { choice in
-                                Button(choice.label) { Task { await tasks.snooze(reminder, choice) } }
-                            }
-                        }
-                        .accessibilityIdentifier("reminder.snooze.\(task.title)")
-                        Button("Dismiss") { Task { await tasks.dismiss(reminder) } }
-                            .accessibilityIdentifier("reminder.dismiss.\(task.title)")
-                    }
-                    .buttonStyle(.borderless)
+            ReminderStrip(sent: sent, now: tasks.now, snooze: tasks.snooze, dismiss: tasks.dismiss)
+                .flatRow(top: Spacing.sm, bottom: Spacing.sm, separator: false)
+        }
+    }
+
+    /// A 44 pt field outlined in `accent` while focused, with where the task will land.
+    private var quickAdd: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: Spacing.sm) {
+                Image(systemName: "plus")
+                    .foregroundStyle(addFocused ? Color.theme.accent : Color.theme.ink3)
+                    .accessibilityHidden(true)
+                TextField("Add a task", text: $newTitle)
+                    .font(.theme.body)
+                    .focused($addFocused)
+                    .submitLabel(.done)
+                    .onSubmit(add)
+                    .accessibilityIdentifier("tasks.addField")
+            }
+            .padding(.horizontal, Spacing.md)
+            .frame(minHeight: HitTarget.minimum)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .strokeBorder(
+                        addFocused ? Color.theme.accent : Color.theme.controlBorder, lineWidth: addFocused ? 1.5 : 1)
+            )
+            if !newTitle.isEmpty {
+                HStack(spacing: Spacing.xs) {
+                    Image(systemName: "calendar")
+                    Text(dueHint)
+                    Spacer(minLength: Spacing.sm)
+                    Text("return to add").foregroundStyle(Color.theme.ink3)
                 }
+                .font(.theme.footnote)
+                .foregroundStyle(Color.theme.ink2)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("tasks.addHint")
+            }
+            ErrorText(message: tasks.errorMessage, identifier: "tasks.error")
+        }
+        .flatRow(top: Spacing.xs, bottom: Spacing.sm, separator: false)
+    }
+
+    private var dueHint: String {
+        switch tasks.scope {
+        case .today: "Due today"
+        case .tomorrow: "Due tomorrow"
+        case .all, .week: "No due date"
+        }
+    }
+
+    private func emptyState(_ text: String) -> some View {
+        ContentUnavailableView {
+            Label {
+                Text(text).font(.theme.headline).foregroundStyle(Color.theme.ink)
+            } icon: {
+                Image(systemName: "checkmark.seal").font(.system(size: 34)).foregroundStyle(Color.theme.ink3)
+            }
+        } description: {
+            if tasks.scope != .all {
+                Text("Tasks show up here when they're due. Add one above, or switch to All.")
+                    .font(.theme.subhead)
+                    .foregroundStyle(Color.theme.ink2)
+            }
+        } actions: {
+            if tasks.scope != .all {
+                Button("Show all tasks") { tasks.scope = .all }
+                    .buttonStyle(.compactBordered)
+                    .accessibilityIdentifier("tasks.showAll")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tasks.empty")
+        .flatRow(separator: false)
     }
 
     @ViewBuilder private var completedSection: some View {
@@ -98,12 +155,16 @@ struct TasksView: View {
             Section {
                 DisclosureGroup(isExpanded: $showCompleted) {
                     ForEach(completed) { task in
-                        row(task) { Task { await tasks.reopen(task) } }
+                        row(task, in: .done) { Task { await tasks.reopen(task) } }
                     }
                 } label: {
                     Text("Completed (\(completed.count))")
+                        .font(.theme.body.weight(.semibold))
+                        .foregroundStyle(Color.theme.ink2)
                 }
+                .tint(Color.theme.ink2)
                 .accessibilityIdentifier("tasks.completed")
+                .flatRow()
             }
         }
     }

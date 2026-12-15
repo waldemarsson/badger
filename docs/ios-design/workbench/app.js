@@ -7,10 +7,11 @@
 
   const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
   const state = {
-    dir: pick(params.get("dir"), ["a", "b", "c"], "a"),
+    dir: pick(params.get("dir"), ["ac", "a", "b", "c"], "ac"),
     screen: pick(params.get("screen"), Object.keys(SCREENS), "today"),
     theme: pick(params.get("theme"), ["light", "dark"], "light"),
     state: params.get("state") || "default",
+    row: pick(params.get("row"), ["r1", "r2", "r3"], "r1"),
   };
   const capture = params.get("capture") === "1";
   if (capture) document.body.classList.add("capture");
@@ -38,10 +39,11 @@
   function render() {
     validState();
     const phone = document.getElementById("phone");
-    phone.className = "phone dir-" + state.dir + " theme-" + state.theme + " screen-" + state.screen + " state-" + state.state;
+    // "ac" builds on A, so it also gets A's styles.
+    phone.className = "phone dir-" + state.dir + (state.dir === "ac" ? " dir-a row-" + state.row : "") + " theme-" + state.theme + " screen-" + state.screen + " state-" + state.state;
     phone.style.cssText = "";
     applyTokens(phone);
-    phone.innerHTML = SCREENS[state.screen].render(state.dir, state.state);
+    phone.innerHTML = SCREENS[state.screen].render(state.dir, state.state, state.row);
     // "Scrolled to end" shows the content below the fold (the scroll view clips, like a List).
     if (state.state === "scrolled") {
       const scroll = phone.querySelector(".scroll");
@@ -50,6 +52,7 @@
     document.documentElement.dataset.theme = state.theme;
     if (!capture) renderToolbar();
     const qs = new URLSearchParams({ dir: state.dir, screen: state.screen, theme: state.theme, state: state.state });
+    if (state.dir === "ac") qs.set("row", state.row);
     if (capture) qs.set("capture", "1");
     try {
       history.replaceState(null, "", "?" + qs.toString());
@@ -71,10 +74,11 @@
     const t = tokens[state.dir];
     bar.innerHTML =
       '<div class="wb-brand"><b>Badger iOS</b> · Phase 1 workbench</div>' +
-      group("Direction", "dir", [["a", "A · Mac Companion"], ["b", "B · Forest Desk"], ["c", "C · Native Glass"]]) +
+      group("Direction", "dir", [["ac", "A+C · Refined Blend (Round 2)"], ["a", "A · Mac Companion"], ["b", "B · Forest Desk"], ["c", "C · Native Glass"]]) +
       group("Screen", "screen", Object.entries(SCREENS).map(([k, s]) => [k, s.label])) +
       group("Theme", "theme", [["light", "Light"], ["dark", "Dark"]]) +
       group("State", "state", SCREENS[state.screen].states) +
+      (state.dir === "ac" ? group("Task rows", "row", [["r1", "R1 · Todoist Split"], ["r2", "R2 · 2Do Trailing Rail"], ["r3", "R3 · Quiet Meta Strip"]]) : "") +
       '<p class="wb-note"><b>' + t.name + "</b> — " + t.tagline + ". iPhone 17 · 402 × 874 pt.</p>";
   }
 

@@ -403,3 +403,53 @@ mark { background: var(--c-warningTint); color: var(--c-ink); border-radius: 3px
 .dir-a .statusbar, .dir-b .statusbar { background: var(--c-bg); }
 .dir-c .statusbar { background: linear-gradient(var(--c-bg) 70%, transparent); height: 72px; }
 .dir-c.screen-tasks .scroll, .dir-c.screen-notes .scroll { padding-bottom: 180px; }
+
+/* ============ Round 2 — A+C Refined Blend (phone has .dir-a .dir-ac, so A's rules apply) ============ */
+/* Compact tactile buttons: 34 pt drawn, 44 pt hit area (::after), like .contentShape in SwiftUI. */
+.btn { position: relative; flex: none; display: inline-flex; align-items: center; gap: 4px; height: 34px; padding: 0 12px; border-radius: 9px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.btn::after { content: ""; position: absolute; left: 0; right: 0; top: -5px; bottom: -5px; }
+.btn.tinted { background: var(--c-accent); color: var(--c-onAccent); }
+.btn.bordered { background: var(--c-surface); color: var(--c-ink); box-shadow: inset 0 0 0 1px var(--c-controlBorder); }
+.dir-ac .detail-nav .icon-btn { width: 44px; }
+.dir-ac .handover-foot { margin: 10px 0 2px; }
+.dir-ac .hub-row .btn { align-self: center; }
+
+/* Sent-reminder strip: inset, tinted, flat (no shadow), one row per reminder. */
+.reminders { margin: 12px var(--sp-row-x) 0; border-radius: var(--r-card); background: var(--c-accentTint); box-shadow: inset 0 0 0 1px var(--c-controlBorder); }
+.rem-row { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 8px 10px 8px 12px; }
+.rem-row + .rem-row { border-top: 1px solid var(--c-controlBorder); }
+.rem-row > .ic { color: var(--c-accent); }
+.rem-main { flex: 1; min-width: 0; margin-left: 2px; }
+.rem-title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rem-sub { font-size: var(--fs-footnote); color: var(--c-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rem-more { padding: 10px 14px; border-top: 1px solid var(--c-controlBorder); color: var(--c-accent); font-size: var(--fs-subhead); font-weight: 600; }
+
+/* Full-width segmented scope bar (Picker(.segmented)). */
+.dir-ac .scopes-ac { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 12px var(--sp-row-x) 0; padding: 2px; border-radius: 10px; background: var(--c-surfaceAlt); }
+.dir-ac .scopes-ac .scope { position: relative; height: 36px; display: flex; align-items: center; justify-content: center; border-radius: 8px; font-size: 14px; font-weight: 600; color: var(--c-ink2); }
+.dir-ac .scopes-ac .scope::after { content: ""; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+.dir-ac .scopes-ac .scope.on { background: var(--c-segmentOn); color: var(--c-ink); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+
+/* Task rows. One metadata line at most; repeat/reminder as glyphs. */
+.ac-row .meta { display: flex; align-items: center; gap: 8px; margin-top: 3px; min-width: 0; font-size: var(--fs-footnote); color: var(--c-ink2); white-space: nowrap; }
+.ac-row .m-date { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+.ac-row .m-date.tone-danger { color: var(--c-danger); } .ac-row .m-date.tone-warning { color: var(--c-warning); } .ac-row .m-date.tone-muted { color: var(--c-ink2); }
+.ac-row .g { display: inline-flex; align-items: center; gap: 2px; color: var(--c-ink2); }
+.ac-row .g.sent { color: var(--c-accent); }
+.ac-row .m-note, .ac-row .note-pill { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--c-link); }
+.ac-row .m-note span, .ac-row .note-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-row .m-note .ic, .ac-row .note-pill .ic { flex: none; }
+/* R1 Todoist split: due + glyphs left, linked note right. */
+.m-r1 .m-l { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.m-r1 .m-note { margin-left: auto; }
+/* R2 2Do rail: dates line up in a trailing column. */
+.row-r2 .rail { flex: none; width: 72px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; padding-top: 2px; font-size: var(--fs-footnote); }
+.row-r2 .glyphs { display: inline-flex; gap: 5px; }
+.row-r2 .quiet-note { margin-top: 3px; font-size: var(--fs-footnote); display: flex; min-width: 0; }
+/* R3 quiet strip: "Dec 11 · ↻ · 🔔" plus a pill for a linked note. */
+.m-r3 { gap: 5px; }
+.m-r3 .sep { color: var(--c-ink3); }
+.m-r3 .note-pill { margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--c-surfaceAlt); }
+
+.dir-ac.screen-today .menu { top: 168px; }
+.dir-ac.screen-tasks .menu { top: 330px; }

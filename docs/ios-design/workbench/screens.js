@@ -1,15 +1,22 @@
 // Screen renderers. Each direction shares the Badger data and components, but owns its shell
 // (navigation bar, tab bar, toolbars), section chrome and screen composition, so the three
 // directions differ in structure, not only in colour. Output is static HTML for one phone.
+// Round 2 adds "ac" (A+C blend): A's renderers plus a sent-reminder strip, tactile buttons, a
+// full-width scope bar and three task-row layouts (r1/r2/r3).
 (function () {
   const D = window.BadgerData;
   const I = window.BadgerIcon;
+
+  // Task-row layout for "ac", set per render from the ?row= parameter.
+  let ROW = "r1";
+  const isA = (dir) => dir === "a" || dir === "ac";
 
   const TABS = {
     a: [["Today", "sun.max"], ["Tasks", "checklist"], ["Notes", "note.text"], ["More", "ellipsis.circle"]],
     b: [["Today", "sun.max"], ["Tasks", "checklist"], ["Notes", "note.text"], ["Workspace", "square.grid.2x2"]],
     c: [["Today", "sun.max"], ["Tasks", "checklist"], ["Notes", "note.text"], ["Work", "briefcase"]],
   };
+  TABS.ac = TABS.a;
 
   // ---------- shared pieces ----------
 
@@ -46,7 +53,7 @@
   function header(dir, title, opts) {
     const o = opts || {};
     const actions = (o.actions || []).join("");
-    if (dir === "a") {
+    if (isA(dir)) {
       return (
         '<header class="nav"><div class="nav-titles">' + (o.eyebrow ? '<div class="eyebrow">' + o.eyebrow + "</div>" : "") +
         '<h1 class="large-title">' + title + '</h1></div><div class="nav-actions">' + actions + "</div></header>"
@@ -98,6 +105,7 @@
 
   function taskRow(task, dir, opts) {
     const o = opts || {};
+    if (dir === "ac") return acRow(task, o.ctx || task.group);
     const check = task.done
       ? '<span class="check done">' + I("checkmark.circle.fill", 24) + "</span>"
       : '<span class="check' + (task.group === "overdue" ? " overdue" : "") + '">' + I("circle", 24) + "</span>";
@@ -105,6 +113,83 @@
       '<div class="row task' + (task.done ? " is-done" : "") + (o.highlight ? " highlight" : "") + '">' + check +
       '<div class="row-main"><div class="row-title">' + task.title + "</div>" +
       (task.notes ? '<div class="row-sub">' + task.notes + "</div>" : "") + chips(task) + sentRow(task, dir) + "</div></div>"
+    );
+  }
+
+  // ---------- Round 2 (ac) pieces ----------
+
+  function btn(label, cls, icon, trail) {
+    return '<button class="btn ' + cls + '">' + (icon ? I(icon, 15) : "") + label + (trail ? I(trail, 12) : "") + "</button>";
+  }
+
+  // Due text without what the section already says: a time under Today/Tomorrow, a short date
+  // under multi-day sections, "Today" only in Today's mixed list.
+  function acDue(task, ctx) {
+    if (ctx === "today" || ctx === "tomorrow") return task.time || "";
+    if (ctx === "none") return "";
+    if (ctx === "mixed" && task.group === "today") return task.time || "Today";
+    return task.date || "";
+  }
+
+  function acTone(task) {
+    if (task.done) return "muted";
+    return task.group === "overdue" ? "danger" : task.group === "today" ? "warning" : "muted";
+  }
+
+  // Repeat and reminder as glyphs; the prose ("Monthly on the 11th") lives in Task Detail.
+  function acGlyphs(task) {
+    const g = [];
+    if (task.repeat) g.push('<span class="g" aria-label="Repeats">' + I("repeat", 13) + "</span>");
+    if (task.sent) g.push('<span class="g sent" aria-label="Reminder sent">' + I("bell.badge", 13) + "</span>");
+    else if (task.bell) g.push('<span class="g" aria-label="Reminder">' + I("bell", 13) + (task.bell === true ? "" : task.bell) + "</span>");
+    return g;
+  }
+
+  function acRow(task, ctx) {
+    const due = acDue(task, ctx);
+    const tone = acTone(task);
+    const glyphs = acGlyphs(task);
+    const check = task.done
+      ? '<span class="check done">' + I("checkmark.circle.fill", 24) + "</span>"
+      : '<span class="check' + (task.group === "overdue" ? " overdue" : "") + '">' + I("circle", 24) + "</span>";
+    const title = '<div class="row-title">' + task.title + "</div>";
+    const sub = task.notes ? '<div class="row-sub">' + task.notes + "</div>" : "";
+    const note = task.note ? '<span class="m-note">' + I("link", 12) + "<span>" + task.note + "</span></span>" : "";
+    let main;
+    let rail = "";
+    if (ROW === "r2") {
+      main = title + (task.note ? '<div class="quiet-note">' + note + "</div>" : sub);
+      if (due || glyphs.length) {
+        rail = '<div class="rail">' + (due ? '<span class="m-date tone-' + tone + '">' + due + "</span>" : "") + (glyphs.length ? '<span class="glyphs">' + glyphs.join("") + "</span>" : "") + "</div>";
+      }
+    } else if (ROW === "r3") {
+      const parts = (due ? ['<span class="m-date tone-' + tone + '">' + due + "</span>"] : []).concat(glyphs);
+      const line = parts.join('<span class="sep">·</span>') + (task.note ? '<span class="note-pill">' + I("link", 12) + "<span>" + task.note + "</span></span>" : "");
+      main = title + sub + (line ? '<div class="meta m-r3">' + line + "</div>" : "");
+    } else {
+      const left = (due ? '<span class="m-date tone-' + tone + '">' + I("calendar", 13) + due + "</span>" : "") + glyphs.join("");
+      main = title + sub + (left || note ? '<div class="meta m-r1"><span class="m-l">' + left + "</span>" + note + "</div>" : "");
+    }
+    return '<div class="row task ac-row row-' + ROW + (task.done ? " is-done" : "") + '">' + check + '<div class="row-main">' + main + "</div>" + rail + "</div>";
+  }
+
+  // Every open task's sent reminder, actionable in one place (mirrors TasksView's Reminders
+  // section). More than two collapse into a "+N more reminders" row.
+  function reminderStrip() {
+    const sent = D.tasks.filter((t) => t.sent && !t.done).sort((x, y) => y.id - x.id);
+    const shown = sent.slice(0, 2);
+    const more = sent.length - shown.length;
+    return (
+      '<div class="reminders" role="region" aria-label="Sent reminders">' +
+      shown
+        .map(
+          (t) =>
+            '<div class="rem-row">' + I("bell.badge", 18) + '<div class="rem-main"><div class="rem-title">' + t.title + '</div><div class="rem-sub">' + t.sentShort + "</div></div>" +
+            btn("Snooze", "tinted", null, "chevron.down") + btn("Dismiss", "bordered") + "</div>"
+        )
+        .join("") +
+      (more > 0 ? '<div class="rem-more">+' + more + " more reminders</div>" : "") +
+      "</div>"
     );
   }
 
@@ -135,7 +220,9 @@
       )
       .join("");
     const foot =
-      dir === "a"
+      dir === "ac"
+        ? '<div class="handover-foot">' + btn("Save as note", "bordered", "doc.badge.plus") + '<span class="spacer"></span>' + btn("Dismiss", "tinted", "checkmark") + "</div>"
+        : dir === "a"
         ? '<div class="handover-foot"><button class="text-btn">' + I("doc.badge.plus", 15) + 'Save as note</button><span class="spacer"></span><button class="text-btn">' + I("checkmark", 14) + "Dismiss</button></div>"
         : "";
     return '<div class="handover">' + lines + foot + (dir === "b" ? '<div class="handover-foot"><button class="pill-btn sm ghost">' + I("doc.badge.plus", 15) + 'Save as note</button><span class="spacer"></span><button class="pill-btn sm">Dismiss</button></div>' : "") + "</div>";
@@ -169,13 +256,14 @@
 
   function today(dir, state) {
     const tasks = attentionTasks();
-    const toast = state === "undo" ? undoToast() : "";
+    const toast = (state === "undo" ? undoToast() : "") + (state === "snooze" ? snoozeMenu() : "");
     let body;
-    if (dir === "a") {
+    if (isA(dir)) {
       body =
-        header("a", "Today", { eyebrow: D.todayShort, actions: [iconBtn("square.and.pencil", "Scratchpad"), iconBtn("gearshape", "Settings")] }) +
-        section({ title: "Tasks", tone: "danger", count: tasks.length, actions: iconBtn("plus", "Add a task due today", "sm") + '<button class="text-btn">All ' + I("chevron.right", 12) + "</button>", body: tasks.map((t) => taskRow(t, "a")).join("") }) +
-        section({ title: "Handover", tone: "accent", sub: "· from " + D.handover.from, actions: handoverActions("a"), body: handoverBody("a") }) +
+        header(dir, "Today", { eyebrow: D.todayShort, actions: [iconBtn("square.and.pencil", "Scratchpad"), iconBtn("gearshape", "Settings")] }) +
+        (dir === "ac" ? reminderStrip() : "") +
+        section({ title: "Tasks", tone: "danger", count: tasks.length, actions: iconBtn("plus", "Add a task due today", "sm") + '<button class="text-btn">All ' + I("chevron.right", 12) + "</button>", body: tasks.map((t) => taskRow(t, dir, { ctx: "mixed" })).join("") }) +
+        section({ title: "Handover", tone: "accent", sub: "· from " + D.handover.from, actions: handoverActions(dir), body: handoverBody(dir) }) +
         section({ title: "Today's handover", tone: "muted", sub: "· for " + D.todayShort, body: todayEditor() }) +
         section({ title: "Hours", tone: "success", body: hoursA() });
     } else if (dir === "b") {
@@ -216,7 +304,7 @@
         if (g.folded) {
           return '<div class="folded">' + I("chevron.right", 14) + "<span>" + g.label + '</span><span class="count">' + items.length + "</span></div>";
         }
-        return section({ title: g.label, tone: dir === "a" ? g.tone : null, count: items.length, body: items.map((t) => taskRow(t, dir)).join(""), bodyCls: dir === "a" ? "" : "card", cls: "group-" + g.tone });
+        return section({ title: g.label, tone: isA(dir) ? g.tone : null, count: items.length, body: items.map((t) => taskRow(t, dir, { ctx: g.key })).join(""), bodyCls: isA(dir) ? "" : "card", cls: "group-" + g.tone });
       })
       .join("");
   }
@@ -232,12 +320,12 @@
   function tasksScreen(dir, state) {
     const extra = (state === "undo" ? undoToast() : "") + (state === "snooze" ? snoozeMenu() : "");
     let body;
-    if (dir === "a") {
+    if (isA(dir)) {
       body =
-        header("a", "Tasks", { eyebrow: "8 open · 2 overdue", actions: [iconBtn("square.and.pencil", "Scratchpad")] }) +
+        header(dir, "Tasks", { eyebrow: "8 open · 2 overdue", actions: [iconBtn("square.and.pencil", "Scratchpad")] }) +
         '<div class="quick-add">' + I("plus", 18) + '<span class="qa-text">Call Anna tomorrow 10:00</span></div>' +
         '<div class="qa-preview"><span class="chip tone-accent">' + I("calendar", 13) + "Tomorrow 10:00</span><span class=\"muted\">↵ to add</span></div>" +
-        scopes("a") + taskGroups("a");
+        scopes(dir) + (dir === "ac" ? reminderStrip() : "") + taskGroups(dir);
     } else if (dir === "b") {
       body =
         header("b", "Tasks", { eyebrow: "8 open · 2 overdue", actions: [pill("square.and.pencil", "Scratchpad"), pill("plus", "New", "primary")] }) +
@@ -275,9 +363,9 @@
   function notesScreen(dir) {
     const rows = D.tree.map((n) => treeRow(n, dir)).join("");
     let body;
-    if (dir === "a") {
+    if (isA(dir)) {
       body =
-        header("a", "Notes", { eyebrow: "24 notes", actions: [iconBtn("folder", "New folder"), iconBtn("plus", "New note"), iconBtn("square.and.pencil", "Scratchpad")] }) +
+        header(dir, "Notes", { eyebrow: "24 notes", actions: [iconBtn("folder", "New folder"), iconBtn("plus", "New note"), iconBtn("square.and.pencil", "Scratchpad")] }) +
         searchField("Search notes or #tag", "flat") + section({ title: "Notes", tone: "accent", body: rows, cls: "tree" });
     } else if (dir === "b") {
       body =
@@ -298,7 +386,7 @@
     const json = state === "json";
     const title = json ? "Webhook payload" : "Workshop agenda";
     const modes = '<div class="seg"><span class="' + (state === "reader" ? "on" : "") + '">Read</span><span class="' + (state === "editor" ? "on" : "") + '">Edit</span></div>';
-    if (dir === "a") {
+    if (isA(dir)) {
       return (
         '<div class="detail-nav"><button class="back">' + I("chevron.left", 20) + "Notes</button><span class=\"spacer\"></span>" +
         (json ? '<span class="saved">' + I("checkmark", 14) + "Saved</span>" + iconBtn("text.alignleft", "Format") + iconBtn("arrow.down.right.and.arrow.up.left", "Minify") : '<span class="saved">' + I("checkmark", 14) + "Saved</span>" + iconBtn(state === "reader" ? "pencil" : "book.open", state === "reader" ? "Edit" : "Read")) +
@@ -417,14 +505,14 @@
   const later = '<span class="later">Later</span>';
 
   function hub(dir) {
-    if (dir === "a") {
+    if (isA(dir)) {
       const body =
-        header("a", "More", { eyebrow: "Badger", actions: [] }) +
+        header(dir, "More", { eyebrow: "Badger", actions: [] }) +
         section({ title: "Tools", tone: "accent", body: hubRow("square.and.pencil", "Scratchpad", "Also in every tab’s top bar") + hubRow("gearshape", "Settings", "Theme, daily target, iCloud Sync", null, "muted") }) +
-        section({ title: "Sync", tone: "success", body: hubRow("icloud.check", "iCloud Sync", "On · synced 2 min ago", '<button class="text-btn">Sync now</button>', "success") }) +
+        section({ title: "Sync", tone: "success", body: hubRow("icloud.check", "iCloud Sync", "On · synced 2 min ago", dir === "ac" ? btn("Sync now", "bordered") : '<button class="text-btn">Sync now</button>', "success") }) +
         section({ title: "Coming later", tone: "muted", body: hubRow("clock", "Timesheet", "Log hours against customers", later, "muted") + hubRow("chart.bar", "Reports", "Weekly · Monthly", later, "muted") + hubRow("airplane", "Travel", "Trips and mileage", later, "muted") }) +
         '<p class="footnote">More holds everything beyond the four daily tabs, so the tab bar never grows. Search stays a separate tab.</p>';
-      return phone("a", body, "Hub");
+      return phone(dir, body, "Hub");
     }
     if (dir === "b") {
       const tile = (icon, title, sub, cls) => '<div class="tile ' + (cls || "") + '"><span class="hub-ic tone-accent">' + I(icon, 20) + '</span><div class="tile-title">' + title + '</div><div class="tile-sub">' + sub + "</div></div>";
@@ -448,7 +536,7 @@
     const under = today(dir, "default");
     const sheet =
       '<div class="scrim"></div><div class="sheet sheet-' + dir + '" role="dialog" aria-label="Scratchpad"><div class="grabber"></div>' +
-      '<div class="sheet-head">' + (dir === "a" ? '<button class="text-btn">Close</button>' : iconBtn("xmark", "Close")) +
+      '<div class="sheet-head">' + (dir === "ac" ? btn("Close", "bordered") : dir === "a" ? '<button class="text-btn">Close</button>' : iconBtn("xmark", "Close")) +
       '<span class="sheet-title">Scratchpad</span><span class="spacer"></span><div class="seg sm"><span class="on">MD</span><span>JSON</span></div>' + iconBtn("ellipsis", "Copy as HTML, Read view, Clear") + "</div>" +
       '<div class="sheet-body source"><div class="src-line"><b class="md-h">Call notes — Sam</b></div><div class="src-line"><span class="md-mark">- </span>ask about the invoice</div><div class="src-line"><span class="md-mark">- [ ]</span> send the deck</div><div class="src-line"><span class="md-mark">- [ ]</span> book <span class="tag">#northwind</span> workshop room<span class="caret"></span></div></div>' +
       '<div class="sheet-foot"><span class="muted">Autosaved · not searchable</span><span class="spacer"></span><button class="pill-btn primary">' + I("doc.badge.plus", 16) + "Save as note</button></div></div>";
@@ -462,13 +550,13 @@
     const tags = '<div class="tag-chips">' + s.tags.map((t, i) => '<span class="tag-chip' + (i === 0 ? " on" : "") + '">' + t + "</span>").join("") + "</div>";
     const results =
       tags +
-      section({ title: "Notes", count: s.notes.length, tone: dir === "a" ? "accent" : null, body: s.notes.map(hit).join(""), bodyCls: dir === "a" ? "" : "card" }) +
-      section({ title: "Tasks", count: s.tasks.length, tone: dir === "a" ? "warning" : null, body: s.tasks.map((t) => '<div class="row"><span class="check">' + I("circle", 22) + '</span><div class="row-main"><div class="row-title">' + t.title + '</div><div class="row-sub">' + t.meta + "</div></div></div>").join(""), bodyCls: dir === "a" ? "" : "card" }) +
-      section({ title: "Related", sub: dir === "a" ? "· on-device semantic" : "On-device semantic", tone: dir === "a" ? "link" : null, actions: later, body: s.related.map((r) => '<div class="row related">' + I("sparkles", 16) + '<div class="row-main"><div class="row-title">' + r.title + '<span class="path"> · ' + r.path + "</span></div></div></div>").join(""), bodyCls: dir === "a" ? "" : "card" });
+      section({ title: "Notes", count: s.notes.length, tone: isA(dir) ? "accent" : null, body: s.notes.map(hit).join(""), bodyCls: isA(dir) ? "" : "card" }) +
+      section({ title: "Tasks", count: s.tasks.length, tone: isA(dir) ? "warning" : null, body: s.tasks.map((t) => '<div class="row"><span class="check">' + I("circle", 22) + '</span><div class="row-main"><div class="row-title">' + t.title + '</div><div class="row-sub">' + t.meta + "</div></div></div>").join(""), bodyCls: isA(dir) ? "" : "card" }) +
+      section({ title: "Related", sub: isA(dir) ? "· on-device semantic" : "On-device semantic", tone: isA(dir) ? "link" : null, actions: later, body: s.related.map((r) => '<div class="row related">' + I("sparkles", 16) + '<div class="row-main"><div class="row-title">' + r.title + '<span class="path"> · ' + r.path + "</span></div></div></div>").join(""), bodyCls: isA(dir) ? "" : "card" });
     const field = '<div class="search-field active">' + I("magnifyingglass", 17) + "<span>" + s.query + '</span><span class="caret"></span>' + I("xmark", 15, "muted") + "</div>";
-    if (dir === "a") {
-      const body = header("a", "Search", { eyebrow: "Notes · tasks · #tags", actions: [] }) + field + results;
-      return phone("a", body, "Search");
+    if (isA(dir)) {
+      const body = header(dir, "Search", { eyebrow: "Notes · tasks · #tags", actions: [] }) + field + results;
+      return phone(dir, body, "Search");
     }
     if (dir === "b") {
       const body = '<div class="detail-nav"><button class="back">' + I("chevron.left", 20) + 'Today</button></div><div class="search-row">' + field + '<button class="text-btn">Cancel</button></div>' + results;
@@ -485,12 +573,20 @@
   }
 
   const SCREENS = {
-    today: { label: "Today", states: [["default", "Default"], ["scrolled", "Scrolled to end"], ["undo", "Undo toast visible"]], render: today },
+    today: { label: "Today", states: [["default", "Default"], ["scrolled", "Scrolled to end"], ["snooze", "Snooze menu open"], ["undo", "Undo toast visible"]], render: today },
     tasks: { label: "Tasks", states: [["default", "Default"], ["scrolled", "Scrolled to end"], ["snooze", "Snooze menu open"], ["undo", "Undo toast visible"]], render: tasksScreen },
     notes: { label: "Notes + Folders", states: [["default", "Default"], ["scrolled", "Scrolled to end"]], render: notesScreen },
     editor: { label: "Note Reader & Editor", states: [["reader", "Note Reader"], ["editor", "Note Editor"], ["json", "JSON Mode"]], render: editorScreen },
     shell: { label: "Shell & Overlays", states: [["hub", "Hub / Settings / Roadmap"], ["scratchpad", "Scratchpad sheet open"], ["search", "Global Search open"]], render: shell },
   };
+
+  for (const s of Object.values(SCREENS)) {
+    const draw = s.render;
+    s.render = (dir, state, row) => {
+      ROW = row || "r1";
+      return draw(dir, state);
+    };
+  }
 
   window.BadgerScreens = SCREENS;
 })();

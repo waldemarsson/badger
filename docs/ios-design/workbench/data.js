@@ -1,8 +1,10 @@
 // Synthetic sample data for the mockups. It mirrors SampleData.swift and docs/screenshots/ with a
 // fixed "today" (Tue, Dec 15) so every capture is deterministic. No real user data.
 (function () {
+  // Round 2 rows use the compact fields: date (multi-day sections), time, bell (true or a time that
+  // differs from the due time) and sentShort (the reminder strip).
   const tasks = [
-    { id: 1, title: "Send the invoice", group: "overdue", due: "Mon, Dec 14", dueTone: "danger" },
+    { id: 1, title: "Send the invoice", group: "overdue", due: "Mon, Dec 14", dueTone: "danger", date: "Dec 14" },
     {
       id: 2,
       title: "Renew TLS certificate on the staging and production clusters",
@@ -10,6 +12,8 @@
       due: "Fri, Dec 11",
       dueTone: "danger",
       sent: "Reminder sent 09:00",
+      sentShort: "Sent 09:00 · overdue since Dec 11",
+      date: "Dec 11",
       repeat: "Monthly on the 11th",
       note: "Release checklist",
     },
@@ -20,6 +24,7 @@
       due: "Today",
       dueTone: "warning",
       sent: "Reminder sent 30 min ago",
+      sentShort: "Sent 30 min ago · due today",
     },
     {
       id: 4,
@@ -28,14 +33,16 @@
       due: "16:00",
       dueTone: "warning",
       reminder: "15:45",
+      time: "16:00",
+      bell: "15:45",
       note: "Checkout redesign notes",
     },
-    { id: 5, title: "Standup notes", group: "today", due: "Today", dueTone: "warning", repeat: "Weekdays", reminder: "At due time" },
-    { id: 6, title: "Book dentist", group: "tomorrow", due: "Tomorrow 10:30", dueTone: "muted" },
-    { id: 7, title: "Water the plants", group: "week", due: "Fri", dueTone: "muted", repeat: "Weekly · Fri" },
-    { id: 8, title: "Workshop prep with Northwind", group: "later", due: "Mon, Dec 21", dueTone: "muted", reminder: "1 day before" },
+    { id: 5, title: "Standup notes", group: "today", due: "Today", dueTone: "warning", repeat: "Weekdays", reminder: "At due time", bell: true },
+    { id: 6, title: "Book dentist", group: "tomorrow", due: "Tomorrow 10:30", dueTone: "muted", time: "10:30" },
+    { id: 7, title: "Water the plants", group: "week", due: "Fri", dueTone: "muted", repeat: "Weekly · Fri", date: "Fri" },
+    { id: 8, title: "Workshop prep with Northwind", group: "later", due: "Mon, Dec 21", dueTone: "muted", reminder: "1 day before", date: "Dec 21", bell: true },
     { id: 9, title: "Plan the offsite", group: "none", notes: "Venue, agenda, budget" },
-    { id: 10, title: "Renew passport", group: "done", done: true, due: "Sun, Dec 13" },
+    { id: 10, title: "Renew passport", group: "done", done: true, due: "Sun, Dec 13", date: "Dec 13" },
   ];
 
   const groups = [

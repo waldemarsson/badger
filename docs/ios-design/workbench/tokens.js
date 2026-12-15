@@ -109,6 +109,18 @@
     },
   };
 
+  // Round 2: the owner's A+C blend keeps A's palette, type and spacing, and adds two control
+  // colours: a hairline for bordered buttons and the selected segment of the scope bar.
+  tokens.ac = {
+    ...tokens.a,
+    name: "A+C · Refined Blend",
+    tagline: "A's flat Mac canvas and docked tab bar + C's reminder strip",
+    color: {
+      light: { ...tokens.a.color.light, controlBorder: "#CBD5E1", segmentOn: "#FFFFFF" },
+      dark: { ...tokens.a.color.dark, controlBorder: "#404040", segmentOn: "#404040" },
+    },
+  };
+
   // Text/background pairs that must meet WCAG AA, checked by capture.mjs. ink3 is tertiary text
   // (placeholders, disabled, metadata separators) and only needs the 3:1 large/UI threshold.
   const contrastPairs = [
@@ -119,6 +131,7 @@
     ["ink3", "surface", 3],
     ["ink3", "bg", 3],
     ["onPrimary", "primary", 4.5],
+    ["onAccent", "accent", 4.5],
     ["onToast", "toast", 4.5],
     ["toastAction", "toast", 4.5],
     ["accent", "accentTint", 4.5],

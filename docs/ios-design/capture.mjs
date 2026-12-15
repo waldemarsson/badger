@@ -6,9 +6,11 @@
 //
 //   node docs/ios-design/capture.mjs --out .evidence
 //
-// Writes <out>/screens/<dir>-<screen>-<state>-<theme>.png and <out>/sheet-01…09-*.png.
-// Audits each view over HTTP and file://: console errors, page errors, horizontal overflow at
-// 402 pt, and WCAG contrast of every direction's token pairs. Exits 1 if any audit fails.
+// Writes <out>/screens/<dir>-<screen>-<state>-<theme>[-<row>].png, the Round 1 sheets
+// <out>/sheet-01…09-*.png (A | B | C) and the Round 2 sheets <out>/r2-01…05-*.png (the "ac" blend
+// and its r1/r2/r3 task rows). Audits each view over HTTP and file://: console errors, page errors,
+// horizontal overflow at 402 pt, 44 pt icon-button targets in "ac", and WCAG contrast of every
+// direction's token pairs. Exits 1 if any audit fails.
 import http from "node:http";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -22,9 +24,10 @@ const out = path.resolve(outArg > -1 && process.argv[outArg + 1] ? process.argv[
 
 const W = 402;
 const H = 874;
-const DIRS = { a: "A · Mac Companion", b: "B · Forest Desk", c: "C · iOS 27 Native Glass" };
+const DIRS = { a: "A · Mac Companion", b: "B · Forest Desk", c: "C · iOS 27 Native Glass", ac: "A+C · Refined Blend" };
+const ROWS = { r1: "R1 · Todoist Split", r2: "R2 · 2Do Trailing Rail", r3: "R3 · Quiet Meta Strip" };
 const VIEWS = {
-  today: ["default", "scrolled", "undo"],
+  today: ["default", "scrolled", "snooze", "undo"],
   tasks: ["default", "scrolled", "snooze", "undo"],
   notes: ["default", "scrolled"],
   editor: ["reader", "editor", "json"],
@@ -72,7 +75,17 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-const qs = (dir, screen, state, theme) => `?dir=${dir}&screen=${screen}&theme=${theme}&state=${state}&capture=1`;
+// Only "ac" Today and Tasks vary by task-row layout.
+const rowsFor = (dir, screen) => (dir === "ac" && (screen === "today" || screen === "tasks") ? Object.keys(ROWS) : [null]);
+const qs = (dir, screen, state, theme, row) => `?dir=${dir}&screen=${screen}&theme=${theme}&state=${state}${row ? `&row=${row}` : ""}&capture=1`;
+
+// Icon buttons in "ac" must be at least 44 × 44 pt.
+function targetProbe() {
+  return [...document.querySelectorAll("#phone .icon-btn")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width < 43.5 || r.height < 43.5)
+    .map((r) => `icon-btn ${Math.round(r.width)}×${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}`);
+}
 
 // Elements that leave the 402 pt screen and aren't inside a component that clips on purpose
 // (code blocks, truncating rows). The phone and its scroll view don't count as clipping.
@@ -118,7 +131,7 @@ function contrastProbe() {
   return results;
 }
 
-async function audit(page, url) {
+async function audit(page, url, checkTargets) {
   const errors = [];
   const onConsole = (m) => m.type() === "error" && errors.push("console: " + m.text());
   const onPageError = (e) => errors.push("pageerror: " + e.message);
@@ -129,32 +142,38 @@ async function audit(page, url) {
   await page.goto(url, { waitUntil: "load" });
   await page.waitForSelector("#phone .statusbar");
   const overflow = await page.evaluate(overflowProbe, W);
+  const targets = checkTargets ? await page.evaluate(targetProbe) : [];
   page.off("console", onConsole);
   page.off("pageerror", onPageError);
   page.off("requestfailed", onFailed);
-  return { errors, overflow };
+  return { errors, overflow, targets };
 }
 
-async function composeSheet(page, file, title, rows) {
+// rows: [{ label, shots: [png…], captions?: [text…] }]; columns: header labels or null.
+async function composeSheet(page, file, title, columns, rows) {
+  const n = Math.max(...rows.map((r) => r.shots.length));
   const cells = await Promise.all(
     rows.map(async (row) => ({
-      label: row.label,
+      ...row,
       imgs: await Promise.all(row.shots.map(async (s) => "data:image/png;base64," + (await fs.readFile(s)).toString("base64"))),
     }))
   );
   const gap = 28;
-  const width = 3 * W + 2 * gap + 2 * 32;
+  const width = n * W + (n - 1) * gap + 2 * 32;
+  const grid = `display:grid;grid-template-columns:repeat(${n},${W}px);gap:${gap}px`;
   const html = `<!doctype html><html><body style="margin:0;background:#E9EBEF;font-family:-apple-system,system-ui,sans-serif;color:#111">
     <div style="padding:24px 32px 32px;width:${width}px;box-sizing:border-box">
       <div style="font-size:22px;font-weight:700">Badger iOS · Phase 1 · ${title}</div>
-      <div style="display:grid;grid-template-columns:repeat(3,${W}px);gap:${gap}px;margin-top:16px">
-        ${Object.values(DIRS).map((d) => `<div style="font-size:15px;font-weight:700">${d}</div>`).join("")}
-      </div>
+      ${columns ? `<div style="${grid};margin-top:16px">${columns.map((d) => `<div style="font-size:15px;font-weight:700">${d}</div>`).join("")}</div>` : ""}
       ${cells
         .map(
           (r) => `${r.label ? `<div style="font-size:14px;font-weight:600;color:#475569;margin:18px 0 8px">${r.label}</div>` : '<div style="height:10px"></div>'}
-        <div style="display:grid;grid-template-columns:repeat(3,${W}px);gap:${gap}px">
-          ${r.imgs.map((src) => `<img src="${src}" width="${W}" height="${H}" style="display:block;border-radius:28px;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 10px 30px rgba(0,0,0,.12)">`).join("")}
+        <div style="${grid}">
+          ${r.imgs
+            .map(
+              (src, i) => `<div>${r.captions ? `<div style="font-size:14px;font-weight:600;color:#475569;margin-bottom:8px">${r.captions[i]}</div>` : ""}<img src="${src}" width="${W}" height="${H}" style="display:block;border-radius:28px;box-shadow:0 0 0 1px rgba(0,0,0,.12),0 10px 30px rgba(0,0,0,.12)"></div>`
+            )
+            .join("")}
         </div>`
         )
         .join("")}
@@ -171,10 +190,8 @@ const base = `http://127.0.0.1:${server.address().port}/index.html`;
 const fileBase = pathToFileURL(path.join(root, "index.html")).href;
 const browser = await chromium.launch();
 const failures = [];
-let shots = 0;
-let defaultCombos = 0;
-let defaultCombosClean = 0;
-const shot = (dir, screen, state, theme) => path.join(out, "screens", `${dir}-${screen}-${state}-${theme}.png`);
+const tally = { r1: { views: 0, clean: 0 }, r2: { views: 0, clean: 0 }, states: 0, statesClean: 0 };
+const shot = (dir, screen, state, theme, row) => path.join(out, "screens", `${dir}-${screen}-${state}-${theme}${row ? "-" + row : ""}.png`);
 
 try {
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
@@ -183,16 +200,25 @@ try {
     for (const [screen, states] of Object.entries(VIEWS)) {
       for (const theme of THEMES) {
         for (const state of states) {
-          const q = qs(dir, screen, state, theme);
-          const httpRes = await audit(page, base + q);
-          await page.screenshot({ path: shot(dir, screen, state, theme) });
-          shots++;
-          const fileRes = await audit(page, fileBase + q);
-          const problems = [...httpRes.errors.map((e) => "http " + e), ...fileRes.errors.map((e) => "file " + e), ...httpRes.overflow.map((o) => "overflow " + o)];
-          if (problems.length) failures.push(`${q}: ${problems.join("; ")}`);
-          if (state === states[0]) {
-            defaultCombos++;
-            if (!problems.length) defaultCombosClean++;
+          for (const row of rowsFor(dir, screen)) {
+            const q = qs(dir, screen, state, theme, row);
+            const httpRes = await audit(page, base + q, dir === "ac");
+            await page.screenshot({ path: shot(dir, screen, state, theme, row) });
+            const fileRes = await audit(page, fileBase + q, false);
+            const problems = [
+              ...httpRes.errors.map((e) => "http " + e),
+              ...fileRes.errors.map((e) => "file " + e),
+              ...httpRes.overflow.map((o) => "overflow " + o),
+              ...httpRes.targets.map((t) => "target " + t),
+            ];
+            if (problems.length) failures.push(`${q}: ${problems.join("; ")}`);
+            tally.states++;
+            if (!problems.length) tally.statesClean++;
+            if (state === states[0] && (row === null || row === "r1")) {
+              const t = dir === "ac" ? tally.r2 : tally.r1;
+              t.views++;
+              if (!problems.length) t.clean++;
+            }
           }
         }
       }
@@ -204,20 +230,22 @@ try {
   const minRatio = Math.min(...contrast.filter((c) => c.min === 4.5).map((c) => c.ratio));
 
   const sheetPage = await browser.newPage({ deviceScaleFactor: 2 });
-  const dirs = Object.keys(DIRS);
-  const row = (label, screen, state, theme) => ({ label, shots: dirs.map((d) => shot(d, screen, state, theme)) });
+  const r1Dirs = ["a", "b", "c"];
+  const row = (label, screen, state, theme) => ({ label, shots: r1Dirs.map((d) => shot(d, screen, state, theme)) });
+  const r1Cols = r1Dirs.map((d) => DIRS[d]);
   const sheets = [
-    ["sheet-01-today-light.png", "Today · Light", [row("Top", "today", "default", "light"), row("Scrolled to end", "today", "scrolled", "light")]],
-    ["sheet-02-today-dark.png", "Today · Dark", [row("Top", "today", "default", "dark"), row("Scrolled to end", "today", "scrolled", "dark")]],
-    ["sheet-03-tasks-light.png", "Tasks · Light", [row("Top", "tasks", "default", "light"), row("Scrolled to end", "tasks", "scrolled", "light")]],
-    ["sheet-04-tasks-dark.png", "Tasks · Dark", [row("Top", "tasks", "default", "dark"), row("Scrolled to end", "tasks", "scrolled", "dark")]],
-    ["sheet-05-notes-light.png", "Notes + Folders · Light", [row("Top", "notes", "default", "light"), row("Scrolled to end", "notes", "scrolled", "light")]],
-    ["sheet-06-notes-dark.png", "Notes + Folders · Dark", [row("Top", "notes", "default", "dark"), row("Scrolled to end", "notes", "scrolled", "dark")]],
-    ["sheet-07-editor-light.png", "Note Reader, Editor & JSON · Light", [row("Reader", "editor", "reader", "light"), row("Editor", "editor", "editor", "light"), row("JSON mode", "editor", "json", "light")]],
-    ["sheet-08-editor-dark.png", "Note Reader, Editor & JSON · Dark", [row("Reader", "editor", "reader", "dark"), row("Editor", "editor", "editor", "dark"), row("JSON mode", "editor", "json", "dark")]],
+    ["sheet-01-today-light.png", "Today · Light", r1Cols, [row("Top", "today", "default", "light"), row("Scrolled to end", "today", "scrolled", "light")]],
+    ["sheet-02-today-dark.png", "Today · Dark", r1Cols, [row("Top", "today", "default", "dark"), row("Scrolled to end", "today", "scrolled", "dark")]],
+    ["sheet-03-tasks-light.png", "Tasks · Light", r1Cols, [row("Top", "tasks", "default", "light"), row("Scrolled to end", "tasks", "scrolled", "light")]],
+    ["sheet-04-tasks-dark.png", "Tasks · Dark", r1Cols, [row("Top", "tasks", "default", "dark"), row("Scrolled to end", "tasks", "scrolled", "dark")]],
+    ["sheet-05-notes-light.png", "Notes + Folders · Light", r1Cols, [row("Top", "notes", "default", "light"), row("Scrolled to end", "notes", "scrolled", "light")]],
+    ["sheet-06-notes-dark.png", "Notes + Folders · Dark", r1Cols, [row("Top", "notes", "default", "dark"), row("Scrolled to end", "notes", "scrolled", "dark")]],
+    ["sheet-07-editor-light.png", "Note Reader, Editor & JSON · Light", r1Cols, [row("Reader", "editor", "reader", "light"), row("Editor", "editor", "editor", "light"), row("JSON mode", "editor", "json", "light")]],
+    ["sheet-08-editor-dark.png", "Note Reader, Editor & JSON · Dark", r1Cols, [row("Reader", "editor", "reader", "dark"), row("Editor", "editor", "editor", "dark"), row("JSON mode", "editor", "json", "dark")]],
     [
       "sheet-09-shell-overlays-light-dark.png",
       "Shell & Overlays · Light + Dark",
+      r1Cols,
       [
         row("Navigation hub · Settings · Future roadmap slot — Light", "shell", "hub", "light"),
         row("Scratchpad sheet over Today — Light", "shell", "scratchpad", "light"),
@@ -226,10 +254,39 @@ try {
       ],
     ],
   ];
-  for (const [file, title, rows] of sheets) await composeSheet(sheetPage, file, title, rows);
 
-  console.log(`views: ${defaultCombosClean}/${defaultCombos} direction×screen×theme combinations clean (0 console/page errors over HTTP and file://, no horizontal overflow)`);
-  console.log(`states: ${shots - failures.filter((f) => f.startsWith("?")).length}/${shots} view states clean; ${shots} screen PNGs → ${path.join(out, "screens")}`);
+  // Round 2: the A+C blend.
+  const ac = (screen, state, theme, row) => shot("ac", screen, state, theme, row);
+  const rowCols = Object.values(ROWS);
+  const rowSheet = (theme) => [
+    { label: "Tasks · Top", shots: Object.keys(ROWS).map((r) => ac("tasks", "default", theme, r)) },
+    { label: "Tasks · Scrolled to end", shots: Object.keys(ROWS).map((r) => ac("tasks", "scrolled", theme, r)) },
+    { label: "Today with the same rows", shots: Object.keys(ROWS).map((r) => ac("today", "default", theme, r)) },
+  ];
+  const restSheet = (theme) => [
+    { label: "", shots: [ac("notes", "default", theme), ac("editor", "reader", theme), ac("editor", "editor", theme), ac("editor", "json", theme)], captions: ["Notes + Folders", "Note Reader", "Note Editor", "JSON mode"] },
+    { label: "", shots: [ac("shell", "hub", theme), ac("shell", "scratchpad", theme), ac("shell", "search", theme), ac("notes", "scrolled", theme)], captions: ["More hub · Settings · Coming later", "Scratchpad sheet", "Search", "Notes · Scrolled to end"] },
+  ];
+  sheets.push(
+    [
+      "r2-01-today-light-dark.png",
+      "Round 2 · A+C Blend · Today (R1 rows)",
+      ["Light", "Dark", "Snooze menu · Light"],
+      [
+        { label: "Top", shots: [ac("today", "default", "light", "r1"), ac("today", "default", "dark", "r1"), ac("today", "snooze", "light", "r1")] },
+        { label: "Scrolled to end", shots: [ac("today", "scrolled", "light", "r1"), ac("today", "scrolled", "dark", "r1"), ac("today", "undo", "dark", "r1")], captions: ["", "", "Undo toast · Dark"] },
+      ],
+    ],
+    ["r2-02-tasks-rows-light.png", "Round 2 · A+C Blend · Task rows · Light", rowCols, rowSheet("light")],
+    ["r2-03-tasks-rows-dark.png", "Round 2 · A+C Blend · Task rows · Dark", rowCols, rowSheet("dark")],
+    ["r2-04-notes-editor-shell-light.png", "Round 2 · A+C Blend · Notes, Editor & Shell · Light", null, restSheet("light")],
+    ["r2-05-notes-editor-shell-dark.png", "Round 2 · A+C Blend · Notes, Editor & Shell · Dark", null, restSheet("dark")]
+  );
+  for (const [file, title, columns, rows] of sheets) await composeSheet(sheetPage, file, title, columns, rows);
+
+  console.log(`round 1: ${tally.r1.clean}/${tally.r1.views} direction×screen×theme combinations clean (A/B/C; 0 console/page errors over HTTP and file://, no horizontal overflow)`);
+  console.log(`round 2: ${tally.r2.clean}/${tally.r2.views} A+C screen×theme combinations clean (also 44 pt icon targets)`);
+  console.log(`states: ${tally.statesClean}/${tally.states} view states clean (all states, themes and r1/r2/r3 rows); ${tally.states} screen PNGs → ${path.join(out, "screens")}`);
   console.log(`contrast: ${contrast.length - badContrast.length}/${contrast.length} token pairs pass (lowest AA text pair ${minRatio.toFixed(2)}:1)`);
   console.log(`sheets: ${sheets.length} contact sheets → ${out}`);
   if (failures.length) {

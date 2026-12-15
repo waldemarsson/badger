@@ -1,5 +1,8 @@
 # Badger iOS · Phase 1 directions
 
+> **Historical record.** The owner locked A+C with R1 rows; see `DESIGN-CONTRACT.md`. The
+> directions below now open under `?phase=1`, and `capture.mjs` renders the Phase 2 sheets.
+
 Three directions for the iPhone app, each shown on Today, Tasks, Notes + Folders, Note Reader/Editor
 and the navigation shell (Scratchpad, Search, Settings, future features), in Light and Dark. Pick one
 direction, or combine parts of them. Phase 2 then applies the choice to every screen and locks the
@@ -7,7 +10,7 @@ Design Contract.
 
 - **Workbench:** open `docs/ios-design/workbench/index.html` in a browser (works from `file://`).
   Use the toolbar to switch direction, screen, theme and state. Deep link:
-  `index.html?dir=b&screen=tasks&theme=dark&state=snooze`.
+  `index.html?phase=1&dir=b&screen=tasks&theme=dark&state=snooze`.
 - **Screenshots:** `node docs/ios-design/capture.mjs --out .evidence` writes one PNG per view
   (`screens/`) and the nine contact sheets. It also checks every view for console errors over HTTP and
   `file://`, for content wider than 402 pt, and for WCAG AA contrast on every token pair. Playwright
@@ -66,7 +69,7 @@ the same as the desktop app.
 You asked for A's flat look and bottom tab bar, A's Today with C's reminder banner (but no daily
 target at the top), real Snooze and Dismiss buttons, A's quick add on Tasks, a bigger scope filter,
 and less crowded task rows. That is now direction `ac`, the workbench default
-(`index.html?dir=ac&screen=tasks&row=r2`). A, B and C are still there for reference.
+(`index.html?phase=1&dir=ac&screen=tasks&row=r2`). A, B and C are still there for reference.
 
 - **Shell:** A's flat lists with hairline dividers, Mac palette (slate light, neutral black dark) and
   the bottom tab bar `Today · Tasks · Notes · More` with a separate Search button. No floating cards.

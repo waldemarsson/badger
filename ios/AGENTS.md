@@ -30,7 +30,7 @@ Parsed by `LaunchConfig` in `BadgerCore`, applied by `ios/Badger/AppLaunchConfig
 - `-badger-disable-sync`
 - `-badger-reset-store`
 - `-badger-appearance light|dark`
-- Future seeds use `-badger-seed-<name>`
+- `-badger-seed-sample|empty|store-error` (fixed data, or a store that fails to open; `AppStore.live` reads it)
 
 `LocalUITestCase.launch()` passes the first three on every launch. A new argument gets a parser test in `BadgerCore` first.
 

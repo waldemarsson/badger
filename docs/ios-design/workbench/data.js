@@ -12,7 +12,7 @@
       due: "Fri, Dec 11",
       dueTone: "danger",
       sent: "Reminder sent 09:00",
-      sentShort: "Sent 09:00 · overdue since Dec 11",
+      sentShort: "Sent 09:00 · overdue",
       date: "Dec 11",
       repeat: "Monthly on the 11th",
       note: "Release checklist",
@@ -24,7 +24,7 @@
       due: "Today",
       dueTone: "warning",
       sent: "Reminder sent 30 min ago",
-      sentShort: "Sent 30 min ago · due today",
+      sentShort: "Sent 30 min ago",
     },
     {
       id: 4,

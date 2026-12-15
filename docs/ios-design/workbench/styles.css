@@ -451,5 +451,5 @@ mark { background: var(--c-warningTint); color: var(--c-ink); border-radius: 3px
 .m-r3 .sep { color: var(--c-ink3); }
 .m-r3 .note-pill { margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--c-surfaceAlt); }
 
-.dir-ac.screen-today .menu { top: 168px; }
-.dir-ac.screen-tasks .menu { top: 330px; }
+.dir-ac.screen-today .menu { top: 190px; }
+.dir-ac.screen-tasks .menu { top: 352px; }

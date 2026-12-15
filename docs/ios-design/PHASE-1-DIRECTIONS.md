@@ -60,3 +60,54 @@ Reply on the issue with one line per question:
 features without a fifth tab) with **B's forest + cream palette and serif titles**, so the app looks
 like Badger rather than stock iOS. Keep A's Mac colours as the fallback if the iPhone should look
 the same as the desktop app.
+
+## Round 2 · A+C Refined Blend
+
+You asked for A's flat look and bottom tab bar, A's Today with C's reminder banner (but no daily
+target at the top), real Snooze and Dismiss buttons, A's quick add on Tasks, a bigger scope filter,
+and less crowded task rows. That is now direction `ac`, the workbench default
+(`index.html?dir=ac&screen=tasks&row=r2`). A, B and C are still there for reference.
+
+- **Shell:** A's flat lists with hairline dividers, Mac palette (slate light, neutral black dark) and
+  the bottom tab bar `Today · Tasks · Notes · More` with a separate Search button. No floating cards.
+- **Sent reminders strip** at the top of Today and Tasks (the same place `TasksView` shows its
+  Reminders section). One row per reminder with a filled `Snooze ▾` (20 min, 1 hour, 3 hours,
+  Tomorrow 09:00) and a bordered `Dismiss`. Titles cut off at one line so the buttons never wrap.
+  With 3 or more reminders it shows 2 and a `+N more reminders` row. Task rows below only show a
+  small blue bell.
+- **Today:** A's order — reminders, Tasks, Handover, Today's handover, Hours at the bottom. The
+  handover's `Save as note` and `Dismiss` are now buttons, not links.
+- **Tasks:** quick add with a live preview at the top, then `All | Today | Tomorrow | This week` as
+  a full-width segmented control (about 90 pt per segment, the same control `TasksView` already
+  uses).
+- **Buttons:** icon buttons are 44 × 44 pt (the capture script checks this). Text buttons are drawn
+  34 pt tall with a 44 pt tap area.
+
+### Quieter task rows
+
+These rules apply to all three row layouts:
+
+1. Don't repeat what the section already says. Under Today show only a time (`16:00`), and nothing
+   if there is no time. Under Tomorrow show only `10:30`. Short dates (`Dec 11`, `Fri`) appear only
+   in sections that cover several days.
+2. Repeat and reminder are small icons, not text. `Monthly on the 11th`, `At due time` and
+   `1 day before` move to the task detail screen. A reminder time appears only when it differs
+   from the due time (`🔔 15:45`).
+3. Snooze and Dismiss live in the reminders strip, not in the row.
+
+| | **R1 · Todoist Split** (recommended) | **R2 · 2Do Trailing Rail** | **R3 · Quiet Meta Strip** |
+|---|---|---|---|
+| Layout | One line under the title: date and icons on the left, linked note on the right | Title on the left (linked note in small text underneath); a 72 pt right-hand column with the date above the icons | One plain line: `Dec 11 · ↻ · 🔔`, plus a small grey pill for a linked note |
+| Lines per task | Title (up to 2) + 1 | Title (up to 2) + 1 only if there is a linked note | Title (up to 2) + 1 |
+| Good at | Easy to scan; the date stays readable when the note name is long | All dates line up in one column; Today rows look tidy | Calmest, closest to the Mac's text-first look |
+| Weak spot | Long note names get cut off on the right | Titles have less width (the busiest task wraps to 2 lines) | Dates are plain text, so they're less visible at a glance |
+| SwiftUI | `HStack { due; glyphs; Spacer(); note }` | `HStack(alignment: .top) { VStack {title; note}; VStack(alignment: .trailing) {due; glyphs}.frame(width: 72) }` | `Text` joined with `·` + a capsule `Label` |
+
+Sheets: `r2-01-today-light-dark.png`, `r2-02-tasks-rows-light.png`, `r2-03-tasks-rows-dark.png`,
+`r2-04-notes-editor-shell-light.png`, `r2-05-notes-editor-shell-dark.png`.
+
+### Sign-off for Phase 2 (SWF-95)
+
+1. **Lock the A+C Blend** as the direction for every screen? (yes / changes)
+2. **Task row:** R1, R2 or R3? (recommended: R1)
+3. **Reminders strip:** keep it at the top of both Today and Tasks, cut off at 2 rows? (recommended: yes)

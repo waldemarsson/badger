@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Badger iOS · Phase 1 workbench</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <aside id="toolbar" class="wb-toolbar" aria-label="Workbench controls"></aside>
+    <main class="wb-stage">
+      <div class="device"><div id="phone" class="phone"></div></div>
+    </main>
+    <!-- Classic scripts (not modules) so the workbench also runs from file:// without CORS errors. -->
+    <script src="tokens.js"></script>
+    <script src="data.js"></script>
+    <script src="icons.js"></script>
+    <script src="screens.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

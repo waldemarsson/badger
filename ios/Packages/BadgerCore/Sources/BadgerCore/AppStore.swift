@@ -10,6 +10,9 @@ public struct AppServices: Sendable {
     public let tasks: TaskRepository
     public let handovers: HandoverRepository
     public let settings: SettingsRepository
+    public let notes: NoteRepository
+    public let folders: FolderRepository
+    public let scratchpad: ScratchpadRepository
     public let notifications: NotificationScheduler?
     public let sync: SyncCoordinator?
 
@@ -25,6 +28,9 @@ public struct AppServices: Sendable {
         self.tasks = tasks
         handovers = HandoverRepository(database: database, clock: clock)
         settings = SettingsRepository(database: database)
+        notes = NoteRepository(database: database, clock: clock)
+        folders = FolderRepository(database: database)
+        scratchpad = ScratchpadRepository(database: database, clock: clock)
         notifications = center.map { NotificationScheduler(tasks: tasks, center: $0, clock: clock) }
         sync = transport.map { SyncCoordinator(database: database, transport: $0, holdback: holdback, clock: clock) }
     }
@@ -49,6 +55,11 @@ public final class AppStore {
     public private(set) var today: TodayViewModel?
     public private(set) var tasks: TasksViewModel?
     public private(set) var settings: SettingsViewModel?
+    public private(set) var notes: NotesViewModel?
+    public private(set) var search: SearchViewModel?
+    public private(set) var scratchpad: ScratchpadViewModel?
+    /// The open note, kept current by `refresh()`; see `openNote(id:)`.
+    public private(set) var editor: NoteEditorViewModel?
 
     public let clock: any BadgerClock
     private var activeSyncs = 0
@@ -110,6 +121,10 @@ public final class AppStore {
             today = TodayViewModel(services: services, store: self)
             tasks = TasksViewModel(services: services, store: self)
             settings = SettingsViewModel(services: services, store: self)
+            notes = NotesViewModel(services: services, store: self)
+            search = SearchViewModel(services: services)
+            scratchpad = ScratchpadViewModel(services: services, store: self)
+            editor = nil
             phase = .ready
             await refresh()
         } catch {
@@ -117,6 +132,10 @@ public final class AppStore {
             today = nil
             tasks = nil
             settings = nil
+            notes = nil
+            search = nil
+            scratchpad = nil
+            editor = nil
             phase = .failed(diagnostics: "\(error)")
         }
     }
@@ -130,6 +149,10 @@ public final class AppStore {
         today?.reload()
         tasks?.reload()
         settings?.reload()
+        notes?.reload()
+        search?.reload()
+        scratchpad?.reload()
+        editor?.reload()
         if let notifications = services.notifications {
             _ = try? await notifications.reschedule()
         }
@@ -147,6 +170,30 @@ public final class AppStore {
         activeSyncs -= 1
         settings?.syncing = activeSyncs > 0
         await refresh()
+    }
+
+    /// Opens note `id` in the editor (the open one's edits saved first); a new note opens in Edit,
+    /// others in Read. `nil` when it doesn't exist.
+    @discardableResult
+    public func openNote(id: Int64, mode: NoteEditorViewModel.Mode = .read) async -> NoteEditorViewModel? {
+        await closeNote()
+        guard let services, let note = try? services.notes.note(id: id) else { return nil }
+        let editor = NoteEditorViewModel(note: note, mode: mode, services: services, store: self)
+        self.editor = editor
+        return editor
+    }
+
+    /// Saves and closes the open note.
+    public func closeNote() async {
+        guard let editor else { return }
+        await editor.flush()
+        self.editor = nil
+    }
+
+    /// Saves pending note and scratchpad edits now (the app is leaving the foreground).
+    public func flushEdits() async {
+        await editor?.flush()
+        await scratchpad?.flush()
     }
 
     /// A notification button was tapped.

@@ -17,8 +17,9 @@ public enum StoreError: Error, Equatable, Sendable, CustomStringConvertible {
     }
 }
 
-/// Badger's SQLite store: the Mac app's schema for tasks, reminders, handovers and settings, plus
-/// the iCloud Sync bookkeeping and the triggers that keep it current (`src-tauri/src/db.rs`).
+/// Badger's SQLite store: the Mac app's schema for tasks, reminders, handovers, settings, notes,
+/// folders and the scratchpad, plus the iCloud Sync bookkeeping and the triggers that keep it
+/// current (`src-tauri/src/db.rs`).
 public struct BadgerDatabase: Sendable {
     public let writer: any DatabaseWriter
 
@@ -91,6 +92,16 @@ public struct BadgerDatabase: Sendable {
                 try db.execute(sql: table.triggersSQL)
             }
             try db.execute(sql: settingsTriggersSQL)
+        }
+        // Stage 3: notes, folders and the scratchpad (`src-tauri/src/db.rs`).
+        migrator.registerMigration("v2") { db in
+            try db.execute(sql: notesSchemaSQL)
+            for table in SyncedTable.stage3 {
+                try db.execute(sql: table.triggersSQL)
+            }
+            // Stage 2 ignored the Mac's folder, note and scratchpad records: forget the change
+            // token so the next sync fetches the whole zone again.
+            try db.execute(sql: "DELETE FROM sync_meta WHERE Key = ?", arguments: [SyncMeta.state])
         }
         return migrator
     }
@@ -201,6 +212,57 @@ private let schemaSQL = """
     );
     """
 
+private let notesSchemaSQL = """
+    CREATE TABLE folders (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        ParentId     INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+        Name         TEXT    NOT NULL,
+        Position     INTEGER NOT NULL DEFAULT 0,
+        SyncId       TEXT,
+        UpdatedAtUtc TEXT
+    );
+    CREATE INDEX idx_folders_parent ON folders(ParentId);
+    CREATE UNIQUE INDEX idx_folders_sync_id ON folders(SyncId);
+
+    -- Kind is the editor mode; JSON notes are title-only in notes_fts and note_refs.
+    CREATE TABLE notes (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        FolderId     INTEGER REFERENCES folders(id) ON DELETE SET NULL,
+        Title        TEXT    NOT NULL,
+        Body         TEXT    NOT NULL DEFAULT '',
+        Pinned       INTEGER NOT NULL DEFAULT 0,
+        CreatedAt    TEXT    NOT NULL,
+        UpdatedAt    TEXT    NOT NULL,
+        Position     INTEGER NOT NULL DEFAULT 0,
+        Kind         TEXT    NOT NULL DEFAULT 'markdown' CHECK (Kind IN ('markdown', 'json')),
+        SyncId       TEXT,
+        UpdatedAtUtc TEXT
+    );
+    CREATE UNIQUE INDEX idx_notes_title ON notes(Title COLLATE NOCASE);
+    CREATE INDEX idx_notes_folder ON notes(FolderId);
+    CREATE UNIQUE INDEX idx_notes_sync_id ON notes(SyncId);
+
+    -- One row (id 1), written on first save.
+    CREATE TABLE scratchpad (
+        id           INTEGER PRIMARY KEY CHECK (id = 1),
+        Body         TEXT    NOT NULL DEFAULT '',
+        UpdatedAt    TEXT    NOT NULL,
+        Kind         TEXT    NOT NULL DEFAULT 'markdown' CHECK (Kind IN ('markdown', 'json')),
+        UpdatedAtUtc TEXT
+    );
+
+    -- Derived indexes, rebuilt from notes: search (rowid = notes.id, Body as plain text) and
+    -- each note's #tags and [[wikilink]] targets, lowercased.
+    CREATE VIRTUAL TABLE notes_fts USING fts5(Title, Body, tokenize = 'trigram');
+    CREATE TABLE note_refs (
+        NoteId INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        Kind   TEXT    NOT NULL CHECK (Kind IN ('tag', 'link')),
+        Target TEXT    NOT NULL,
+        PRIMARY KEY (NoteId, Kind, Target)
+    );
+    CREATE INDEX idx_note_refs_target ON note_refs(Kind, Target);
+    """
+
 /// A synced table: its CloudKit record type, the expression for its record name, and the
 /// columns whose change makes the row dirty.
 private struct SyncedTable {
@@ -225,6 +287,19 @@ private struct SyncedTable {
         SyncedTable(
             table: "handovers", recordType: "BadgerHandover", hasSyncId: false, key: "{row}.Date",
             columns: ["Body", "DismissedAt", "CreatedAt", "UpdatedAt"]),
+    ]
+
+    /// Added by the `v2` migration.
+    static let stage3 = [
+        SyncedTable(
+            table: "folders", recordType: "BadgerFolder", hasSyncId: true, key: "{row}.SyncId",
+            columns: ["ParentId", "Name", "Position"]),
+        SyncedTable(
+            table: "notes", recordType: "BadgerNote", hasSyncId: true, key: "{row}.SyncId",
+            columns: ["FolderId", "Title", "Body", "Pinned", "CreatedAt", "UpdatedAt", "Position", "Kind"]),
+        SyncedTable(
+            table: "scratchpad", recordType: "BadgerScratchpad", hasSyncId: false, key: "'singleton'",
+            columns: ["Body", "UpdatedAt", "Kind"]),
     ]
 
     /// Insert, update and delete triggers, as on the Mac. With `recursive_triggers` off (the

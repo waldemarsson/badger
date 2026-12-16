@@ -45,6 +45,9 @@ struct MoreView: View {
             .accessibilityIdentifier("screen.more")
             .navigationTitle("More")
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { ScratchpadButton() }
+            }
         }
     }
 
@@ -63,32 +66,6 @@ struct MoreView: View {
                     .foregroundStyle(Color.theme.ink2)
             }
             Spacer(minLength: 0)
-        }
-    }
-}
-
-/// Notes and Search until Stage 3 (SWF-38) builds them: a themed empty state, no dead controls.
-struct ComingSoonView: View {
-    let tab: AppTab
-    let title: String
-    let message: String
-
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView {
-                Label {
-                    Text(title).font(.theme.headline).foregroundStyle(Color.theme.ink)
-                } icon: {
-                    Image(systemName: tab.systemImage).font(.system(size: 34)).foregroundStyle(Color.theme.ink3)
-                }
-            } description: {
-                Text(message).font(.theme.subhead).foregroundStyle(Color.theme.ink2)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.theme.bg)
-            .accessibilityIdentifier("screen.\(tab.rawValue)")
-            .navigationTitle(tab.title)
-            .toolbarTitleDisplayMode(.inlineLarge)
         }
     }
 }

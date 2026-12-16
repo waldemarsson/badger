@@ -181,7 +181,8 @@ private struct NoteEditorScreen: View {
             .fixedSize()
             .accessibilityIdentifier("note.kind")
             Spacer(minLength: 0)
-            if editor.kind == .json {
+            // An oversized note offers only Switch to Markdown.
+            if editor.kind == .json, editor.text.utf8.count <= NoteRepository.maxJSONBytes {
                 JSONTools(format: editor.format, minify: editor.minify, prefix: "note")
             }
         }

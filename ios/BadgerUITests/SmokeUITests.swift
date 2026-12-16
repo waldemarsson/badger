@@ -107,6 +107,13 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertLessThan(reading.frame.minY, clients.frame.minY)
         XCTAssertLessThan(row(app, "notes.note.Northwind contacts").frame.minY, northwind.frame.minY)
         XCTAssertLessThan(redesign.frame.minY, webhook.frame.minY, "pinned note not first")
+        // 16 pt deeper per level (row buttons report the whole cell, so compare their titles).
+        let x = { (row: XCUIElement, title: String) in row.staticTexts[title].frame.minX }
+        XCTAssertEqual(
+            x(northwind, "Northwind") - x(clients, "Clients"), 16, accuracy: 1, "Northwind not nested")
+        XCTAssertEqual(
+            x(webhook, "Webhook payload") - x(row(app, "notes.note.Northwind contacts"), "Northwind contacts"), 16,
+            accuracy: 1, "Webhook payload not nested")
         XCTAssertTrue(webhook.images["badge.json"].exists || element(app, "badge.json").exists, "no JSON badge")
         XCTAssertEqual(northwind.value as? String, "expanded")
         northwind.tap()

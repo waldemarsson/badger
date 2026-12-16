@@ -87,12 +87,10 @@ struct NotesView: View {
             ErrorBanner(message: notes.errorMessage, identifier: "notes.error")
                 .flatRow(separator: false)
             ForEach(notes.rows) { row in
+                // Padding, not row insets: `flatRow`'s own insets would win.
                 rowView(row)
-                    .flatRow()
-                    .listRowInsets(
-                        EdgeInsets(
-                            top: 0, leading: Spacing.rowX + CGFloat(row.depth) * 16, bottom: 0,
-                            trailing: Spacing.rowX))
+                    .padding(.leading, CGFloat(row.depth) * 16)
+                    .flatRow(top: 0, bottom: 0)
             }
             .onMove(perform: reorder)
         }

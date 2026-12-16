@@ -8,6 +8,9 @@ public struct SyncOutcome: Equatable, Sendable {
     public var tasks = false
     public var handovers = false
     public var settings = false
+    public var folders = false
+    public var notes = false
+    public var scratchpad = false
     /// Inbound records applied, and local records sent.
     public var applied = 0
     public var sent = 0
@@ -20,6 +23,9 @@ public struct SyncOutcome: Equatable, Sendable {
         case .task: tasks = true
         case .handover: handovers = true
         case .settings: settings = true
+        case .folder: folders = true
+        case .note: notes = true
+        case .scratchpad: scratchpad = true
         }
     }
 }
@@ -28,7 +34,9 @@ public struct SyncOutcome: Equatable, Sendable {
 /// (`src-tauri/src/cloud_sync/engine.rs`, `runner.rs`): fetch everything new and apply it
 /// last-write-wins on `updatedAtUtc`, then send the outbox and tombstones, re-sending saves that
 /// lost a `serverRecordChanged` conflict to an older copy (up to three sends). Tasks completed
-/// within the Undo window, and their reminders, wait for a later pass.
+/// within the Undo window, and their reminders, wait for a later pass. Notes whose titles clash
+/// after offline edits, and folders left in a cycle or with clashing sibling names, are repaired
+/// as local edits that sync back (`engine.rs`).
 public actor SyncCoordinator {
     /// Guards against a transport that keeps saying "more coming".
     static let maxFetchRounds = 10_000
@@ -178,14 +186,17 @@ public actor SyncCoordinator {
     }
 
     /// Marks every local row as changed (first sync, or after a zone reset). Untouched settings
-    /// stay out: never written means nothing to send.
+    /// and an untouched scratchpad stay out: never written means nothing to send.
     static func queueEverything(_ db: Database) throws {
         try db.execute(
             sql: """
                 INSERT INTO sync_outbox (RecordType, SyncId, Rev)
-                    SELECT 'BadgerTask', SyncId, 1 FROM tasks WHERE SyncId IS NOT NULL
+                    SELECT 'BadgerFolder', SyncId, 1 FROM folders WHERE SyncId IS NOT NULL
+                    UNION ALL SELECT 'BadgerNote', SyncId, 1 FROM notes WHERE SyncId IS NOT NULL
+                    UNION ALL SELECT 'BadgerTask', SyncId, 1 FROM tasks WHERE SyncId IS NOT NULL
                     UNION ALL SELECT 'BadgerTaskReminder', SyncId, 1 FROM task_reminders WHERE SyncId IS NOT NULL
                     UNION ALL SELECT 'BadgerHandover', Date, 1 FROM handovers
+                    UNION ALL SELECT 'BadgerScratchpad', 'singleton', 1 FROM scratchpad WHERE id = 1
                     UNION ALL SELECT 'BadgerSettings', 'singleton', 1 FROM sync_meta
                         WHERE Key = 'settings_updated_at_utc'
                 ON CONFLICT (RecordType, SyncId) DO NOTHING
@@ -199,8 +210,10 @@ public actor SyncCoordinator {
         _ response: SyncResponse, previousState: String?, into outcome: inout SyncOutcome
     ) async throws -> String? {
         let before = outcome
+        let now = clock.now()
         let (state, after) = try await database.writer.write { db -> (String?, SyncOutcome) in
             var local = before
+            local.folders = false
             try db.execute(sql: "PRAGMA defer_foreign_keys = ON")
             try Self.setMeta(SyncMeta.applyingRemote, "1", db)
             let order = RecordType.allCases
@@ -210,12 +223,12 @@ public actor SyncCoordinator {
                 return (a, $0.offset) < (b, $1.offset)
             }
             for (_, record) in incoming {
-                _ = try Self.applyOne(record, db, &local)
+                _ = try Self.applyOne(record, db, &local, now: now)
             }
             for ref in response.deleted {
                 try Self.applyDelete(ref, db, &local)
             }
-            try Self.retryPending(db, &local)
+            try Self.retryPending(db, &local, now: now)
             var state: String?
             if response.zoneReset {
                 try Self.deleteMeta(SyncMeta.state, db)
@@ -225,6 +238,9 @@ public actor SyncCoordinator {
                 if let state { try Self.setMeta(SyncMeta.state, state, db) }
             }
             try Self.deleteMeta(SyncMeta.applyingRemote, db)
+            // Repairs are local edits: the triggers stamp and queue them.
+            if local.folders { try Self.repairFolders(db, now: now) }
+            local.folders = local.folders || before.folders
             return (state, local)
         }
         outcome = after
@@ -236,8 +252,10 @@ public actor SyncCoordinator {
     }
 
     /// Last-write-wins: an inbound record replaces the local row only when it is newer.
-    static func applyOne(_ record: SyncRecord, _ db: Database, _ outcome: inout SyncOutcome) throws -> Applied {
-        if SyncRecords.stage3Types.contains(record.type) { return .skipped }
+    static func applyOne(_ record: SyncRecord, _ db: Database, _ outcome: inout SyncOutcome, now: Date) throws
+        -> Applied
+    {
+        var record = record
         let ref = record.ref
         let stamp = record.updatedAtUtc ?? ""
         // Deleted here and not yet sent: only a change made after the delete brings it back.
@@ -251,7 +269,8 @@ public actor SyncCoordinator {
         if let local = try SyncRecords.localUpdatedAt(ref, db), !isNewer(stamp, than: local) {
             return .skipped
         }
-        var result = SyncRecords.ApplyResult.ignored
+        let renamed = record.type == .note ? try resolveTitleClash(&record, db, &outcome, now: now) : false
+        var result = SyncRecords.ApplyResult.invalid("\(ref.type.rawValue) \(ref.name) wasn't applied")
         do {
             try db.inSavepoint {
                 result = try SyncRecords.apply(record, db)
@@ -270,6 +289,7 @@ public actor SyncCoordinator {
                     sql: "DELETE FROM \(table) WHERE RecordType = ? AND SyncId = ?",
                     arguments: [ref.type.rawValue, ref.name])
             }
+            if renamed { try markChanged(ref, stamp: stampAfter(stamp, now: now), db) }
             return .yes
         case .missingParent:
             let payload = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
@@ -282,8 +302,6 @@ public actor SyncCoordinator {
             return .staged
         case .invalid(let message):
             outcome.problems.append(message)
-            return .skipped
-        case .ignored:
             return .skipped
         }
     }
@@ -302,7 +320,7 @@ public actor SyncCoordinator {
     }
 
     /// Applies staged records whose parent has arrived, until nothing more resolves.
-    static func retryPending(_ db: Database, _ outcome: inout SyncOutcome) throws {
+    static func retryPending(_ db: Database, _ outcome: inout SyncOutcome, now: Date) throws {
         while true {
             var pending: [SyncRecord] = []
             for payload in try String.fetchAll(db, sql: "SELECT PayloadJson FROM sync_pending_inbound") {
@@ -312,9 +330,11 @@ public actor SyncCoordinator {
                     outcome.problems.append("Unreadable staged record: \(error)")
                 }
             }
+            let order = RecordType.allCases
+            pending.sort { (order.firstIndex(of: $0.type) ?? 0) < (order.firstIndex(of: $1.type) ?? 0) }
             var progress = false
             for record in pending {
-                switch try applyOne(record, db, &outcome) {
+                switch try applyOne(record, db, &outcome, now: now) {
                 case .yes: progress = true
                 case .skipped:
                     try db.execute(
@@ -325,6 +345,119 @@ public actor SyncCoordinator {
             }
             if !progress { return }
         }
+    }
+
+    // MARK: Repairs
+
+    /// Two devices created notes with the same title (case-insensitively) while offline: the
+    /// older of the two gets `(2)`. Returns whether that was the incoming one.
+    static func resolveTitleClash(_ record: inout SyncRecord, _ db: Database, _ outcome: inout SyncOutcome, now: Date)
+        throws -> Bool
+    {
+        guard let title = record.string("title") else { return false }
+        let others = try Row.fetchAll(
+            db, sql: "SELECT id, Title, UpdatedAtUtc FROM notes WHERE SyncId IS NOT ?", arguments: [record.name])
+        let lower = title.lowercased()
+        guard let clash = others.first(where: { ($0["Title"] as String).lowercased() == lower }) else { return false }
+        var taken = Set(others.map { ($0["Title"] as String).lowercased() })
+        taken.insert(lower)
+        let incomingStamp = record.updatedAtUtc ?? ""
+        if isNewer(incomingStamp, than: clash["UpdatedAtUtc"] ?? "") {
+            let clashId: Int64 = clash["id"]
+            let stamp = stampAfter(incomingStamp, now: now)
+            try db.execute(
+                sql: "UPDATE notes SET Title = ?, UpdatedAtUtc = ? WHERE id = ?",
+                arguments: [NoteRepository.freeTitle(clash["Title"], taken: taken), stamp, clashId])
+            try NoteRepository.index(clashId, db)
+            if let syncId = try String.fetchOne(db, sql: "SELECT SyncId FROM notes WHERE id = ?", arguments: [clashId])
+            {
+                try markChanged(RecordRef(type: .note, name: syncId), stamp: stamp, db)
+            }
+            outcome.notes = true
+            return false
+        }
+        record.fields["title"] = .string(NoteRepository.freeTitle(title, taken: taken))
+        return true
+    }
+
+    /// Stamps a row and queues it, for inbound-pass edits the (silenced) triggers can't see.
+    static func markChanged(_ ref: RecordRef, stamp: String, _ db: Database) throws {
+        if ref.type == .note {
+            try db.execute(sql: "UPDATE notes SET UpdatedAtUtc = ? WHERE SyncId = ?", arguments: [stamp, ref.name])
+        }
+        try db.execute(
+            sql: """
+                INSERT INTO sync_outbox (RecordType, SyncId, Rev) VALUES (?, ?, 1)
+                ON CONFLICT (RecordType, SyncId) DO UPDATE SET Rev = Rev + 1
+                """, arguments: [ref.type.rawValue, ref.name])
+    }
+
+    /// After inbound folder changes: breaks parent cycles (the older folder of a cycle moves to
+    /// the root) and makes sibling names unique (older duplicates get ` 2`, ` 3`, …).
+    static func repairFolders(_ db: Database, now: Date) throws {
+        let latest = try String.fetchOne(db, sql: "SELECT MAX(UpdatedAtUtc) FROM folders") ?? ""
+        let stamp = stampAfter(latest, now: now)
+        struct Row3 {
+            let id: Int64
+            let parent: Int64?
+            let name: String
+            let utc: String
+        }
+        func load() throws -> [Row3] {
+            try Row.fetchAll(db, sql: "SELECT id, ParentId, Name, UpdatedAtUtc FROM folders").map {
+                Row3(id: $0["id"], parent: $0["ParentId"], name: $0["Name"], utc: $0["UpdatedAtUtc"] ?? "")
+            }
+        }
+        /// Older first; ties by id.
+        func older(_ a: Row3, _ b: Row3) -> Bool {
+            if isNewer(b.utc, than: a.utc) { return true }
+            if isNewer(a.utc, than: b.utc) { return false }
+            return a.id < b.id
+        }
+        while true {
+            let folders = try load()
+            let byId = Dictionary(folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var cycle: [Row3]?
+            for folder in folders where cycle == nil {
+                var path = [folder]
+                var current = folder.parent
+                while let id = current, path.count <= folders.count {
+                    if id == folder.id {
+                        cycle = path
+                        break
+                    }
+                    guard let next = byId[id], !path.contains(where: { $0.id == id }) else { break }
+                    path.append(next)
+                    current = next.parent
+                }
+            }
+            guard let cycle, let oldest = cycle.min(by: older) else { break }
+            try db.execute(
+                sql: "UPDATE folders SET ParentId = NULL, UpdatedAtUtc = ? WHERE id = ?", arguments: [stamp, oldest.id])
+        }
+        let siblings = Dictionary(grouping: try load(), by: \.parent)
+        for group in siblings.values {
+            var taken = Set(group.map { $0.name.lowercased() })
+            var kept = Set<String>()
+            // Newest first: it keeps the name.
+            for folder in group.sorted(by: { older($1, $0) }) {
+                if kept.insert(folder.name.lowercased()).inserted { continue }
+                let name = FolderRepository.firstFreeName(folder.name, taken: taken)
+                taken.insert(name.lowercased())
+                kept.insert(name.lowercased())
+                try db.execute(
+                    sql: "UPDATE folders SET Name = ?, UpdatedAtUtc = ? WHERE id = ?",
+                    arguments: [name, stamp, folder.id])
+            }
+        }
+    }
+
+    /// Now, or 1 ms after `latest` when that is later (another device's clock ahead of this one).
+    static func stampAfter(_ latest: String, now: Date) -> String {
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        guard let parsed = try? style.parse(latest) else { return utcStamp(now) }
+        // 1.5 ms: `utcStamp` truncates to whole milliseconds.
+        return utcStamp(max(now, parsed.addingTimeInterval(0.0015)))
     }
 
     // MARK: Helpers

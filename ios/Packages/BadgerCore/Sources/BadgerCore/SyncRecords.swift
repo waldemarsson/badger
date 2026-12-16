@@ -3,24 +3,20 @@ import Foundation
 import GRDB
 
 /// Local rows ↔ CloudKit records, ported from `src-tauri/src/cloud_sync/records.rs`. Integer
-/// foreign keys travel as the parent's `SyncId`. Stage 3 record types (folders, notes,
-/// scratchpad) have no tables here yet and are ignored.
+/// foreign keys travel as the parent's `SyncId`. A task's `noteSyncId` stays opaque: the note may
+/// not have arrived, or may not exist on this device.
 enum SyncRecords {
     enum Changed: Sendable {
-        case task, handover, settings
+        case folder, note, task, handover, scratchpad, settings
     }
 
     enum ApplyResult {
         case applied(Changed)
-        /// Its parent task hasn't arrived yet: staged in `sync_pending_inbound`.
+        /// Its parent (folder or task) hasn't arrived yet: staged in `sync_pending_inbound`.
         case missingParent
         /// Malformed or rejected; skipped and reported.
         case invalid(String)
-        /// A record type this app doesn't store yet.
-        case ignored
     }
-
-    static let stage3Types: Set<RecordType> = [.folder, .note, .scratchpad]
 
     /// The record's `UpdatedAtUtc` as stored here, `nil` when the row doesn't exist (or settings
     /// were never written).
@@ -34,7 +30,9 @@ enum SyncRecords {
             guard ref.name == BadgerCloudKit.singletonName else { return nil }
             sql = "SELECT Value FROM sync_meta WHERE Key = '\(SyncMeta.settingsUpdatedAt)'"
             return try String.fetchOne(db, sql: sql)
-        case .folder, .note, .scratchpad: return nil
+        case .folder: sql = "SELECT UpdatedAtUtc FROM folders WHERE SyncId = ?"
+        case .note: sql = "SELECT UpdatedAtUtc FROM notes WHERE SyncId = ?"
+        case .scratchpad: sql = "SELECT UpdatedAtUtc FROM scratchpad WHERE id = 1 AND ? = 'singleton'"
         }
         return try String.fetchOne(db, sql: sql, arguments: [ref.name])
     }
@@ -50,6 +48,49 @@ enum SyncRecords {
             if let value { fields[key] = .int(value) }
         }
         switch ref.type {
+        case .folder:
+            guard
+                let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT f.Name, p.SyncId AS Parent, f.Position, f.UpdatedAtUtc FROM folders f
+                        LEFT JOIN folders p ON p.id = f.ParentId WHERE f.SyncId = ?
+                        """, arguments: [ref.name])
+            else { return nil }
+            put("name", row["Name"] as String)
+            put("parentSyncId", row["Parent"] as String?)
+            put("position", row["Position"] as Int64)
+            put("updatedAtUtc", row["UpdatedAtUtc"] as String?)
+        case .note:
+            guard
+                let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                        SELECT n.Title, n.Body, f.SyncId AS Folder, n.Pinned, n.Position, n.Kind, n.CreatedAt, n.UpdatedAt,
+                            n.UpdatedAtUtc
+                        FROM notes n LEFT JOIN folders f ON f.id = n.FolderId WHERE n.SyncId = ?
+                        """, arguments: [ref.name])
+            else { return nil }
+            put("title", row["Title"] as String)
+            put("body", row["Body"] as String)
+            put("folderSyncId", row["Folder"] as String?)
+            put("pinned", row["Pinned"] as Int64)
+            put("position", row["Position"] as Int64)
+            put("kind", row["Kind"] as String)
+            put("createdAt", row["CreatedAt"] as String)
+            put("updatedAt", row["UpdatedAt"] as String)
+            put("updatedAtUtc", row["UpdatedAtUtc"] as String?)
+        case .scratchpad:
+            guard
+                let row = try Row.fetchOne(
+                    db,
+                    sql: "SELECT Body, Kind, UpdatedAt, UpdatedAtUtc FROM scratchpad WHERE id = 1 AND ? = 'singleton'",
+                    arguments: [ref.name])
+            else { return nil }
+            put("body", row["Body"] as String)
+            put("kind", row["Kind"] as String)
+            put("updatedAt", row["UpdatedAt"] as String)
+            put("updatedAtUtc", row["UpdatedAtUtc"] as String?)
         case .task:
             guard
                 let row = try Row.fetchOne(
@@ -118,8 +159,6 @@ enum SyncRecords {
             fields["theme"] = .string(theme.rawValue)
             fields["dailyTarget"] = .double(target)
             fields["updatedAtUtc"] = .string(stamp)
-        case .folder, .note, .scratchpad:
-            return nil
         }
         return SyncRecord(type: ref.type, name: ref.name, fields: fields)
     }
@@ -127,10 +166,64 @@ enum SyncRecords {
     /// Writes an inbound record over the local row (or inserts it). The caller has checked it is
     /// newer and holds the `applying_remote` flag, so the triggers stay quiet.
     static func apply(_ record: SyncRecord, _ db: Database) throws -> ApplyResult {
-        if stage3Types.contains(record.type) { return .ignored }
         let missing = { (key: String) in ApplyResult.invalid("\(record.type.rawValue) is missing \(key)") }
         guard let utc = record.string("updatedAtUtc") else { return missing("updatedAtUtc") }
+        /// The local id of the folder with `syncId`; `nil` for the root.
+        func folderId(_ syncId: String?) throws -> Int64?? {
+            guard let syncId else { return .some(nil) }
+            return try Int64.fetchOne(db, sql: "SELECT id FROM folders WHERE SyncId = ?", arguments: [syncId]).map {
+                .some($0)
+            }
+        }
         switch record.type {
+        case .folder:
+            guard let name = record.string("name") else { return missing("name") }
+            guard let position = record.int("position") else { return missing("position") }
+            guard let parent = try folderId(record.string("parentSyncId")) else { return .missingParent }
+            try db.execute(
+                sql: """
+                    INSERT INTO folders (ParentId, Name, Position, SyncId, UpdatedAtUtc) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (SyncId) DO UPDATE SET ParentId = excluded.ParentId, Name = excluded.Name,
+                        Position = excluded.Position, UpdatedAtUtc = excluded.UpdatedAtUtc
+                    """, arguments: [parent, name, position, record.name, utc])
+            return .applied(.folder)
+        case .note:
+            guard let title = record.string("title") else { return missing("title") }
+            guard let body = record.string("body") else { return missing("body") }
+            guard let pinned = record.int("pinned") else { return missing("pinned") }
+            guard let position = record.int("position") else { return missing("position") }
+            guard let kind = record.string("kind") else { return missing("kind") }
+            guard let createdAt = record.string("createdAt") else { return missing("createdAt") }
+            guard let updatedAt = record.string("updatedAt") else { return missing("updatedAt") }
+            guard let folder = try folderId(record.string("folderSyncId")) else { return .missingParent }
+            try db.execute(
+                sql: """
+                    INSERT INTO notes (FolderId, Title, Body, Pinned, Position, Kind, CreatedAt, UpdatedAt, SyncId,
+                        UpdatedAtUtc)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (SyncId) DO UPDATE SET FolderId = excluded.FolderId, Title = excluded.Title,
+                        Body = excluded.Body, Pinned = excluded.Pinned, Position = excluded.Position, Kind = excluded.Kind,
+                        CreatedAt = excluded.CreatedAt, UpdatedAt = excluded.UpdatedAt, UpdatedAtUtc = excluded.UpdatedAtUtc
+                    """,
+                arguments: [folder, title, body, pinned, position, kind, createdAt, updatedAt, record.name, utc])
+            if let id = try Int64.fetchOne(db, sql: "SELECT id FROM notes WHERE SyncId = ?", arguments: [record.name]) {
+                try NoteRepository.index(id, db)
+            }
+            return .applied(.note)
+        case .scratchpad:
+            guard record.name == BadgerCloudKit.singletonName else {
+                return .invalid("Unknown scratchpad record \(record.name)")
+            }
+            guard let body = record.string("body") else { return missing("body") }
+            guard let kind = record.string("kind") else { return missing("kind") }
+            guard let updatedAt = record.string("updatedAt") else { return missing("updatedAt") }
+            try db.execute(
+                sql: """
+                    INSERT INTO scratchpad (id, Body, Kind, UpdatedAt, UpdatedAtUtc) VALUES (1, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET Body = excluded.Body, Kind = excluded.Kind,
+                        UpdatedAt = excluded.UpdatedAt, UpdatedAtUtc = excluded.UpdatedAtUtc
+                    """, arguments: [body, kind, updatedAt, utc])
+            return .applied(.scratchpad)
         case .task:
             guard let title = record.string("title") else { return missing("title") }
             guard let done = record.int("done") else { return missing("done") }
@@ -211,16 +304,29 @@ enum SyncRecords {
                     ON CONFLICT (Key) DO UPDATE SET Value = excluded.Value
                     """, arguments: [SyncMeta.settingsUpdatedAt, utc])
             return .applied(.settings)
-        case .folder, .note, .scratchpad:
-            return .ignored
         }
     }
 
-    /// Deletes the local row for a record deleted elsewhere; reminders follow the task's cascade.
+    /// Deletes the local row for a record deleted elsewhere. Reminders follow the task's cascade;
+    /// a folder's notes and subfolders move to the root (`ON DELETE SET NULL`); tasks linking a
+    /// deleted note are unlinked quietly, as on the Mac.
     static func delete(_ ref: RecordRef, _ db: Database) throws -> Changed? {
         let sql: String
         let changed: Changed
         switch ref.type {
+        case .folder:
+            sql = "DELETE FROM folders WHERE SyncId = ?"
+            changed = .folder
+        case .note:
+            guard let id = try Int64.fetchOne(db, sql: "SELECT id FROM notes WHERE SyncId = ?", arguments: [ref.name])
+            else { return nil }
+            try db.execute(sql: "DELETE FROM notes_fts WHERE rowid = ?", arguments: [id])
+            try db.execute(sql: "UPDATE tasks SET NoteSyncId = NULL WHERE NoteSyncId = ?", arguments: [ref.name])
+            sql = "DELETE FROM notes WHERE SyncId = ?"
+            changed = .note
+        case .scratchpad:
+            sql = "DELETE FROM scratchpad WHERE id = 1 AND ? = 'singleton'"
+            changed = .scratchpad
         case .task:
             sql = "DELETE FROM tasks WHERE SyncId = ?"
             changed = .task
@@ -231,7 +337,7 @@ enum SyncRecords {
             sql = "DELETE FROM handovers WHERE Date = ?"
             changed = .handover
         // Settings always exist; a deleted record leaves them as they are.
-        case .settings, .folder, .note, .scratchpad:
+        case .settings:
             return nil
         }
         try db.execute(sql: sql, arguments: [ref.name])

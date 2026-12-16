@@ -320,34 +320,6 @@ struct SyncCoordinatorTests {
         #expect(await h.remote(.handover, "2026-11-09")?.string("body") == "Notes")
     }
 
-    @Test func stage3RecordTypesAreIgnoredSafely() async throws {
-        let h = try SyncHarness()
-        await h.server.put(
-            SyncRecord(
-                type: .folder, name: "f1",
-                fields: [
-                    "name": .string("Work"), "position": .int(0), "updatedAtUtc": .string("2026-11-01T00:00:00.000Z"),
-                ]))
-        await h.server.put(
-            SyncRecord(
-                type: .note, name: "n1",
-                fields: [
-                    "title": .string("Note"), "body": .string("x"), "updatedAtUtc": .string("2026-11-01T00:00:00.000Z"),
-                ]))
-        await h.server.put(
-            SyncRecord(
-                type: .scratchpad, name: "singleton",
-                fields: ["body": .string("x"), "updatedAtUtc": .string("2026-11-01T00:00:00.000Z")]))
-        await h.server.remove(RecordRef(type: .note, name: "n0"))
-        let outcome = try await h.sync.syncOnce()
-        #expect(outcome.problems.isEmpty)
-        #expect(outcome.applied == 0)
-        #expect(try h.pending() == 0)
-        #expect(try h.env.outbox().isEmpty && h.env.tombstones().isEmpty)
-        #expect(try h.env.settings.syncStatus().error == nil)
-        #expect(await h.server.allRecords.count == 3)
-    }
-
     @Test func invalidRecordsAreReportedInTheStatus() async throws {
         let h = try SyncHarness()
         await h.server.put(

@@ -115,7 +115,8 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
 
         let review = element(app, "task.row.Review pull request")
         scroll(app, to: review)
-        review.tap()
+        // The title: the row's centre is its linked-note pill, which opens the note.
+        review.staticTexts["Review pull request"].tap()
         XCTAssertTrue(appears(element(app, "screen.taskDetail")))
         for offset in [0, 60, 1440, 10080] {
             let preset = app.buttons["detail.preset.\(offset)"]

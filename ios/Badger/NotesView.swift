@@ -56,7 +56,7 @@ struct NotesView: View {
             .navigationDestination(for: NoteRoute.self) { route in
                 NoteDetailView(store: store, route: route) { nav.notesPath.append($0) }
             }
-            .alert("Rename", isPresented: isPresent($renaming), presenting: renaming) { node in
+            .alert(renameTitle, isPresented: isPresent($renaming), presenting: renaming) { node in
                 TextField("Name", text: $newName)
                     .accessibilityIdentifier("notes.renameField")
                 Button("Rename") { Task { await rename(node) } }
@@ -184,6 +184,10 @@ struct NotesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("notes.empty")
+    }
+
+    private var renameTitle: String {
+        if case .folder? = renaming { "Folder name" } else { "Note title" }
     }
 
     private var deleteTitle: String {

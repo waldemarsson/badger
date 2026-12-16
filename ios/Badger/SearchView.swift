@@ -32,7 +32,11 @@ struct SearchView: View {
             .accessibilityIdentifier("screen.search")
             .navigationTitle("Search")
             .toolbarTitleDisplayMode(.inlineLarge)
-            .searchable(text: $search.query, prompt: "Notes, tasks and #tags")
+            // Always shown: the collapsing drawer hid it after a tab switch.
+            .searchable(
+                text: $search.query, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Notes, tasks and #tags"
+            )
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .toolbar {

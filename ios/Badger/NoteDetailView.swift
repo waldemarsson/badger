@@ -74,6 +74,7 @@ private struct NoteEditorScreen: View {
             }
             content
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.note")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
@@ -308,21 +309,24 @@ struct MarkdownEditor: View {
             .padding(.horizontal, Spacing.rowX - 5)
             .accessibilityIdentifier(identifier)
             .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
+                // One item: separate items overflow into a More menu on a 402 pt wide iPhone.
+                ToolbarItem(placement: .keyboard) {
                     if focused {
-                        key("- [ ]", label: "Checkbox", id: "checkbox") { insert("- [ ] ") }
-                        key("#", label: "Tag", id: "tag") { insert("#") }
-                        key("[[", label: "Wikilink", id: "wikilink") { wrap("[[", "]]") }
-                        key("{ }", label: "Code block", id: "code") { wrap("```\n", "\n```") }
-                        key("B", label: "Bold", id: "bold") { wrap("**", "**") }
-                        Spacer()
-                        Button {
-                            focused = false
-                        } label: {
-                            Image(systemName: "keyboard.chevron.compact.down").minimumHitTarget()
+                        HStack(spacing: 0) {
+                            key("- [ ]", label: "Checkbox", id: "checkbox") { insert("- [ ] ") }
+                            key("#", label: "Tag", id: "tag") { insert("#") }
+                            key("[[", label: "Wikilink", id: "wikilink") { wrap("[[", "]]") }
+                            key("{ }", label: "Code block", id: "code") { wrap("```\n", "\n```") }
+                            key("B", label: "Bold", id: "bold") { wrap("**", "**") }
+                            Spacer(minLength: Spacing.sm)
+                            Button {
+                                focused = false
+                            } label: {
+                                Image(systemName: "keyboard.chevron.compact.down").minimumHitTarget()
+                            }
+                            .accessibilityLabel("Hide keyboard")
+                            .accessibilityIdentifier("keyboard.hide")
                         }
-                        .accessibilityLabel("Hide keyboard")
-                        .accessibilityIdentifier("keyboard.hide")
                     }
                 }
             }
@@ -332,6 +336,7 @@ struct MarkdownEditor: View {
         Button(action: action) {
             Text(title)
                 .font(.theme.body.weight(title == "B" ? .bold : .regular).monospaced())
+                .padding(.horizontal, Spacing.xs)
                 .minimumHitTarget()
         }
         .accessibilityLabel(label)

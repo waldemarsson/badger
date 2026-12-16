@@ -95,9 +95,9 @@ struct NoteReaderView: View {
                 MicroText("Linked mentions (\(backlinks.count))")
                     .foregroundStyle(Color.theme.ink2)
                     .frame(minHeight: HitTarget.minimum)
+                    .accessibilityIdentifier("note.mentions")
             }
             .tint(Color.theme.ink2)
-            .accessibilityIdentifier("note.mentions")
         }
     }
 }
@@ -117,9 +117,7 @@ private struct BlockView: View {
                 .background(Color.theme.codeBg, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                 .accessibilityIdentifier("note.frontmatter")
         case .heading(let level, let content):
-            ReaderText(content: content)
-                .font(Self.headingFont(level))
-                .foregroundStyle(Color.theme.ink)
+            ReaderText(content: content, font: Self.headingFont(level))
                 .padding(.top, level <= 2 ? Spacing.xs : 0)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let content):
@@ -233,10 +231,11 @@ private struct ListItemView: View {
 struct ReaderText: View {
     static let scheme = "badger"
     let content: [MarkdownDocument.Inline]
+    var font: Font = .theme.body
 
     var body: some View {
         Text(Self.attributed(content))
-            .font(.theme.body)
+            .font(font)
             .foregroundStyle(Color.theme.ink)
             .lineSpacing(4)
             .fixedSize(horizontal: false, vertical: true)

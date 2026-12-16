@@ -28,6 +28,7 @@ struct ScratchpadSheet: View {
                 footer
             }
             .background(Color.theme.bg)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("screen.scratchpad")
             .navigationTitle("Scratchpad")
             .navigationBarTitleDisplayMode(.inline)

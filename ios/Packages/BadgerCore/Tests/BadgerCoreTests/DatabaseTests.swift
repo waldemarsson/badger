@@ -142,4 +142,91 @@ struct DatabaseTests {
         #expect(try env.outbox().isEmpty)
         #expect(try env.tombstones().isEmpty)
     }
+
+    // MARK: Stage 3 (v2)
+
+    /// A Stage 2 (`v1`) store at `url` that has synced: a linked task with a reminder, a handover,
+    /// settings and a persisted change token.
+    static func makeStage2Store(at url: URL) throws {
+        let queue = try DatabaseQueue(path: url.path)
+        try BadgerDatabase.migrator.migrate(queue, upTo: "v1")
+        try queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO tasks (Title, NoteSyncId, DueDate, CreatedAt, UpdatedAt, SyncId, UpdatedAtUtc)
+                    VALUES ('Review pull request', 'note-1', '2026-11-09', 'c', 'u', 'task-1', '2026-11-01T00:00:00.000Z');
+                    INSERT INTO task_reminders (TaskId, OffsetMinutes, CreatedAt, SyncId, UpdatedAtUtc)
+                    VALUES (1, 15, 'c', 'rem-1', '2026-11-01T00:00:00.000Z');
+                    INSERT INTO handovers (Date, Body, CreatedAt, UpdatedAt) VALUES ('2026-11-06', 'Done', 'c', 'u');
+                    INSERT INTO app_settings (Key, Value) VALUES ('theme', 'dark'), ('cloud_sync_enabled', 'true');
+                    DELETE FROM sync_outbox;
+                    INSERT INTO sync_meta (Key, Value) VALUES ('ck_state', 'token'), ('initial_sync_done', '1'),
+                        ('last_sync_at_utc', '2026-11-08T00:00:00.000Z');
+                    """)
+        }
+    }
+
+    @Test func v2UpgradeAddsNotesTablesClearsTheChangeTokenAndKeepsStage2Data() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("badger.db")
+        try Self.makeStage2Store(at: url)
+
+        let database = try BadgerDatabase.open(at: url)
+        try database.writer.read { db in
+            for table in ["folders", "notes", "scratchpad", "notes_fts", "note_refs"] {
+                #expect(try db.tableExists(table), "\(table)")
+            }
+            let triggers = try String.fetchAll(
+                db,
+                sql: """
+                    SELECT name FROM sqlite_master WHERE type = 'trigger' AND name GLOB '[fns]*_sync_*' ORDER BY 1
+                    """)
+            #expect(
+                triggers == [
+                    "folders_sync_delete", "folders_sync_insert", "folders_sync_update", "notes_sync_delete",
+                    "notes_sync_insert", "notes_sync_update", "scratchpad_sync_delete", "scratchpad_sync_insert",
+                    "scratchpad_sync_update",
+                ])
+            #expect(try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'ck_state'") == nil)
+            #expect(try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'initial_sync_done'") == "1")
+            #expect(try String.fetchOne(db, sql: "SELECT NoteSyncId FROM tasks WHERE SyncId = 'task-1'") == "note-1")
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM task_reminders") == 1)
+            #expect(try String.fetchOne(db, sql: "SELECT Body FROM handovers") == "Done")
+            #expect(try String.fetchOne(db, sql: "SELECT Value FROM app_settings WHERE Key = 'theme'") == "dark")
+            // Nothing untouched (settings, an unwritten scratchpad) was queued by the upgrade.
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sync_outbox") == 0)
+        }
+        // Reopening doesn't run v2 again.
+        try database.writer.write { db in try db.execute(sql: "INSERT INTO sync_meta VALUES ('ck_state', 'new')") }
+        let reopened = try BadgerDatabase.open(at: url)
+        let token = try reopened.writer.read { db in
+            try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'ck_state'")
+        }
+        #expect(token == "new")
+    }
+
+    @Test func stage3TriggersStampQueueAndTombstoneFoldersNotesAndScratchpad() throws {
+        let env = try Env()
+        try env.execute("INSERT INTO folders (Name) VALUES ('Clients')")
+        try env.execute(
+            "INSERT INTO notes (FolderId, Title, CreatedAt, UpdatedAt) VALUES (1, 'A', 'c', 'u')")
+        try env.execute("INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, 'x', 'u')")
+        let folder: String = try #require(try env.scalar("SELECT SyncId FROM folders"))
+        let note: String = try #require(try env.scalar("SELECT SyncId FROM notes"))
+        #expect(try env.outbox() == ["BadgerFolder:\(folder)", "BadgerNote:\(note)", "BadgerScratchpad:singleton"])
+        #expect(try env.scalar("SELECT UpdatedAtUtc IS NOT NULL FROM scratchpad") == true)
+        try env.clearSyncQueues()
+        // Deleting the folder sets the note's FolderId to NULL: an edit that queues it.
+        try env.execute("DELETE FROM folders")
+        try env.execute("DELETE FROM scratchpad")
+        #expect(try env.tombstones() == ["BadgerFolder:\(folder)", "BadgerScratchpad:singleton"])
+        #expect(try env.outbox() == ["BadgerNote:\(note)"])
+        #expect(throws: DatabaseError.self) {
+            try env.execute("INSERT INTO notes (Title, CreatedAt, UpdatedAt) VALUES ('a', 'c', 'u')")
+        }
+        #expect(throws: DatabaseError.self) {
+            try env.execute("INSERT INTO notes (Title, Kind, CreatedAt, UpdatedAt) VALUES ('b', 'xml', 'c', 'u')")
+        }
+    }
 }

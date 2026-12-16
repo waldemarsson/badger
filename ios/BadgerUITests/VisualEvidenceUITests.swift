@@ -1,7 +1,7 @@
 import XCTest
 
 /// Opt-in screenshots (`-testPlan BadgerScreenshots`): every screen in Light and Dark on the sample
-/// data, the empty states, the store-error recovery screen and iCloud Sync without an account.
+/// data (Notes, Search and the Scratchpad too), the empty states, the store-error recovery screen and iCloud Sync without an account.
 final class VisualEvidenceUITests: ScreenshotUITestCase {
     func testScreensInLightAndDark() {
         // A launch argument, not XCUIDevice.appearance: the iOS 27.2 simulator applies a system
@@ -35,7 +35,71 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             XCTAssertTrue(appears(app.collectionViews["screen.settings"]))
             shot(app, "\(number(6))-\(appearance)-settings")
             open(app, tab: "notes")
-            shot(app, "\(number(7))-\(appearance)-notes-placeholder")
+            shot(app, "\(number(7))-\(appearance)-notes")
+            app.terminate()
+        }
+    }
+
+    /// Stage 3 in Light and Dark: Today's handover Save as note, the Scratchpad, the Notes tree, a
+    /// note's Read view and backlinks, the plain Markdown editor with its keyboard bar, a JSON note
+    /// with the lint banner, Search hits and the empty state.
+    func testNotesSearchAndScratchpadInLightAndDark() {
+        for (offset, appearance) in ["light", "dark"].enumerated() {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            let number = { (step: Int) in String(30 + offset * 10 + step) }
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            let save = app.buttons["handover.saveAsNote"]
+            scroll(app, to: save)
+            save.tap()
+            XCTAssertTrue(appears(app.buttons["handover.saved"]))
+            shot(app, "\(number(0))-\(appearance)-today-handover-saved")
+
+            app.swipeDown()
+            app.buttons["toolbar.scratchpad"].tap()
+            XCTAssertTrue(appears(element(app, "screen.scratchpad")))
+            shot(app, "\(number(1))-\(appearance)-scratchpad")
+            app.buttons["scratchpad.done"].tap()
+
+            open(app, tab: "notes")
+            XCTAssertTrue(appears(app.buttons["notes.note.Webhook payload"]))
+            shot(app, "\(number(2))-\(appearance)-notes-tree")
+
+            app.buttons["notes.note.Checkout redesign notes"].tap()
+            XCTAssertTrue(appears(element(app, "note.reader")))
+            shot(app, "\(number(3))-\(appearance)-note-read")
+            app.swipeUp()
+            XCTAssertTrue(appears(app.buttons["note.backlink.Weekly sync"]))
+            shot(app, "\(number(4))-\(appearance)-note-read-backlinks")
+
+            app.segmentedControls["note.mode"].buttons["Edit"].tap()
+            let editor = textInput(app, "note.editor")
+            XCTAssertTrue(appears(editor))
+            editor.tap()
+            XCTAssertTrue(appears(app.buttons["keyboard.checkbox"]))
+            shot(app, "\(number(5))-\(appearance)-note-edit-markdown")
+            app.buttons["keyboard.hide"].tap()
+            goBack(app)
+
+            app.buttons["notes.note.Webhook payload"].tap()
+            let json = textInput(app, "note.jsonEditor")
+            XCTAssertTrue(appears(json))
+            app.buttons["note.format"].tap()
+            json.tap()
+            json.typeText(",")
+            XCTAssertTrue(appears(element(app, "note.jsonError")))
+            shot(app, "\(number(6))-\(appearance)-note-json-lint")
+            goBack(app)
+
+            open(app, tab: "search")
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(appears(field))
+            field.tap()
+            field.typeText("checkout")
+            XCTAssertTrue(appears(app.buttons["search.hit.Checkout redesign notes"]))
+            shot(app, "\(number(7))-\(appearance)-search-results")
+            field.clearAndType("zzqqy")
+            XCTAssertTrue(appears(element(app, "search.empty")))
+            shot(app, "\(number(8))-\(appearance)-search-empty")
             app.terminate()
         }
     }

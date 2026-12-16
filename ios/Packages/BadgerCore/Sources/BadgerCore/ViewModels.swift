@@ -138,6 +138,20 @@ public final class TodayViewModel {
         await run { try self.services.handovers.dismiss(date: date) }
     }
 
+    /// Copies the shown handover into a root note `Handover YYYY-MM-DD`. Fails (nothing written)
+    /// when that title is taken; the error is for the card, not the screen banner.
+    public func saveShownHandoverAsNote() async -> Result<Note, BadgerError> {
+        guard let date = shownHandover?.date else { return .failure(BadgerError("Handover not found")) }
+        let result: Result<Note, BadgerError>
+        do {
+            result = .success(try services.handovers.saveAsNote(date: date))
+        } catch {
+            return .failure((error as? BadgerError) ?? BadgerError(message(error)))
+        }
+        await store?.changed()
+        return result
+    }
+
     /// Ticks or unticks the `index`th checkbox of the shown (incoming or history) handover.
     public func toggleIncomingCheckbox(_ index: Int) async {
         guard let date = shownHandover?.date else { return }

@@ -329,4 +329,36 @@ struct NoteViewModelTests {
         #expect(try services.scratchpad.get().body == "")
         #expect(store.notes?.notes.map(\.title).sorted() == ["Kept", "Taken"])
     }
+
+    @Test func treeRenameKindSwitchAndCopyBody() async throws {
+        let store = try await make(seed: .sample)
+        let notes = try #require(store.notes)
+        let reading = try #require(notes.notes.first { $0.title == "Reading list" })
+        #expect(notes.body(of: reading)?.hasPrefix("- *Designing") == true)
+
+        #expect(await notes.renameNote(reading, to: "Books"))
+        #expect(notes.notes.contains { $0.id == reading.id && $0.title == "Books" })
+        #expect(!(await notes.renameNote(reading, to: "Weekly sync")))
+        #expect(notes.errorMessage == "A note named \"Weekly sync\" already exists")
+
+        await notes.setKind(reading, .json)
+        #expect(notes.notes.first { $0.id == reading.id }?.kind == .json)
+        #expect(notes.notes.first { $0.id == reading.id }?.excerpt == "")
+    }
+
+    @Test func handoverSavesAsANoteOnceAndKeepsTheHandover() async throws {
+        let store = try await make(seed: .sample)
+        let today = try #require(store.today)
+        let date = try #require(today.shownHandover?.date)
+
+        let saved = try (await today.saveShownHandoverAsNote()).get()
+        #expect(saved.title == "Handover \(date)")
+        #expect(saved.folderId == nil)
+        #expect(saved.body == today.shownHandover?.body)
+        #expect(store.notes?.notes.contains { $0.title == "Handover \(date)" } == true)
+
+        let again = await today.saveShownHandoverAsNote()
+        #expect(again == .failure(BadgerError("A note named \"Handover \(date)\" already exists")))
+        #expect(today.shownHandover?.date == date)
+    }
 }

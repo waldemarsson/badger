@@ -740,7 +740,7 @@ struct InlineSpans {
         var end = pos + 1
         while end < chars.count && chars[end] != ">" {
             let c = chars[end]
-            if c == "<" || c.properties.isWhitespace { return nil }
+            if c == "<" || c.isFastWhitespace { return nil }
             end += 1
         }
         guard end < chars.count else { return nil }
@@ -883,7 +883,7 @@ struct InlineSpans {
 
     private func inlineDestination(from start: Int) -> (Int, String)? {
         var pos = start
-        func skipSpace() { while pos < chars.count && chars[pos].properties.isWhitespace { pos += 1 } }
+        func skipSpace() { while pos < chars.count && chars[pos].isFastWhitespace { pos += 1 } }
         skipSpace()
         var destination = ""
         if pos < chars.count && chars[pos] == "<" {
@@ -902,7 +902,7 @@ struct InlineSpans {
                     pos += 2
                     continue
                 }
-                if c.properties.isWhitespace || c.properties.generalCategory == .control { break }
+                if c.isFastWhitespace || c.properties.generalCategory == .control { break }
                 if c == "(" { depth += 1 }
                 if c == ")" {
                     if depth == 0 { break }
@@ -946,8 +946,8 @@ struct InlineSpans {
     private func delimiter(_ pos: Int, _ length: Int) -> Delimiter {
         let before: Unicode.Scalar = pos > 0 ? chars[pos - 1] : "\n"
         let after: Unicode.Scalar = pos + length < chars.count ? chars[pos + length] : "\n"
-        let beforeSpace = before.properties.isWhitespace
-        let afterSpace = after.properties.isWhitespace
+        let beforeSpace = before.isFastWhitespace
+        let afterSpace = after.isFastWhitespace
         let beforePunct = Self.isPunctuation(before)
         let afterPunct = Self.isPunctuation(after)
         let left = !afterSpace && (!afterPunct || beforeSpace || beforePunct)

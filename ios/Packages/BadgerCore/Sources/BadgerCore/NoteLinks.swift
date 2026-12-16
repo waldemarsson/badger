@@ -93,7 +93,10 @@ public enum NoteLinksExtractor {
     // MARK: Scanning
 
     static func isAlphanumeric(_ c: Unicode.Scalar) -> Bool {
-        c.properties.isAlphabetic || c.properties.numericType != nil
+        if c.isASCII {
+            return ("a"..."z").contains(c) || ("A"..."Z").contains(c) || ("0"..."9").contains(c)
+        }
+        return c.properties.isAlphabetic || c.properties.numericType != nil
     }
 
     /// Scans one run of text (`s[run]`) for tags and wikilinks, like `scan_run` on the Mac.
@@ -104,11 +107,11 @@ public enum NoteLinksExtractor {
         func escaped(_ pos: Int) -> Bool { pos > 0 && s[pos - 1] == "\\" }
         while i < run.upperBound {
             let c = s[i]
-            if prev == nil || prev?.properties.isWhitespace == true {
+            if prev == nil || prev?.isFastWhitespace == true {
                 // A bare URL (`scheme://…`) is one token: no tags or links inside it.
                 var end = i
-                while end < run.upperBound && !s[end].properties.isWhitespace { end += 1 }
-                if contains(s, i..<end, "://") {
+                while end < run.upperBound && !s[end].isFastWhitespace { end += 1 }
+                if containsSchemeSeparator(s, i..<end) {
                     prev = s[end - 1]
                     i = end
                     continue
@@ -122,7 +125,7 @@ public enum NoteLinksExtractor {
                 out.append(ref)
                 continue
             }
-            let boundary = prev == nil || prev?.properties.isWhitespace == true || prev == "("
+            let boundary = prev == nil || prev?.isFastWhitespace == true || prev == "("
             if c == "#", boundary, !escaped(i), let ref = parseTag(s, i, run.upperBound) {
                 i = ref.range.upperBound
                 prev = s[i - 1]
@@ -135,12 +138,11 @@ public enum NoteLinksExtractor {
         return out
     }
 
-    private static func contains(_ s: [Unicode.Scalar], _ range: Range<Int>, _ needle: String) -> Bool {
-        let n = Array(needle.unicodeScalars)
-        guard range.count >= n.count else { return false }
-        for start in range.lowerBound...(range.upperBound - n.count)
-        where (0..<n.count).allSatisfy({ s[start + $0] == n[$0] }) {
-            return true
+    private static func containsSchemeSeparator(_ s: [Unicode.Scalar], _ range: Range<Int>) -> Bool {
+        var index = range.lowerBound
+        while index + 2 < range.upperBound {
+            if s[index] == ":" && s[index + 1] == "/" && s[index + 2] == "/" { return true }
+            index += 1
         }
         return false
     }
@@ -185,5 +187,12 @@ public enum NoteLinksExtractor {
         return NoteRef(
             kind: .tag, target: FrontmatterParser.string(s, body).lowercased(), range: at..<stop, targetRange: body,
             alias: nil)
+    }
+}
+
+extension Unicode.Scalar {
+    /// `properties.isWhitespace` with an ASCII fast path: parsers call it on every character.
+    var isFastWhitespace: Bool {
+        value < 0x80 ? value == 0x20 || (0x09...0x0D).contains(value) : properties.isWhitespace
     }
 }

@@ -40,6 +40,10 @@ struct Env {
         settings = SettingsRepository(database: database)
     }
 
+    var notes: NoteRepository { NoteRepository(database: database, clock: clock) }
+    var folders: FolderRepository { FolderRepository(database: database) }
+    var scratchpad: ScratchpadRepository { ScratchpadRepository(database: database, clock: clock) }
+
     func setNow(_ string: String) {
         clock.set(instant(string))
     }

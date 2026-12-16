@@ -71,7 +71,7 @@ public enum FrontmatterParser {
     /// Ranges of the `tags:` values, a leading `#` excluded. Plain values split on commas and
     /// whitespace; whether one is a valid tag is the caller's call.
     static func tagRanges(_ src: [Unicode.Scalar]) -> [Range<Int>] {
-        values(src, key: "tags") { $0 == "," || $0.properties.isWhitespace }
+        values(src, key: "tags") { $0 == "," || $0.isFastWhitespace }
             .map { src[$0.lowerBound] == "#" ? ($0.lowerBound + 1)..<$0.upperBound : $0 }
             .filter { !$0.isEmpty }
     }
@@ -160,14 +160,14 @@ public enum FrontmatterParser {
     }
 
     private static func firstNonWhitespace(_ src: [Unicode.Scalar], _ range: Range<Int>) -> Int {
-        range.first { !src[$0].properties.isWhitespace } ?? range.upperBound
+        range.first { !src[$0].isFastWhitespace } ?? range.upperBound
     }
 
     static func trim(_ src: [Unicode.Scalar], _ range: Range<Int>) -> Range<Int> {
         var lower = range.lowerBound
         var upper = range.upperBound
-        while lower < upper && src[lower].properties.isWhitespace { lower += 1 }
-        while upper > lower && src[upper - 1].properties.isWhitespace { upper -= 1 }
+        while lower < upper && src[lower].isFastWhitespace { lower += 1 }
+        while upper > lower && src[upper - 1].isFastWhitespace { upper -= 1 }
         return lower..<upper
     }
 
@@ -185,7 +185,7 @@ extension Array {
 extension String {
     func trimmingTrailingWhitespace() -> String {
         var scalars = Substring(self).unicodeScalars
-        while let last = scalars.last, last.properties.isWhitespace { scalars.removeLast() }
+        while let last = scalars.last, last.isFastWhitespace { scalars.removeLast() }
         return String(scalars)
     }
 }

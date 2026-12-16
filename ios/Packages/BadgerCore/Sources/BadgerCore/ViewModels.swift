@@ -21,7 +21,7 @@ private func completeWithUndo(_ task: TaskItem, services: AppServices) throws ->
         undo: undo, expires: services.clock.now().addingTimeInterval(CompletionHoldback.window))
 }
 
-private func message(_ error: any Error) -> String {
+func message(_ error: any Error) -> String {
     (error as? BadgerError)?.message ?? "\(error)"
 }
 
@@ -39,6 +39,8 @@ public final class TodayViewModel {
     /// Today's own handover text, as saved.
     public private(set) var handoverText = ""
     public private(set) var pendingUndo: PendingUndo?
+    /// Linked note titles by `SyncId`, for the row's note pill (`linkedNoteTitle(_:)`).
+    public private(set) var noteTitlesBySyncId: [String: String] = [:]
     public var errorMessage: String?
 
     private let services: AppServices
@@ -54,10 +56,16 @@ public final class TodayViewModel {
         pendingUndo.map { services.clock.now() < $0.expires } ?? false
     }
 
+    /// The title of the note `task` links; `nil` without a link or before the note has synced.
+    public func linkedNoteTitle(_ task: TaskItem) -> String? {
+        task.noteSyncId.flatMap { noteTitlesBySyncId[$0] }
+    }
+
     func reload() {
         now = services.clock.localNow()
         do {
             tasks = TaskLists.today(try services.tasks.list(), now: now)
+            noteTitlesBySyncId = try services.notes.titlesBySyncId()
             let handovers = try services.handovers.list()
             incoming = HandoverRepository.selectIncoming(handovers, today: now.date)
             past = handovers.filter { $0.date < now.date.description }
@@ -154,6 +162,8 @@ public final class TasksViewModel {
     public private(set) var now: LocalDateTime
     public private(set) var all: [TaskItem] = []
     public private(set) var pendingUndo: PendingUndo?
+    /// Linked note titles by `SyncId`, for the row's note pill (`linkedNoteTitle(_:)`).
+    public private(set) var noteTitlesBySyncId: [String: String] = [:]
     public var errorMessage: String?
 
     private let services: AppServices
@@ -185,6 +195,11 @@ public final class TasksViewModel {
         pendingUndo.map { services.clock.now() < $0.expires } ?? false
     }
 
+    /// The title of the note `task` links; `nil` without a link or before the note has synced.
+    public func linkedNoteTitle(_ task: TaskItem) -> String? {
+        task.noteSyncId.flatMap { noteTitlesBySyncId[$0] }
+    }
+
     public func task(id: Int64) -> TaskItem? { all.first { $0.id == id } }
 
     public func reminderPresets(for task: TaskItem) -> [TaskLists.ReminderPreset] {
@@ -203,6 +218,7 @@ public final class TasksViewModel {
         now = services.clock.localNow()
         do {
             all = try services.tasks.list()
+            noteTitlesBySyncId = try services.notes.titlesBySyncId()
         } catch {
             errorMessage = message(error)
         }

@@ -40,6 +40,66 @@ public enum SampleData {
             date: previous.description,
             body:
                 "Deploy went out at 17:00.\n- [x] Tag the release\n- [ ] Check the error dashboard\n- [ ] Reply to Sam")
+        try seedNotes(database, clock: clock)
+    }
+
+    /// Stage 3: a folder tree, pinned and unpinned Markdown notes that link and tag each other, a
+    /// JSON note, `Review pull request` linking a note, and scratchpad text. Stage 2 data above is
+    /// untouched (the smoke tests count on it).
+    static func seedNotes(_ database: BadgerDatabase, clock: any BadgerClock) throws {
+        let notes = NoteRepository(database: database, clock: clock)
+        let folders = FolderRepository(database: database)
+        let clients = try folders.create(name: "Clients")
+        let northwind = try folders.create(name: "Northwind", parentId: clients.id)
+        let meetings = try folders.create(name: "Meetings")
+
+        let redesign = try notes.createTitled(
+            "Checkout redesign notes", folderId: northwind.id,
+            body: """
+                ---
+                tags: [northwind, design]
+                aliases: Checkout redesign
+                ---
+                ## Goals
+                Fewer steps from cart to paid. See [[Weekly sync]] for decisions. #northwind/checkout
+
+                - [x] Audit the current flow
+                - [ ] Prototype the one-page checkout
+                - [ ] Review with **Northwind**
+
+                ```sql
+                SELECT status, COUNT(*) FROM orders
+                WHERE created_at > date('now', '-7 days')
+                GROUP BY status;
+                ```
+                """)
+        try notes.setPinned(id: redesign.id, true)
+        try notes.createTitled(
+            "Northwind contacts", folderId: clients.id,
+            body: "# Contacts\n\n- Ana (product) #northwind\n- Ben (engineering)\n\nProject: [[Checkout redesign]]")
+        try notes.createTitled(
+            "Weekly sync", folderId: meetings.id,
+            body: """
+                # Weekly sync
+                - [ ] Share the [[Checkout redesign notes|redesign]] prototype
+                - [x] Book the review room
+                Next: [[Retro ideas]] #meeting
+                """)
+        try notes.createTitled(
+            "Reading list", body: "- *Designing Data-Intensive Applications*\n- ~~Old blog post~~ #reading")
+        try notes.createTitled(
+            "Webhook payload", folderId: northwind.id,
+            body: #"{"event":"order.paid","id":9007199254740993,"amount":12.50,"items":[{"sku":"NW-1","qty":2}]}"#,
+            kind: .json)
+        try folders.setExpandedFolderIds([clients.id, northwind.id])
+
+        try database.writer.write { db in
+            try db.execute(
+                sql: "UPDATE tasks SET NoteSyncId = ? WHERE Title = 'Review pull request'", arguments: [redesign.syncId]
+            )
+        }
+        try ScratchpadRepository(database: database, clock: clock).setBody(
+            "Call Northwind back about the invoice\n- [ ] Ask about the 2.0 rollout")
     }
 
     /// The last Monday–Friday before `date`, so the sample handover is the incoming one.

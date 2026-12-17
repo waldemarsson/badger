@@ -5,6 +5,15 @@ import UIKit
 /// The scratchpad (DESIGN-CONTRACT §3 "Scratchpad sheet"): one local text in Markdown or JSON,
 /// autosaved and kept out of Search, that can be copied or saved as a root note (which empties it).
 struct ScratchpadSheet: View {
+    /// How long Copy reads "Copied". Debug UI tests keep it longer: one query on a slow CI runner
+    /// can outlast 2 s (as `UndoToast` does).
+    private static var copiedFor: Double {
+        #if DEBUG
+            if AppLaunchConfig.current.isUITest { return 60 }
+        #endif
+        return 2
+    }
+
     @Bindable var pad: ScratchpadViewModel
     @Environment(AppNavigator.self) private var nav
     @Environment(\.dismiss) private var dismiss
@@ -116,7 +125,7 @@ struct ScratchpadSheet: View {
         .padding(.bottom, Spacing.sm)
         .task(id: copied) {
             guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(Self.copiedFor))
             copied = false
         }
     }

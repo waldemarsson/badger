@@ -4,8 +4,10 @@ import SwiftUI
 /// Tasks, top to bottom (DESIGN-CONTRACT §4): sent reminders, quick add, scope, grouped open tasks
 /// and the folded completed ones.
 struct TasksView: View {
+    let store: AppStore
     @Bindable var tasks: TasksViewModel
     let sync: () async -> Void
+    @Environment(AppNavigator.self) private var nav
     @State private var newTitle = ""
     @State private var editing: TaskItem?
     @State private var showCompleted = false
@@ -45,6 +47,9 @@ struct TasksView: View {
             .navigationTitle("Tasks")
             .navigationSubtitle(eyebrow)
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { ScratchpadButton() }
+            }
             .refreshable { await sync() }
             .safeAreaInset(edge: .bottom) {
                 UndoToast(pending: tasks.pendingUndo, undo: tasks.undo)
@@ -63,11 +68,14 @@ struct TasksView: View {
     }
 
     private func row(_ task: TaskItem, in section: TaskLists.Group, toggle: @escaping () -> Void) -> some View {
-        TaskRow(task: task, now: tasks.now, section: section, toggle: toggle)
-            .onTapGesture { editing = task }
-            .accessibilityAction(named: "Edit") { editing = task }
-            .flatRow(top: 0, bottom: 0)
-            .listRowInsets(EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: Spacing.rowX))
+        TaskRow(
+            task: task, now: tasks.now, section: section, noteTitle: tasks.linkedNoteTitle(task),
+            openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } }, toggle: toggle
+        )
+        .onTapGesture { editing = task }
+        .accessibilityAction(named: "Edit") { editing = task }
+        .flatRow(top: 0, bottom: 0)
+        .listRowInsets(EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: Spacing.rowX))
     }
 
     @ViewBuilder private var reminderStrip: some View {

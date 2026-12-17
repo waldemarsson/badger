@@ -8,6 +8,10 @@ struct TaskRow: View {
     let now: LocalDateTime
     /// The section the row sits in; `nil` in a mixed list (Today's Needs attention).
     var section: TaskLists.Group?
+    /// The linked note's title; `nil` until that note has synced.
+    var noteTitle: String?
+    /// Opens the linked note.
+    var openNote: (() -> Void)?
     let toggle: () -> Void
 
     var body: some View {
@@ -73,12 +77,20 @@ struct TaskRow: View {
             }
             Spacer(minLength: Spacing.sm)
             if meta.linkedNote {
-                Label("Linked note", systemImage: "link")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(Color.theme.link)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
-                    .accessibilityIdentifier("task.note.\(task.title)")
+                Button {
+                    openNote?()
+                } label: {
+                    Label(noteTitle ?? "Linked note", systemImage: "link")
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(Color.theme.link)
+                        .lineLimit(1)
+                        .frame(minHeight: HitTarget.minimum)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .disabled(openNote == nil)
+                .layoutPriority(-1)
+                .accessibilityIdentifier("task.note.\(task.title)")
             }
         }
         .font(.theme.footnote)

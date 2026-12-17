@@ -3,10 +3,17 @@ import Foundation
 import Observation
 
 extension AppStore {
-    /// After a local write: refresh every screen, then send it if iCloud Sync is on.
+    /// After a local write: reload every screen now, then reschedule notifications and send the
+    /// change (if iCloud Sync is on) without holding up the caller, whose screen may be waiting
+    /// on the write's result. `settle()` waits for that follow-up.
     func changed() async {
-        await refresh()
-        await syncNow()
+        reloadScreens()
+        let previous = followUp
+        followUp = Task {
+            await previous?.value
+            await refresh()
+            await syncNow()
+        }
     }
 }
 
@@ -136,6 +143,20 @@ public final class TodayViewModel {
     public func dismissIncoming() async {
         guard let date = incoming?.date else { return }
         await run { try self.services.handovers.dismiss(date: date) }
+    }
+
+    /// Copies the shown handover into a root note `Handover YYYY-MM-DD`. Fails (nothing written)
+    /// when that title is taken; the error is for the card, not the screen banner.
+    public func saveShownHandoverAsNote() async -> Result<Note, BadgerError> {
+        guard let date = shownHandover?.date else { return .failure(BadgerError("Handover not found")) }
+        let result: Result<Note, BadgerError>
+        do {
+            result = .success(try services.handovers.saveAsNote(date: date))
+        } catch {
+            return .failure((error as? BadgerError) ?? BadgerError(message(error)))
+        }
+        await store?.changed()
+        return result
     }
 
     /// Ticks or unticks the `index`th checkbox of the shown (incoming or history) handover.

@@ -125,6 +125,21 @@ public final class NotesViewModel {
     }
 
     @discardableResult
+    public func renameNote(_ note: NoteSummary, to title: String) async -> Bool {
+        await run { try self.services.notes.rename(id: note.id, to: title) } != nil
+    }
+
+    /// Switches a note between Markdown and JSON; the text is kept as it is.
+    public func setKind(_ note: NoteSummary, _ kind: NoteKind) async {
+        await run { try self.services.notes.setKind(id: note.id, kind) }
+    }
+
+    /// The note's full text (Copy as Markdown); `nil` when it is gone.
+    public func body(of note: NoteSummary) -> String? {
+        try? services.notes.note(id: note.id).body
+    }
+
+    @discardableResult
     public func duplicate(_ note: NoteSummary) async -> Note? {
         await run { try self.services.notes.duplicate(id: note.id) }
     }

@@ -4,6 +4,7 @@ import SwiftUI
 /// Today, top to bottom (DESIGN-CONTRACT §4): sent reminders, Needs attention, the incoming (or a
 /// past) handover, today's handover and Hours. The gear pushes Settings.
 struct TodayView: View {
+    let store: AppStore
     let today: TodayViewModel
     let tasks: TasksViewModel
     let settings: SettingsViewModel
@@ -13,6 +14,9 @@ struct TodayView: View {
     @State private var adding = false
     @State private var newTitle = ""
     @FocusState private var addFocused: Bool
+    @Environment(AppNavigator.self) private var nav
+    /// What `Save as note` did with the shown handover (for that handover's date only).
+    @State private var savedHandover: (date: String, result: Result<Note, BadgerError>)?
 
     var body: some View {
         NavigationStack {
@@ -34,7 +38,7 @@ struct TodayView: View {
             .navigationSubtitle(TaskLists.formatDay(today.now.date.description, now: today.now))
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
-                // Scratchpad joins the gear in Stage 3 (SWF-38).
+                ToolbarItem(placement: .topBarTrailing) { ScratchpadButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         SettingsView(settings: settings, refresh: refresh)
@@ -79,7 +83,10 @@ struct TodayView: View {
                     .flatRow()
             }
             ForEach(today.tasks) { task in
-                TaskRow(task: task, now: today.now) {
+                TaskRow(
+                    task: task, now: today.now, noteTitle: today.linkedNoteTitle(task),
+                    openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } }
+                ) {
                     Task { await today.complete(task) }
                 }
                 .flatRow(top: 0, bottom: 0)
@@ -146,8 +153,8 @@ struct TodayView: View {
         }
     }
 
-    /// `accentTint` card: lines, then (for the incoming one) a tactile Dismiss. History shows a
-    /// `Dismissed` badge instead. `Save as note` joins the footer in Stage 3 (SWF-38).
+    /// `accentTint` card: lines, then bordered `Save as note` and (for the incoming one) a tactile
+    /// Dismiss. History shows a `Dismissed` badge instead of Dismiss.
     private func handoverCard(_ handover: Handover, past: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if handover.dismissedAt != nil {
@@ -165,9 +172,16 @@ struct TodayView: View {
                     Task { await today.toggleIncomingCheckbox(index) }
                 }
             }
-            if !past {
-                HStack {
-                    Spacer()
+            HStack {
+                Button {
+                    Task { savedHandover = (handover.date, await today.saveShownHandoverAsNote()) }
+                } label: {
+                    Label("Save as note", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.compactBordered)
+                .accessibilityIdentifier("handover.saveAsNote")
+                Spacer()
+                if !past {
                     Button {
                         Task { await today.dismissIncoming() }
                     } label: {
@@ -176,12 +190,35 @@ struct TodayView: View {
                     .buttonStyle(.compactFilled)
                     .accessibilityIdentifier("handover.dismiss")
                 }
-                .padding(.top, Spacing.xs)
+            }
+            .padding(.top, Spacing.xs)
+            if let saved = savedHandover, saved.date == handover.date {
+                saveFeedback(saved.result)
             }
         }
         .padding(Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.theme.accentTint, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+
+    @ViewBuilder private func saveFeedback(_ result: Result<Note, BadgerError>) -> some View {
+        switch result {
+        case .success(let note):
+            Button {
+                nav.showNote(NoteRoute(id: note.id))
+            } label: {
+                Label("Saved as “\(note.title)” · Open", systemImage: "checkmark.circle.fill")
+                    .font(.theme.footnote.weight(.semibold))
+                    .foregroundStyle(Color.theme.link)
+                    .frame(minHeight: HitTarget.minimum)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("handover.saved")
+        case .failure(let error):
+            ErrorText(message: error.message, identifier: "handover.saveError")
+                .padding(.top, Spacing.xs)
+        }
     }
 
     private func handoverHeader(sub: String?, tone: Tone) -> some View {

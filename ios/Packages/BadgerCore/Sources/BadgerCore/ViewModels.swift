@@ -3,10 +3,17 @@ import Foundation
 import Observation
 
 extension AppStore {
-    /// After a local write: refresh every screen, then send it if iCloud Sync is on.
+    /// After a local write: reload every screen now, then reschedule notifications and send the
+    /// change (if iCloud Sync is on) without holding up the caller, whose screen may be waiting
+    /// on the write's result. `settle()` waits for that follow-up.
     func changed() async {
-        await refresh()
-        await syncNow()
+        reloadScreens()
+        let previous = followUp
+        followUp = Task {
+            await previous?.value
+            await refresh()
+            await syncNow()
+        }
     }
 }
 

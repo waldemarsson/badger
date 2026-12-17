@@ -105,7 +105,9 @@ struct ViewModelTests {
         #expect(h.tasks.counts == TaskLists.ScopeCounts(all: 7, today: 4, tomorrow: 1, week: 6, attention: 3))
         #expect(h.tasks.completed.thisWeek.map(\.title) == ["Renew passport"])
         // The 09:00 standup reminder had passed when the sample was written, so only 15:45 is scheduled.
+        await h.store.settle()
         #expect(await h.center.pending.map(\.value.fireAt) == [local("2026-11-11T15:45")])
+        await h.store.settle()
         #expect(await h.center.badge == 3)
     }
 
@@ -219,12 +221,14 @@ struct ViewModelTests {
         #expect(reminder.state == .sent)
         await h.today.snooze(reminder, .oneHour)
         #expect(h.today.tasks.isEmpty)
+        await h.store.settle()
         #expect(await h.center.pending.first?.value.fireAt == local("2026-11-11T10:30"))
         h.clock.set(instant("2026-11-11T10:30"))
         await h.store.refresh()
         let again = try #require(h.today.tasks.first?.reminders.first)
         await h.today.dismiss(again)
         #expect(h.today.tasks.isEmpty)
+        await h.store.settle()
         #expect(await h.center.badge == 0)
     }
 
@@ -258,6 +262,7 @@ struct ViewModelTests {
                 TaskInput(title: "Dentist", dueDate: "2026-11-12", dueTime: "10:30"), reminders: [.offset(60)]))
         #expect(h.tasks.errorMessage == nil)
         #expect(h.tasks.all.map(\.title) == ["Dentist"])
+        await h.store.settle()
         #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:30"))
     }
 
@@ -300,6 +305,7 @@ struct ViewModelTests {
         let saved = try h.services.tasks.task(id: task.id)
         #expect(saved.dueDate == "2026-11-12" && saved.dueTime == "10:00")
         #expect(saved.reminders.map(\.fireAt) == ["2026-11-12T09:00:00.000"])
+        await h.store.settle()
         #expect(await h.center.pending.first?.value.fireAt == local("2026-11-12T09:00"))
     }
 
@@ -310,18 +316,22 @@ struct ViewModelTests {
         #expect(h.tasks.reminderPresets(for: task).first?.hint == "Fri 13 Nov 09:00")
         #expect(await h.tasks.addReminder(to: task, .offset(0)))
         task = try #require(h.tasks.task(id: task.id))
+        await h.store.settle()
         #expect(await h.center.pending.count == 1)
         await h.tasks.complete(task)
         #expect(h.tasks.completed.thisWeek.map(\.id) == [task.id])
+        await h.store.settle()
         #expect(await h.center.pending.isEmpty)
         await h.tasks.undo()
         #expect(h.tasks.task(id: task.id)?.done == false)
+        await h.store.settle()
         #expect(await h.center.pending.count == 1)
         await h.tasks.complete(task)
         h.clock.advance(by: 10)
         await h.tasks.reopen(try #require(h.tasks.task(id: task.id)))
         #expect(h.tasks.task(id: task.id)?.done == false)
         await h.tasks.deleteReminder(try #require(h.tasks.task(id: task.id)?.reminders.first))
+        await h.store.settle()
         #expect(await h.center.pending.isEmpty)
         await h.tasks.delete(try #require(h.tasks.task(id: task.id)))
         #expect(h.tasks.all.isEmpty)
@@ -332,6 +342,7 @@ struct ViewModelTests {
         try h.services.settings.setCloudSyncEnabled(true)
         #expect(await h.tasks.create(TaskInput(title: "Shared")))
         let task = try #require(h.tasks.all.first)
+        await h.store.settle()
         #expect(await h.server.allRecords.contains { $0.name == task.syncId })
         await h.tasks.complete(task)
         await h.server.put(macTask(task.syncId, title: "Shared, renamed on Mac", utc: "2099-01-01T00:00:00.000Z"))
@@ -385,6 +396,7 @@ struct ViewModelTests {
         await h.settings.setCloudSync(true)
         #expect(h.settings.syncProblem == nil)
         #expect(h.settings.syncLabel == "Synced")
+        await h.store.settle()
         #expect(await h.server.allRecords.map(\.type) == [.task])
 
         await h.settings.setCloudSync(false)
@@ -432,6 +444,7 @@ struct ViewModelTests {
         await h.store.refresh()
         await h.store.handle(.done, taskSyncId: task.syncId, reminderSyncId: task.reminders[0].syncId)
         #expect(h.tasks.task(id: task.id)?.done == true)
+        await h.store.settle()
         #expect(await h.center.pending.isEmpty)
     }
 }

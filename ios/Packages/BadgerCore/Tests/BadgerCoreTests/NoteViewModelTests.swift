@@ -361,4 +361,44 @@ struct NoteViewModelTests {
         #expect(again == .failure(BadgerError("A note named \"Handover \(date)\" already exists")))
         #expect(today.shownHandover?.date == date)
     }
+
+    /// CI regression (SWF-99 H2): a write's result must not wait for notifications or sync. With a
+    /// notification center that never answers, creating a folder and saving the handover as a note
+    /// still return their results, and the screens show them.
+    @Test func writesReturnWithoutWaitingForNotifications() async throws {
+        let database = try BadgerDatabase.inMemory()
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")), openDatabase: { database },
+            notificationCenter: StalledNotificationCenter(), seed: .sample)
+        // Bootstrap's own refresh stalls on the center; the screens are loaded before it.
+        let boot = Task { await store.bootstrap() }
+        defer { boot.cancel() }
+        let notes = try await waitFor { store.notes }
+        let today = try #require(store.today)
+
+        let folder = try #require(await notes.createFolder(named: "Projects"))
+        #expect(notes.folders.contains { $0.id == folder.id })
+        let saved = try (await today.saveShownHandoverAsNote()).get()
+        #expect(notes.notes.contains { $0.id == saved.id })
+    }
+
+    /// Polls (on the main actor) until `value` is non-nil.
+    private func waitFor<T>(_ value: () -> T?) async throws -> T {
+        for _ in 0..<200 {
+            if let found = value() { return found }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try #require(value())
+    }
+}
+
+/// A notification center that never answers (what the H2 CI simulator looked like).
+private struct StalledNotificationCenter: NotificationCenterClient {
+    func pendingIdentifiers() async -> [String] {
+        try? await Task.sleep(for: .seconds(3600))
+        return []
+    }
+    func add(_ notification: ReminderNotification) async throws {}
+    func removePending(_ identifiers: [String]) async {}
+    func setBadgeCount(_ count: Int) async throws {}
 }

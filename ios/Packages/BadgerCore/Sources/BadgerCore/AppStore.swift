@@ -62,6 +62,8 @@ public final class AppStore {
     public private(set) var editor: NoteEditorViewModel?
 
     public let clock: any BadgerClock
+    /// Notifications and sync after the last local write (`changed()`), one pass after another.
+    var followUp: Task<Void, Never>?
     private var activeSyncs = 0
     private let openDatabase: @Sendable () throws -> BadgerDatabase
     private let notificationCenter: (any NotificationCenterClient)?
@@ -143,7 +145,14 @@ public final class AppStore {
     /// Fires due reminders, reloads every screen and reschedules notifications and the badge.
     /// Run after any change, on foreground and after a sync pass.
     public func refresh() async {
-        guard let services else { return }
+        guard reloadScreens(), let notifications = services?.notifications else { return }
+        _ = try? await notifications.reschedule()
+    }
+
+    /// Fires due reminders and reloads every screen; `false` before the store is open.
+    @discardableResult
+    func reloadScreens() -> Bool {
+        guard let services else { return false }
         _ = try? services.tasks.fireDueReminders()
         theme = (try? services.settings.theme()) ?? .system
         today?.reload()
@@ -153,9 +162,12 @@ public final class AppStore {
         search?.reload()
         scratchpad?.reload()
         editor?.reload()
-        if let notifications = services.notifications {
-            _ = try? await notifications.reschedule()
-        }
+        return true
+    }
+
+    /// Waits for the notification reschedule and sync pass the last local write started.
+    public func settle() async {
+        await followUp?.value
     }
 
     /// One sync pass when iCloud Sync is on, then a refresh. Errors land in the sync status.

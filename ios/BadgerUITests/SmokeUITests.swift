@@ -69,6 +69,10 @@ final class SmokeUITests: LocalUITestCase {
 
         app.switches["settings.syncToggle"].switches.firstMatch.tap()
         XCTAssertTrue(appears(element(app, "settings.syncProblem")), "no sync explanation")
+        let copySyncError = app.buttons["settings.copySyncError"]
+        XCTAssertTrue(copySyncError.exists, "no Copy button for sync error")
+        copySyncError.tap()
+        XCTAssertTrue(waitFor(copySyncError, label: "Copied"), "Copy button did not confirm copy")
         XCTAssertTrue(app.staticTexts["settings.syncStatus"].label.hasSuffix("Off"))
         let notificationStatus = app.staticTexts["settings.notificationStatus"]
         scroll(app, to: notificationStatus)
@@ -184,9 +188,16 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(meetings))
         XCTAssertLessThan(meetings.frame.minY, row(app, "notes.folder.Clients").frame.minY, "reorder not saved")
 
-        // Read view.
+        // Read view: title renders immediately as static Text; no segmented mode bar.
         redesign.tap()
         XCTAssertTrue(appears(element(app, "note.reader")), "note did not open in Read")
+        let readTitle = app.staticTexts["note.title"]
+        XCTAssertTrue(readTitle.exists, "read-mode note title not rendered as static text")
+        XCTAssertEqual(readTitle.label, "Checkout redesign notes")
+        XCTAssertFalse(app.segmentedControls["note.mode"].exists, "mode bar still rendered")
+        XCTAssertFalse(app.segmentedControls["note.kind"].exists, "kind picker still rendered")
+        XCTAssertFalse(app.buttons["note.format"].exists, "Format shown on Markdown note")
+        XCTAssertFalse(app.buttons["note.minify"].exists, "Minify shown on Markdown note")
         XCTAssertTrue(element(app, "note.frontmatter").exists, "no frontmatter card")
         XCTAssertTrue(app.buttons["note.task.Review pull request"].exists, "no linked task chip")
         let checkbox = app.buttons["note.checkbox.1"]
@@ -198,22 +209,50 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(backlink), "no backlinks")
         if !backlink.isHittable { app.swipeUp() }
         backlink.tap()
-        XCTAssertTrue(waitFor(title, value: "Weekly sync"), "backlink did not open the note")
-        // An unresolved wikilink creates the note in the same folder and opens it.
+        XCTAssertTrue(waitFor(readTitle, label: "Weekly sync"), "backlink did not open the note")
+        // An unresolved wikilink creates the note in the same folder and opens it in Edit.
         let retro = app.links["Retro ideas"]
         XCTAssertTrue(appears(retro), "no wikilink")
         retro.tap()
         XCTAssertTrue(waitFor(title, value: "Retro ideas"), "wikilink did not create the note")
         goBack(app)
-        XCTAssertTrue(waitFor(title, value: "Weekly sync"), "Back did not reopen the linking note")
+        XCTAssertTrue(waitFor(readTitle, label: "Weekly sync"), "Back did not reopen the linking note")
         goBack(app)
-        XCTAssertTrue(waitFor(title, value: "Checkout redesign notes"))
+        XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign notes"))
 
-        // Edit and back to Read.
-        app.segmentedControls["note.mode"].buttons["Edit"].tap()
+        // Edit and back to Read via the toolbar Edit/Done button, saving a rename on Done.
+        let toggleMode = app.buttons["note.toggleMode"]
+        XCTAssertEqual(toggleMode.label, "Edit")
+        toggleMode.tap()
         XCTAssertTrue(appears(textInput(app, "note.editor")), "no Markdown editor")
-        app.segmentedControls["note.mode"].buttons["Read"].tap()
+        XCTAssertEqual(toggleMode.label, "Done")
+        XCTAssertEqual(title.value as? String, "Checkout redesign notes")
+        title.clearAndType("Checkout redesign v2")
+        toggleMode.tap()
         XCTAssertTrue(appears(element(app, "note.reader")))
+        XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign v2"), "Done did not save title rename")
+        XCTAssertEqual(toggleMode.label, "Edit")
+        // Restore original title for the rest of the journey.
+        toggleMode.tap()
+        XCTAssertTrue(appears(title))
+        title.clearAndType("Checkout redesign notes")
+        toggleMode.tap()
+        XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign notes"))
+
+        // Switch to JSON and back via the `⋯` toolbar menu.
+        app.buttons["note.menu"].tap()
+        let switchKind = app.buttons["note.switchKind"]
+        XCTAssertTrue(appears(switchKind), "no Switch to JSON menu item")
+        XCTAssertEqual(switchKind.label, "Switch to JSON")
+        switchKind.tap()
+        XCTAssertTrue(appears(textInput(app, "note.jsonEditor")), "switch to JSON failed")
+        XCTAssertTrue(app.buttons["note.format"].exists, "Format missing on JSON note")
+        XCTAssertFalse(app.buttons["note.toggleMode"].exists, "Edit/Done shown on JSON note")
+        app.buttons["note.menu"].tap()
+        XCTAssertTrue(appears(switchKind))
+        XCTAssertEqual(switchKind.label, "Switch to Markdown")
+        switchKind.tap()
+        XCTAssertTrue(appears(element(app, "note.reader")), "switch back to Markdown failed")
 
         // A #tag opens Search filtered to it.
         let tag = app.links["#northwind/checkout"]
@@ -225,12 +264,13 @@ final class SmokeUITests: LocalUITestCase {
         // JSON: Format, then an edit that breaks it shows the lint banner.
         // Notes still has the note open (no tab bar there), so Back to the tree.
         tab(app, "tab.notes").tap()
-        XCTAssertTrue(waitFor(title, value: "Checkout redesign notes"), "Notes lost its open note")
+        XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign notes"), "Notes lost its open note")
         goBack(app)
         XCTAssertTrue(appears(webhook))
         webhook.tap()
         let json = textInput(app, "note.jsonEditor")
         XCTAssertTrue(appears(json), "no JSON editor")
+        XCTAssertEqual(title.value as? String, "Webhook payload")
         app.buttons["note.format"].tap()
         XCTAssertTrue(
             wait(for: json, contains: "\n  \"event\": \"order.paid\""), "Format did not pretty-print")
@@ -320,7 +360,7 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(pill.label.contains("Checkout redesign notes"), pill.label)
         pill.tap()
         XCTAssertTrue(
-            waitFor(app.textFields["note.title"], value: "Checkout redesign notes"), "pill did not open the note")
+            waitFor(app.staticTexts["note.title"], label: "Checkout redesign notes"), "pill did not open the note")
         goBack(app)
 
         // Search.
@@ -342,7 +382,7 @@ final class SmokeUITests: LocalUITestCase {
         element(app, "search.empty").buttons["search.tag.meeting"].tap()
         XCTAssertTrue(appears(app.buttons["search.hit.Weekly sync"]), "tag suggestion found nothing")
         app.buttons["search.hit.Weekly sync"].tap()
-        XCTAssertTrue(waitFor(app.textFields["note.title"], value: "Weekly sync"), "hit did not open the note")
+        XCTAssertTrue(waitFor(app.staticTexts["note.title"], label: "Weekly sync"), "hit did not open the note")
     }
 
     /// Tasks: reminders strip (+N more, snooze), quick add, scopes, edit sheet (repeat + reminder shown

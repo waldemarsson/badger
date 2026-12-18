@@ -3,8 +3,9 @@ import SwiftUI
 import UIKit
 
 /// One note, pushed over the tab bar (DESIGN-CONTRACT §3 "Note reader" / "Note editor"): title,
-/// `Read | Edit` and `Markdown | JSON`, then the Read view or a plain `TextEditor`. Edits save after
-/// a pause and right away on Back, Read/Edit, another note or the app leaving the foreground.
+/// toolbar `Edit`/`Done` (Markdown) and `⋯` kind switch, then the Read view or a plain `TextEditor`.
+/// Edits save after a pause and right away on Back, `Done`, another note or the app leaving the
+/// foreground.
 struct NoteDetailView: View {
     let store: AppStore
     let route: NoteRoute
@@ -52,17 +53,38 @@ private struct NoteEditorScreen: View {
     let push: (NoteRoute) -> Void
     @Environment(AppNavigator.self) private var nav
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
+    @State private var title: String
     @State private var titleError: String?
+    @State private var isRenaming = false
     @State private var confirmDelete = false
     @State private var moving = false
     @State private var openTask: LinkedTask?
     @FocusState private var titleFocused: Bool
 
+    init(
+        store: AppStore, editor: NoteEditorViewModel, folderPath: [String], tasks: TasksViewModel,
+        search: SearchViewModel, push: @escaping (NoteRoute) -> Void
+    ) {
+        self.store = store
+        self.editor = editor
+        self.folderPath = folderPath
+        self.tasks = tasks
+        self.search = search
+        self.push = push
+        _title = State(initialValue: editor.note.title)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
-            modeBar
+            if editor.kind == .json, editor.text.utf8.count <= NoteRepository.maxJSONBytes {
+                HStack {
+                    JSONTools(format: editor.format, minify: editor.minify, prefix: "note")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Spacing.rowX)
+                .padding(.bottom, Spacing.sm)
+            }
             if let titleError {
                 ErrorBanner(message: titleError, identifier: "note.titleError")
                     .padding(.horizontal, Spacing.rowX)
@@ -79,11 +101,25 @@ private struct NoteEditorScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .onAppear { title = editor.note.title }
+        .onDisappear {
+            let wanted = title
+            let ed = editor
+            Task {
+                if !ed.isMissing, wanted != ed.note.title {
+                    await ed.rename(to: wanted)
+                }
+                await ed.flush()
+            }
+        }
+        .onChange(of: editor.note.id) { _, _ in
+            title = editor.note.title
+            titleError = nil
+        }
         .onChange(of: editor.note.title) { _, fresh in
             if !titleFocused { title = fresh }
         }
         .onChange(of: titleFocused) { _, focused in
-            if !focused { commitTitle() }
+            if !focused { Task { await commitTitle() } }
         }
         .onChange(of: editor.mode) {
             Task { await editor.flush() }
@@ -119,13 +155,21 @@ private struct NoteEditorScreen: View {
                 .foregroundStyle(editor.note.pinned ? Color.theme.pin : Color.theme.ink2)
                 .accessibilityIdentifier("note.eyebrow")
             HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                TextField("Title", text: $title)
-                    .font(.theme.largeTitle)
-                    .foregroundStyle(Color.theme.ink)
-                    .focused($titleFocused)
-                    .submitLabel(.done)
-                    .onSubmit(commitTitle)
-                    .accessibilityIdentifier("note.title")
+                if editor.kind == .markdown, editor.mode == .read {
+                    Text(editor.note.title)
+                        .font(.theme.largeTitle)
+                        .foregroundStyle(Color.theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("note.title")
+                } else {
+                    TextField("Title", text: $title)
+                        .font(.theme.largeTitle)
+                        .foregroundStyle(Color.theme.ink)
+                        .focused($titleFocused)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await commitTitle() } }
+                        .accessibilityIdentifier("note.title")
+                }
                 if editor.kind == .json { JSONBadge() }
             }
         }
@@ -141,53 +185,41 @@ private struct NoteEditorScreen: View {
         return "\(place) · Edited \(TaskLists.formatWhen(editor.note.updatedAt, now: tasks.now))"
     }
 
-    private func commitTitle() {
+    @discardableResult
+    private func commitTitle() async -> Bool {
+        guard !editor.isMissing, !isRenaming else { return titleError == nil }
         guard title != editor.note.title else {
             titleError = nil
-            return
+            return true
         }
+        isRenaming = true
+        defer { isRenaming = false }
         let wanted = title
-        Task {
-            if await editor.rename(to: wanted) {
-                titleError = nil
-            } else {
-                titleError = editor.errorMessage
-                editor.errorMessage = nil
-            }
+        if await editor.rename(to: wanted) {
+            titleError = nil
+            return true
+        } else {
+            titleError = editor.errorMessage
+            editor.errorMessage = nil
+            return false
         }
     }
 
-    // MARK: Mode bar
-
-    private var modeBar: some View {
-        HStack(spacing: Spacing.sm) {
-            if editor.kind == .markdown {
-                Picker("Mode", selection: $editor.mode) {
-                    Text("Read").tag(NoteEditorViewModel.Mode.read)
-                    Text("Edit").tag(NoteEditorViewModel.Mode.edit)
+    private func toggleMode() {
+        Task {
+            if editor.mode == .edit {
+                let ok = await commitTitle()
+                await editor.flush()
+                if ok {
+                    titleFocused = false
+                    editor.mode = .read
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .accessibilityIdentifier("note.mode")
-            }
-            Picker(
-                "Kind",
-                selection: Binding(get: { editor.kind }, set: { kind in Task { await editor.setKind(kind) } })
-            ) {
-                Text("Markdown").tag(NoteKind.markdown)
-                Text("JSON").tag(NoteKind.json)
-            }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            .accessibilityIdentifier("note.kind")
-            Spacer(minLength: 0)
-            // An oversized note offers only Switch to Markdown.
-            if editor.kind == .json, editor.text.utf8.count <= NoteRepository.maxJSONBytes {
-                JSONTools(format: editor.format, minify: editor.minify, prefix: "note")
+            } else {
+                title = editor.note.title
+                titleError = nil
+                editor.mode = .edit
             }
         }
-        .padding(.horizontal, Spacing.rowX)
-        .padding(.bottom, Spacing.sm)
     }
 
     // MARK: Body
@@ -243,6 +275,11 @@ private struct NoteEditorScreen: View {
             saveState
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if editor.kind == .markdown {
+                Button(editor.mode == .edit ? "Done" : "Edit", action: toggleMode)
+                    .fontWeight(editor.mode == .edit ? .semibold : .regular)
+                    .accessibilityIdentifier("note.toggleMode")
+            }
             Button {
                 Task { await editor.setPinned(!editor.note.pinned) }
             } label: {
@@ -253,6 +290,14 @@ private struct NoteEditorScreen: View {
             .accessibilityLabel(editor.note.pinned ? "Unpin" : "Pin")
             .accessibilityIdentifier("note.pin")
             Menu {
+                Button(
+                    editor.kind == .markdown ? "Switch to JSON" : "Switch to Markdown",
+                    systemImage: editor.kind == .markdown ? "curlybraces" : "doc.text"
+                ) {
+                    let target: NoteKind = editor.kind == .markdown ? .json : .markdown
+                    Task { await editor.setKind(target) }
+                }
+                .accessibilityIdentifier("note.switchKind")
                 Button("Move to folder…", systemImage: "folder") { moving = true }
                 Button("Duplicate", systemImage: "plus.square.on.square") {
                     Task {

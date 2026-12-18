@@ -27,6 +27,8 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     private var refetch: Set<CKRecord.ID> = []
     /// Temporary `bodyAsset` files written for this call's saves.
     private var spilledFiles: [URL] = []
+    private var failedZoneSaves: [(zoneName: String, error: CKError)] = []
+    private var failedZoneDeletes: [(zoneName: String, error: CKError)] = []
     private var response = SyncResponse()
 
     public init(zoneName: String) {
@@ -78,7 +80,16 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             }
             try await fetchRefetches(engine.database)
         } catch {
-            throw TransportError.failed(error.localizedDescription)
+            let dbFailures = Self.formatDatabaseChangeFailures(
+                failedZoneSaves: failedZoneSaves.map { ($0.zoneName, $0.error) },
+                failedZoneDeletes: failedZoneDeletes.map { ($0.zoneName, $0.error) })
+            throw TransportError.failed(Self.formatSyncError(caught: error, databaseFailures: dbFailures))
+        }
+        if let dbFailures = Self.formatDatabaseChangeFailures(
+            failedZoneSaves: failedZoneSaves.map { ($0.zoneName, $0.error) },
+            failedZoneDeletes: failedZoneDeletes.map { ($0.zoneName, $0.error) })
+        {
+            throw TransportError.failed(dbFailures)
         }
         var result = response
         response = SyncResponse()
@@ -144,10 +155,21 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
                 cache[deletion.recordID] = nil
                 if let ref = ref(deletion.recordID, type: deletion.recordType) { response.deleted.append(ref) }
             }
+        case .sentDatabaseChanges(let sent):
+            handleSentDatabaseChanges(sent)
         case .sentRecordZoneChanges(let sent):
             handleSent(sent, syncEngine: syncEngine)
         default:
             break
+        }
+    }
+
+    private func handleSentDatabaseChanges(_ sent: CKSyncEngine.Event.SentDatabaseChanges) {
+        for failure in sent.failedZoneSaves {
+            failedZoneSaves.append((zoneName: failure.zone.zoneID.zoneName, error: failure.error))
+        }
+        for (zoneID, error) in sent.failedZoneDeletes {
+            failedZoneDeletes.append((zoneName: zoneID.zoneName, error: error))
         }
     }
 
@@ -187,7 +209,8 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             } catch {
                 if let ref = ref(id, type: cache[id]?.recordType ?? "") {
                     response.failed.append(
-                        FailedRecord(ref: ref, message: "Couldn't read iCloud's newer copy: \(error)"))
+                        FailedRecord(
+                            ref: ref, message: "Couldn't read iCloud's newer copy: \(Self.formatError(error))"))
                 }
             }
         }
@@ -201,6 +224,8 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         outgoing.removeAll()
         deleting.removeAll()
         refetch.removeAll()
+        failedZoneSaves.removeAll()
+        failedZoneDeletes.removeAll()
         for url in spilledFiles { try? FileManager.default.removeItem(at: url) }
         spilledFiles.removeAll()
     }
@@ -231,7 +256,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
                 syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
                 outgoing[id] = nil
                 if let ref = ref(id, type: failure.record.recordType) {
-                    response.failed.append(FailedRecord(ref: ref, message: failure.error.localizedDescription))
+                    response.failed.append(FailedRecord(ref: ref, message: Self.formatError(failure.error)))
                 }
             }
         }
@@ -244,7 +269,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             cache[id] = nil
             syncEngine.state.remove(pendingRecordZoneChanges: [.deleteRecord(id)])
             if error.code != .unknownItem, let ref {
-                response.failed.append(FailedRecord(ref: ref, message: error.localizedDescription))
+                response.failed.append(FailedRecord(ref: ref, message: Self.formatError(error)))
             }
         }
     }
@@ -266,6 +291,127 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
 
     private func ref(_ id: CKRecord.ID, type: CKRecord.RecordType) -> RecordRef? {
         RecordType(rawValue: type).map { RecordRef(type: $0, name: id.recordName) }
+    }
+
+    /// Formats a CloudKit or generic error with code, description, retry delay, underlying error,
+    /// and deterministically sorted partial errors.
+    static func formatError(_ error: Error, depth: Int = 0) -> String {
+        let maxDepth = 5
+        let nextIndent = String(repeating: "  ", count: depth + 1)
+
+        var lines: [String] = []
+        if let ckError = error as? CKError {
+            let name = errorCodeName(ckError.code)
+            var header = "CKError.\(name) (\(ckError.code.rawValue)): \(ckError.localizedDescription)"
+            if let retry = (ckError.userInfo[CKErrorRetryAfterKey] as? NSNumber)?.doubleValue {
+                let formatted = retry.rounded() == retry ? "\(Int(retry))" : "\(retry)"
+                header += " (retry after \(formatted)s)"
+            }
+            lines.append(header)
+            if depth < maxDepth {
+                if let underlying = ckError.userInfo[NSUnderlyingErrorKey] as? Error {
+                    lines.append("\(nextIndent)Underlying: \(formatError(underlying, depth: depth + 1))")
+                }
+                if let partials = ckError.partialErrorsByItemID, !partials.isEmpty {
+                    let sorted =
+                        partials
+                        .map {
+                            (
+                                key: itemIDDescription($0.key),
+                                raw: String(describing: $0.key.base),
+                                error: $0.value
+                            )
+                        }
+                        .sorted { ($0.key, $0.raw) < ($1.key, $1.raw) }
+                    for item in sorted {
+                        lines.append("\(nextIndent)- \(item.key): \(formatError(item.error, depth: depth + 1))")
+                    }
+                }
+            }
+        } else {
+            let nsError = error as NSError
+            lines.append("\(nsError.domain) (\(nsError.code)): \(nsError.localizedDescription)")
+            if depth < maxDepth, let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+                lines.append("\(nextIndent)Underlying: \(formatError(underlying, depth: depth + 1))")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static func formatDatabaseChangeFailures(
+        failedZoneSaves: [(zoneName: String, error: Error)],
+        failedZoneDeletes: [(zoneName: String, error: Error)]
+    ) -> String? {
+        var lines: [String] = []
+        for failure in failedZoneSaves.sorted(by: { $0.zoneName < $1.zoneName }) {
+            lines.append("Save zone \(failure.zoneName): \(formatError(failure.error))")
+        }
+        for failure in failedZoneDeletes.sorted(by: { $0.zoneName < $1.zoneName }) {
+            lines.append("Delete zone \(failure.zoneName): \(formatError(failure.error))")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    static func formatSyncError(caught: Error, databaseFailures: String?) -> String {
+        let primary = formatError(caught)
+        if let databaseFailures {
+            return "\(primary)\n\(databaseFailures)"
+        }
+        return primary
+    }
+
+    private static func itemIDDescription(_ key: AnyHashable) -> String {
+        switch key.base {
+        case let recordID as CKRecord.ID:
+            return "\(recordID.zoneID.zoneName)/\(recordID.recordName)"
+        case let zoneID as CKRecordZone.ID:
+            return zoneID.zoneName
+        default:
+            return String(describing: key.base)
+        }
+    }
+
+    private static func errorCodeName(_ code: CKError.Code) -> String {
+        switch code {
+        case .internalError: "internalError"
+        case .partialFailure: "partialFailure"
+        case .networkUnavailable: "networkUnavailable"
+        case .networkFailure: "networkFailure"
+        case .badContainer: "badContainer"
+        case .serviceUnavailable: "serviceUnavailable"
+        case .requestRateLimited: "requestRateLimited"
+        case .missingEntitlement: "missingEntitlement"
+        case .notAuthenticated: "notAuthenticated"
+        case .permissionFailure: "permissionFailure"
+        case .unknownItem: "unknownItem"
+        case .invalidArguments: "invalidArguments"
+        case .resultsTruncated: "resultsTruncated"
+        case .serverRecordChanged: "serverRecordChanged"
+        case .serverRejectedRequest: "serverRejectedRequest"
+        case .assetFileNotFound: "assetFileNotFound"
+        case .assetFileModified: "assetFileModified"
+        case .incompatibleVersion: "incompatibleVersion"
+        case .constraintViolation: "constraintViolation"
+        case .operationCancelled: "operationCancelled"
+        case .changeTokenExpired: "changeTokenExpired"
+        case .batchRequestFailed: "batchRequestFailed"
+        case .zoneBusy: "zoneBusy"
+        case .badDatabase: "badDatabase"
+        case .quotaExceeded: "quotaExceeded"
+        case .zoneNotFound: "zoneNotFound"
+        case .limitExceeded: "limitExceeded"
+        case .userDeletedZone: "userDeletedZone"
+        case .tooManyParticipants: "tooManyParticipants"
+        case .alreadyShared: "alreadyShared"
+        case .referenceViolation: "referenceViolation"
+        case .managedAccountRestricted: "managedAccountRestricted"
+        case .participantMayNeedVerification: "participantMayNeedVerification"
+        case .participantAlreadyInvited: "participantAlreadyInvited"
+        case .serverResponseLost: "serverResponseLost"
+        case .assetNotAvailable: "assetNotAvailable"
+        case .accountTemporarilyUnavailable: "accountTemporarilyUnavailable"
+        @unknown default: "unknown(\(code.rawValue))"
+        }
     }
 
     /// Whether this process is signed with the iCloud (CloudKit) entitlement.

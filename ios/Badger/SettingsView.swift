@@ -8,6 +8,7 @@ struct SettingsView: View {
     @Bindable var settings: SettingsViewModel
     let refresh: () async -> Void
     @State private var notifications: UNAuthorizationStatus?
+    @State private var copiedSyncError = false
     @FocusState private var targetFocused: Bool
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -41,6 +42,9 @@ struct SettingsView: View {
         .accessibilityIdentifier("screen.settings")
         .navigationTitle("Settings")
         .toolbarTitleDisplayMode(.inlineLarge)
+        .onChange(of: settings.syncProblem ?? settings.syncStatus.error) { _, _ in
+            copiedSyncError = false
+        }
         .task(id: scenePhase) { await loadNotifications() }
     }
 
@@ -96,9 +100,25 @@ struct SettingsView: View {
                     .flatRow()
             }
             if let problem = settings.syncProblem ?? settings.syncStatus.error {
-                Banner(message: problem, systemImage: "exclamationmark.icloud", tone: .warning)
-                    .accessibilityIdentifier("settings.syncProblem")
-                    .flatRow(separator: false)
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    Banner(message: problem, systemImage: "exclamationmark.icloud", tone: .warning)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("settings.syncProblem")
+                    HStack {
+                        Button {
+                            UIPasteboard.general.string = problem
+                            copiedSyncError = true
+                        } label: {
+                            Label(
+                                copiedSyncError ? "Copied" : "Copy",
+                                systemImage: copiedSyncError ? "checkmark" : "doc.on.doc")
+                        }
+                        .buttonStyle(.compactBordered)
+                        .accessibilityIdentifier("settings.copySyncError")
+                        Spacer(minLength: 0)
+                    }
+                }
+                .flatRow(separator: false)
             }
             HStack {
                 Button {

@@ -28,6 +28,9 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     /// Temporary `bodyAsset` files written for this call's saves.
     private var spilledFiles: [URL] = []
     private var response = SyncResponse()
+    private var subscriptionEnsured = false
+    private var subscriptionGeneration = 0
+    private var subscriptionTask: Task<Void, Error>?
 
     public init(zoneName: String) {
         codec = RecordCodec(zoneName: zoneName)
@@ -89,7 +92,59 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         } else {
             result.stateSerialization = request.stateSerialization
         }
+        // Best-effort after fetch/send so a subscription error never blocks data sync, and an
+        // `.accountChange` during `fetchChanges()` re-subscribes on the same pass.
+        try? await ensureSubscription()
         return result
+    }
+
+    public func ensureSubscription() async throws {
+        if subscriptionEnsured { return }
+        if let task = subscriptionTask {
+            return try await task.value
+        }
+        let generation = subscriptionGeneration
+        let task = Task {
+            try await self.performEnsureSubscription(generation: generation)
+        }
+        subscriptionTask = task
+        return try await task.value
+    }
+
+    private func performEnsureSubscription(generation: Int) async throws {
+        defer {
+            if generation == subscriptionGeneration { subscriptionTask = nil }
+        }
+        let status = await accountStatus()
+        guard status == .available else { throw TransportError.unavailable(status) }
+        let database = CKContainer(identifier: BadgerCloudKit.containerIdentifier).privateCloudDatabase
+        let desired = Self.makeDatabaseSubscription()
+        do {
+            let existing = try await database.subscription(for: desired.subscriptionID)
+            if existing.notificationInfo?.shouldSendContentAvailable == true {
+                if generation == subscriptionGeneration { subscriptionEnsured = true }
+                return
+            }
+        } catch let error as CKError where error.code == .unknownItem {
+            // Not registered yet; create it below.
+        } catch {
+            throw TransportError.failed(error.localizedDescription)
+        }
+        do {
+            _ = try await database.save(desired)
+            if generation == subscriptionGeneration { subscriptionEnsured = true }
+        } catch {
+            throw TransportError.failed(error.localizedDescription)
+        }
+    }
+
+    /// Builds the silent private-database subscription covering all record types in custom zones.
+    public static func makeDatabaseSubscription() -> CKDatabaseSubscription {
+        let subscription = CKDatabaseSubscription(subscriptionID: BadgerCloudKit.databaseSubscriptionID)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        return subscription
     }
 
     private func engine(for serialization: String?) throws -> CKSyncEngine {
@@ -104,6 +159,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         let database = CKContainer(identifier: BadgerCloudKit.containerIdentifier).privateCloudDatabase
         var configuration = CKSyncEngine.Configuration(database: database, stateSerialization: state, delegate: self)
         configuration.automaticallySync = false
+        configuration.subscriptionID = BadgerCloudKit.databaseSubscriptionID
         let engine = CKSyncEngine(configuration)
         if state == nil {
             engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: codec.zoneID))])
@@ -121,6 +177,9 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             latestState = update.stateSerialization
         case .accountChange:
             cache.removeAll()
+            subscriptionEnsured = false
+            subscriptionGeneration &+= 1
+            subscriptionTask = nil
             response.zoneReset = true
         case .fetchedDatabaseChanges(let changes):
             if changes.deletions.contains(where: { $0.zoneID == codec.zoneID }) {

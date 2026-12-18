@@ -18,9 +18,24 @@ public actor FakeCloudKitServer {
         }
     }
 
+    public struct StoredSubscription: Equatable, Sendable {
+        public var id: String
+        public var recordType: String?
+        public var shouldSendContentAvailable: Bool
+
+        public init(id: String, recordType: String? = nil, shouldSendContentAvailable: Bool = true) {
+            self.id = id
+            self.recordType = recordType
+            self.shouldSendContentAvailable = shouldSendContentAvailable
+        }
+    }
+
     var records: [RecordRef: Stored] = [:]
     /// Change log; a client's cursor is an index into it.
     var log: [Change] = []
+    public private(set) var subscriptions: [String: StoredSubscription] = [:]
+    public private(set) var subscriptionFetchCount = 0
+    public private(set) var subscriptionSaveCount = 0
     private var nextTag = 1
 
     public init() {}
@@ -37,6 +52,24 @@ public actor FakeCloudKitServer {
     public func remove(_ ref: RecordRef) {
         records[ref] = nil
         log.append(.delete(ref))
+    }
+
+    public func putSubscription(_ subscription: StoredSubscription) {
+        subscriptions[subscription.id] = subscription
+    }
+
+    public func removeSubscription(id: String) {
+        subscriptions[id] = nil
+    }
+
+    func fetchSubscription(id: String) -> StoredSubscription? {
+        subscriptionFetchCount += 1
+        return subscriptions[id]
+    }
+
+    func saveSubscription(_ subscription: StoredSubscription) {
+        subscriptionSaveCount += 1
+        subscriptions[subscription.id] = subscription
     }
 
     func store(_ record: SyncRecord) -> Int {
@@ -64,6 +97,11 @@ public actor FakeCloudKitTransport: CloudKitTransport {
     public var status: AccountStatus = .available
     /// Change tags this client has seen, like the live transport's cache of server records.
     private var knownTags: [RecordRef: Int] = [:]
+    private var subscriptionEnsured = false
+    private var subscriptionTask: Task<Void, Error>?
+    private(set) var subscriptionCoalescedCount = 0
+    private var nextSubscriptionSaveError: String?
+    private var beforeSubscriptionCheck: (@Sendable () async -> Void)?
 
     public init(server: FakeCloudKitServer = FakeCloudKitServer(), batchSize: Int = 400) {
         self.server = server
@@ -74,7 +112,47 @@ public actor FakeCloudKitTransport: CloudKitTransport {
         self.status = status
     }
 
+    public func setNextSubscriptionSaveError(_ message: String?) {
+        nextSubscriptionSaveError = message
+    }
+
+    public func setBeforeSubscriptionCheck(_ hook: (@Sendable () async -> Void)?) {
+        beforeSubscriptionCheck = hook
+    }
+
     public func accountStatus() async -> AccountStatus { status }
+
+    public func ensureSubscription() async throws {
+        if subscriptionEnsured { return }
+        if let task = subscriptionTask {
+            subscriptionCoalescedCount += 1
+            return try await task.value
+        }
+        let task = Task {
+            try await self.performEnsureSubscription()
+        }
+        subscriptionTask = task
+        return try await task.value
+    }
+
+    private func performEnsureSubscription() async throws {
+        defer { subscriptionTask = nil }
+        let status = await accountStatus()
+        guard status == .available else { throw TransportError.unavailable(status) }
+        await beforeSubscriptionCheck?()
+        let id = BadgerCloudKit.databaseSubscriptionID
+        if let existing = await server.fetchSubscription(id: id), existing.shouldSendContentAvailable {
+            subscriptionEnsured = true
+            return
+        }
+        if let message = nextSubscriptionSaveError {
+            nextSubscriptionSaveError = nil
+            throw TransportError.failed(message)
+        }
+        await server.saveSubscription(
+            FakeCloudKitServer.StoredSubscription(id: id, recordType: nil, shouldSendContentAvailable: true))
+        subscriptionEnsured = true
+    }
 
     public func sync(_ request: SyncRequest) async throws -> SyncResponse {
         guard status == .available else { throw TransportError.unavailable(status) }
@@ -122,6 +200,7 @@ public actor FakeCloudKitTransport: CloudKitTransport {
         }
 
         response.stateSerialization = try Self.encodeState(cursor)
+        try? await ensureSubscription()
         return response
     }
 

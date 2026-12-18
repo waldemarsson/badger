@@ -14,6 +14,8 @@ public enum BadgerCloudKit {
     public static let assetThresholdBytes = 500 * 1024
     /// `recordName` of the scratchpad and settings records.
     public static let singletonName = "singleton"
+    /// Stable ID of the silent private-database subscription that wakes devices on remote writes.
+    public static let databaseSubscriptionID = "badger-private-database"
 }
 
 public enum FieldKind: String, Sendable, Codable {

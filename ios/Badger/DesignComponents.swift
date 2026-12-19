@@ -283,6 +283,78 @@ struct ReminderStrip: View {
     }
 }
 
+/// Actions performed by the global bottom-right Quick Add FAB menu.
+struct QuickAddActions {
+    var newTask: () -> Void
+    var newNote: () -> Void
+}
+
+private struct QuickAddActionsKey: EnvironmentKey {
+    static let defaultValue = QuickAddActions(newTask: {}, newNote: {})
+}
+
+extension EnvironmentValues {
+    var quickAddActions: QuickAddActions {
+        get { self[QuickAddActionsKey.self] }
+        set { self[QuickAddActionsKey.self] = newValue }
+    }
+}
+
+/// Circular bottom-right `+` FAB that opens a native Menu with New Task and New Note.
+struct QuickAddFAB: View {
+    @Environment(\.quickAddActions) private var actions
+
+    var body: some View {
+        Menu {
+            Button(action: actions.newTask) {
+                Label("New Task", systemImage: "checkmark.circle")
+            }
+            .accessibilityIdentifier("quickAdd.newTask")
+            Button(action: actions.newNote) {
+                Label("New Note", systemImage: "note.text")
+            }
+            .accessibilityIdentifier("quickAdd.newNote")
+        } label: {
+            Image(systemName: "plus")
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(Color.theme.onAccent)
+                .frame(width: 54, height: 54)
+                .background(Color.theme.accent, in: .circle)
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
+                .contentShape(.circle)
+        }
+        .accessibilityLabel("Quick add")
+        .accessibilityIdentifier("quickAdd.button")
+    }
+}
+
+/// Shared bottom overlay on primary tabs: keeps the Quick Add FAB anchored above the tab bar and
+/// shifts it cleanly above `UndoToast` whenever a completion undo banner is showing. Uses an
+/// overlay with explicit list bottom margin rather than `.safeAreaInset` on `List`, avoiding
+/// dynamic `UICollectionView` inset relayouts during keyboard, menu, and dialog transitions.
+struct TabBottomOverlay: View {
+    /// Bottom scroll clearance so the last list row can scroll completely above the 54 pt FAB.
+    static let scrollClearance: CGFloat = 76
+
+    var pendingUndo: PendingUndo?
+    var undo: (() async -> Void)?
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: Spacing.sm) {
+            HStack {
+                Spacer(minLength: 0)
+                QuickAddFAB()
+                    .padding(.trailing, Spacing.md)
+            }
+            if let undo {
+                UndoToast(pending: pendingUndo, undo: undo)
+            }
+        }
+        .padding(.bottom, 12)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+}
+
 extension View {
     /// An edge-to-edge row on `bg` with the screen inset (flat hairline list).
     func flatRow(top: CGFloat = Spacing.rowY, bottom: CGFloat = Spacing.rowY, separator: Bool = true) -> some View {

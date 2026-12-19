@@ -9,9 +9,11 @@ final class SmokeUITests: LocalUITestCase {
         let app = launchSample()
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
         XCTAssertFalse(app.buttons["today.settings"].exists, "Settings gear still on Today")
+        XCTAssertFalse(app.buttons["today.add"].exists, "Duplicate + still on Today")
         XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")
         XCTAssertFalse(app.staticTexts["today.hours.sync"].exists, "Hours sync row still on Today")
         XCTAssertFalse(tab(app, "tab.more").exists, "More tab still present")
+        XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB missing on Today")
 
         let invoice = app.buttons["task.complete.Send the invoice"]
         XCTAssertTrue(appears(invoice))
@@ -20,13 +22,31 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(app.buttons["reminders.more"].exists, "strip shows more than two rows")
         invoice.tap()
         XCTAssertTrue(appears(app.buttons["undo.button"]), "no Undo toast")
+        XCTAssertLessThanOrEqual(
+            app.buttons["quickAdd.button"].frame.maxY,
+            app.otherElements["undo.toast"].frame.minY + 1,
+            "Quick Add FAB overlaps UndoToast")
         app.buttons["undo.button"].tap()
         XCTAssertTrue(appears(app.buttons["task.complete.Send the invoice"]), "Undo failed")
 
-        app.buttons["today.add"].tap()
-        let field = app.textFields["today.addField"]
-        XCTAssertTrue(appears(field))
-        field.typeText("Pay rent\n")
+        // Global Quick Add FAB → New Task modal with Today default, date-only validation, and NLP phrase.
+        app.buttons["quickAdd.button"].tap()
+        let newTaskItem = app.buttons["quickAdd.newTask"]
+        XCTAssertTrue(appears(newTaskItem), "New Task menu item missing")
+        newTaskItem.tap()
+        let field = app.textFields["quickAdd.task.title"]
+        XCTAssertTrue(appears(field), "Quick Add Task modal did not open")
+        let preview = app.staticTexts["quickAdd.task.preview"]
+        XCTAssertTrue(preview.label.contains("Due today"), "Today default missing: \(preview.label)")
+        field.typeText("tomorrow")
+        app.buttons["quickAdd.task.save"].tap()
+        XCTAssertTrue(
+            appears(app.staticTexts["quickAdd.task.error"]), "date-only input did not show error in modal")
+        field.clearAndType("Pay rent at 14")
+        XCTAssertTrue(wait(forLabel: preview, contains: "Today · 14:00"), preview.label)
+        XCTAssertTrue(preview.label.contains("Reminder at due time"), preview.label)
+        app.buttons["quickAdd.task.save"].tap()
+        XCTAssertTrue(waitForAbsence(field), "Quick Add Task modal did not dismiss")
         XCTAssertTrue(appears(app.buttons["task.complete.Pay rent"]), "quick add failed")
 
         let checkbox = app.buttons["handover.checkbox.1"]
@@ -133,10 +153,16 @@ final class SmokeUITests: LocalUITestCase {
         let projects = row(app, "notes.folder.Projects")
         XCTAssertTrue(appears(projects), "folder not created")
 
-        // New note: opens in Edit; title and body autosave on Back.
-        app.buttons["notes.newNote"].tap()
+        // New note via global Quick Add FAB: opens in Edit; FAB hides in NoteDetailView.
+        XCTAssertFalse(app.buttons["notes.newNote"].exists, "Duplicate toolbar + still on Notes")
+        XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB missing on Notes")
+        app.buttons["quickAdd.button"].tap()
+        let newNoteItem = app.buttons["quickAdd.newNote"]
+        XCTAssertTrue(appears(newNoteItem), "New Note menu item missing")
+        newNoteItem.tap()
         let title = app.textFields["note.title"]
         XCTAssertTrue(appears(title), "new note not pushed")
+        XCTAssertFalse(app.buttons["quickAdd.button"].exists, "Quick Add FAB visible inside NoteDetailView")
         XCTAssertEqual(title.value as? String, "Untitled")
         title.clearAndType("Smoke note\n")
         let editor = textInput(app, "note.editor")
@@ -149,6 +175,7 @@ final class SmokeUITests: LocalUITestCase {
         goBack(app)
         let smoke = row(app, "notes.note.Smoke note")
         XCTAssertTrue(appears(smoke), "renamed note not in the tree")
+        XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB did not return after Back")
         XCTAssertTrue(smoke.staticTexts["Call Ana"].exists, "body not autosaved on Back")
 
         // Pin, move into Projects, duplicate, delete the copy.
@@ -163,7 +190,9 @@ final class SmokeUITests: LocalUITestCase {
         let copy = row(app, "notes.note.Smoke note (2)")
         XCTAssertTrue(appears(copy), "duplicate failed")
         menu(app, copy, "Delete")
-        app.buttons["notes.confirmDelete"].firstMatch.tap()
+        let confirmDelete = app.buttons["notes.confirmDelete"].firstMatch
+        XCTAssertTrue(appears(confirmDelete), "no delete confirmation")
+        confirmDelete.tap()
         XCTAssertTrue(waitForAbsence(copy), "delete failed")
         menu(app, projects, "Rename")
         XCTAssertTrue(appears(name))
@@ -297,6 +326,7 @@ final class SmokeUITests: LocalUITestCase {
         for name in ["today", "tasks", "notes", "settings", "search"] {
             open(app, tab: name)
             XCTAssertFalse(app.buttons["toolbar.scratchpad"].exists, "Scratchpad still on \(name)")
+            XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB missing on \(name)")
         }
 
         // The task row's linked note shows its title and opens it.
@@ -349,7 +379,29 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(app.staticTexts["tasks.group.overdue"].exists, "Overdue group missing")
         let add = app.textFields["tasks.addField"]
         add.tap()
-        add.typeText("Buy milk\n")
+        add.typeText("Call Martin on Sunday")
+        let hint = app.staticTexts["tasks.addHint"]
+        XCTAssertTrue(appears(hint), "NLP live preview missing")
+        XCTAssertTrue(wait(forLabel: hint, contains: "Sun 15 Nov"), hint.label)
+        add.typeText("\n")
+        let callMartin = app.buttons["task.complete.Call Martin"]
+        scroll(app, to: callMartin)
+
+        for _ in 0..<4 where !add.isHittable { app.swipeDown() }
+        add.tap()
+        add.typeText("Standup tomorrow at 9")
+        XCTAssertTrue(wait(forLabel: hint, contains: "Tomorrow · 09:00"), hint.label)
+        XCTAssertTrue(hint.label.contains("Reminder at due time"), hint.label)
+        add.typeText("\n")
+        let standup = app.buttons["task.complete.Standup"]
+        scroll(app, to: standup)
+        XCTAssertTrue(app.otherElements["task.reminder.Standup"].exists, "due-time reminder not created")
+
+        for _ in 0..<4 where !add.isHittable { app.swipeDown() }
+        add.tap()
+        add.typeText("Buy milk")
+        XCTAssertTrue(wait(forLabel: hint, contains: "No due date"), hint.label)
+        add.typeText("\n")
         let milk = app.buttons["task.complete.Buy milk"]
         scroll(app, to: milk)
         XCTAssertTrue(app.staticTexts["tasks.group.none"].exists, "No date group missing")
@@ -387,8 +439,17 @@ final class SmokeUITests: LocalUITestCase {
         // Its preset fired at 09:00, before now, so it is done and the row shows no bell; a sent
         // reminder shows as a glyph only.
         XCTAssertFalse(element(app, "task.reminder.Plan the offsite").exists, "done reminder shown as a glyph")
-        XCTAssertEqual(app.images["task.reminder.Review pull request"].label, "Reminder sent")
 
+        // Editing moved offsite up into Today, where a full swipe overshoots past the navigation bar.
+        let list = app.collectionViews["screen.tasks"]
+        let navBottom = app.navigationBars["Tasks"].frame.maxY + 8
+        for _ in 0..<4 where offsite.exists && offsite.frame.minY < navBottom {
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(
+                    forDuration: 0.05,
+                    thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+        }
+        scroll(app, to: offsite)
         offsite.tap()
         XCTAssertTrue(appears(app.buttons["detail.save"]), "no detail sheet")
         let delete = app.buttons["detail.delete"]
@@ -399,7 +460,15 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "delete did not close the sheet")
         XCTAssertFalse(app.buttons["task.complete.Plan the offsite"].exists, "task not deleted")
 
-        // Complete with Undo, then reopen from Completed.
+        let reviewReminder = app.images["task.reminder.Review pull request"]
+        for _ in 0..<4 where !reviewReminder.exists { app.swipeDown() }
+        XCTAssertTrue(reviewReminder.exists, "sent reminder glyph missing")
+        XCTAssertEqual(reviewReminder.label, "Reminder sent")
+
+        // Complete with Undo, then expand Completed and check horizontal alignment against ongoing rows.
+        let ongoingCheckbox = app.buttons["task.complete.Water the plants"]
+        scroll(app, to: ongoingCheckbox)
+        let ongoingMinX = ongoingCheckbox.frame.minX
         scroll(app, to: milk)
         milk.tap()
         XCTAssertTrue(appears(app.staticTexts["undo.message"]), "no Undo toast")
@@ -409,6 +478,7 @@ final class SmokeUITests: LocalUITestCase {
         completed.tap()
         let reopen = app.buttons["task.reopen.Renew passport"]
         scroll(app, to: reopen)
+        XCTAssertEqual(reopen.frame.minX, ongoingMinX, accuracy: 1, "completed task checkbox not aligned")
         reopen.tap()
         XCTAssertTrue(waitForAbsence(reopen), "reopen failed")
         XCTAssertTrue(waitFor(completed, label: "Completed (1)"), "reopened task still in Completed")
@@ -441,6 +511,12 @@ final class SmokeUITests: LocalUITestCase {
     private func wait(for element: XCUIElement, contains text: String) -> Bool {
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value CONTAINS %@", text), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: Self.patience) == .completed
+    }
+
+    private func wait(forLabel element: XCUIElement, contains text: String) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
         return XCTWaiter().wait(for: [expectation], timeout: Self.patience) == .completed
     }
 }

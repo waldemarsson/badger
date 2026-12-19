@@ -32,6 +32,10 @@ struct SearchView: View {
             .accessibilityIdentifier("screen.search")
             .navigationTitle("Search")
             .toolbarTitleDisplayMode(.inlineLarge)
+            .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+            .overlay(alignment: .bottom) {
+                TabBottomOverlay()
+            }
             // Always shown: the collapsing drawer hid it after a tab switch.
             .searchable(
                 text: $search.query, placement: .navigationBarDrawer(displayMode: .always),

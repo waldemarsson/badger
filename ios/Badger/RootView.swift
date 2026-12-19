@@ -8,6 +8,7 @@ struct RootView: View {
     /// Opens the store once (shared with background launches); Retry reopens it directly.
     let open: () async -> Void
     @State private var nav = AppNavigator()
+    @State private var quickAddTask: QuickAddDraft?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -76,6 +77,24 @@ struct RootView: View {
             .accessibilityIdentifier(AppTab.search.accessibilityIdentifier)
         }
         .tint(Color.theme.accent)
+        .environment(
+            \.quickAddActions,
+            QuickAddActions(
+                newTask: {
+                    quickAddTask = QuickAddDraft(defaultDueDate: nav.selection == .today ? tasks.now.date : nil)
+                },
+                newNote: {
+                    Task {
+                        if let note = await notes.createNote(in: nil) {
+                            nav.showNote(NoteRoute(id: note.id, mode: .edit))
+                        }
+                    }
+                }
+            )
+        )
+        .sheet(item: $quickAddTask) { draft in
+            QuickAddTaskSheet(tasks: tasks, defaultDueDate: draft.defaultDueDate)
+        }
     }
 
     private func showAllTasks() {
@@ -94,6 +113,12 @@ struct RootView: View {
         case .dark: .dark
         }
     }
+}
+
+/// Identifies a fresh Quick Add Task sheet presentation with its opening tab's default due date.
+private struct QuickAddDraft: Identifiable {
+    let id = UUID()
+    let defaultDueDate: LocalDate?
 }
 
 /// A note pushed on a tab's stack; a new note opens in Edit.

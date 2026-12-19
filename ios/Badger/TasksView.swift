@@ -9,6 +9,7 @@ struct TasksView: View {
     let sync: () async -> Void
     @Environment(AppNavigator.self) private var nav
     @State private var newTitle = ""
+    @State private var quickAddError: String?
     @State private var editing: TaskItem?
     @State private var showCompleted = false
     @FocusState private var addFocused: Bool
@@ -48,9 +49,11 @@ struct TasksView: View {
             .navigationSubtitle(eyebrow)
             .toolbarTitleDisplayMode(.inlineLarge)
             .refreshable { await sync() }
-            .safeAreaInset(edge: .bottom) {
-                UndoToast(pending: tasks.pendingUndo, undo: tasks.undo)
+            .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+            .overlay(alignment: .bottom) {
+                TabBottomOverlay(pendingUndo: tasks.pendingUndo, undo: tasks.undo)
             }
+            .onChange(of: newTitle) { _, _ in quickAddError = nil }
             .sheet(item: $editing) { task in
                 TaskDetailView(tasks: tasks, taskId: task.id)
             }
@@ -105,20 +108,33 @@ struct TasksView: View {
                         addFocused ? Color.theme.accent : Color.theme.controlBorder, lineWidth: addFocused ? 1.5 : 1)
             )
             if !newTitle.isEmpty {
-                HStack(spacing: Spacing.xs) {
-                    Image(systemName: "calendar")
-                    Text(dueHint)
-                    Spacer(minLength: Spacing.sm)
-                    Text("return to add").foregroundStyle(Color.theme.ink3)
-                }
-                .font(.theme.footnote)
-                .foregroundStyle(Color.theme.ink2)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("tasks.addHint")
+                let plan = quickAddPlan
+                QuickAddPreview(
+                    dueDate: plan.dueDate,
+                    dueTime: plan.dueTime,
+                    hasDueReminder: !plan.reminders.isEmpty,
+                    repeatLabel: plan.repeatLabel,
+                    matchedPhrase: plan.matchedPhrase,
+                    fallbackLabel: dueHint,
+                    now: tasks.now,
+                    showReturnHint: true,
+                    identifier: "tasks.addHint")
             }
-            ErrorText(message: tasks.errorMessage, identifier: "tasks.error")
+            ErrorText(message: quickAddError ?? tasks.errorMessage, identifier: "tasks.error")
         }
         .flatRow(top: Spacing.xs, bottom: Spacing.sm, separator: false)
+    }
+
+    private var scopeFallbackDate: LocalDate? {
+        switch tasks.scope {
+        case .today: tasks.now.date
+        case .tomorrow: tasks.now.date.adding(days: 1)
+        case .all, .week: nil
+        }
+    }
+
+    private var quickAddPlan: TimePhrases.QuickAddPlan {
+        TimePhrases.planQuickAdd(newTitle, now: tasks.now, fallbackDueDate: scopeFallbackDate)
     }
 
     private var dueHint: String {
@@ -158,32 +174,50 @@ struct TasksView: View {
         let completed = tasks.completed.thisWeek + tasks.completed.older
         if !completed.isEmpty {
             Section {
-                DisclosureGroup(isExpanded: $showCompleted) {
+                Button {
+                    showCompleted.toggle()
+                } label: {
+                    HStack {
+                        Text("Completed (\(completed.count))")
+                            .font(.theme.body.weight(.semibold))
+                            .foregroundStyle(Color.theme.ink2)
+                        Spacer(minLength: Spacing.sm)
+                        Image(systemName: showCompleted ? "chevron.down" : "chevron.right")
+                            .font(.caption.bold())
+                            .foregroundStyle(Color.theme.ink2)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: HitTarget.minimum)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showCompleted ? "expanded" : "collapsed")
+                .accessibilityIdentifier("tasks.completed")
+                .flatRow(top: 0, bottom: 0)
+                if showCompleted {
                     ForEach(completed) { task in
                         row(task, in: .done) { Task { await tasks.reopen(task) } }
                     }
-                } label: {
-                    Text("Completed (\(completed.count))")
-                        .font(.theme.body.weight(.semibold))
-                        .foregroundStyle(Color.theme.ink2)
                 }
-                .tint(Color.theme.ink2)
-                .accessibilityIdentifier("tasks.completed")
-                .flatRow()
             }
         }
     }
 
-    /// Plain title; due today or tomorrow when that scope is showing.
+    /// Natural-language quick add; falls back to the active scope's due date when no phrase matches.
     private func add() {
-        let day: LocalDate? =
-            switch tasks.scope {
-            case .today: tasks.now.date
-            case .tomorrow: tasks.now.date.adding(days: 1)
-            case .all, .week: nil
-            }
-        let input = TaskInput(title: newTitle, dueDate: day?.description)
-        if tasks.problem(with: input) == nil { newTitle = "" }
-        Task { await tasks.create(input) }
+        let plan = quickAddPlan
+        if let problem = plan.validationError {
+            quickAddError = problem
+            return
+        }
+        let input = plan.taskInput
+        if let problem = tasks.problem(with: input) {
+            quickAddError = problem
+            return
+        }
+        newTitle = ""
+        quickAddError = nil
+        let reminders = plan.reminders
+        Task { await tasks.create(input, reminders: reminders) }
     }
 }

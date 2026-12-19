@@ -2,14 +2,12 @@ import BadgerCore
 import SwiftUI
 
 /// Today, top to bottom (DESIGN-CONTRACT §4): sent reminders, Needs attention, the incoming (or a
-/// past) handover, today's handover and Hours. The gear pushes Settings.
+/// past) handover and today's handover.
 struct TodayView: View {
     let store: AppStore
     let today: TodayViewModel
     let tasks: TasksViewModel
-    let settings: SettingsViewModel
     let sync: () async -> Void
-    let refresh: () async -> Void
     let showAllTasks: () -> Void
     @State private var adding = false
     @State private var newTitle = ""
@@ -29,7 +27,6 @@ struct TodayView: View {
                 attentionSection
                 handoverSection
                 TodayHandoverEditor(today: today)
-                HoursSection(settings: settings, now: today.now)
             }
             .flatList()
             .accessibilityIdentifier("screen.today")
@@ -37,18 +34,6 @@ struct TodayView: View {
             .navigationTitle("Today")
             .navigationSubtitle(TaskLists.formatDay(today.now.date.description, now: today.now))
             .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ScratchpadButton() }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SettingsView(settings: settings, refresh: refresh)
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Settings")
-                    .accessibilityIdentifier("today.settings")
-                }
-            }
             .refreshable { await sync() }
             .safeAreaInset(edge: .bottom) {
                 UndoToast(pending: today.pendingUndo, undo: today.undo)
@@ -230,53 +215,6 @@ struct TodayView: View {
                 .disabled(!today.canShowNewer)
                 .accessibilityIdentifier("handover.newer")
         }
-    }
-}
-
-/// The synced daily hours target and how iCloud Sync is doing. Never at the top of Today.
-private struct HoursSection: View {
-    let settings: SettingsViewModel
-    let now: LocalDateTime
-
-    var body: some View {
-        Section {
-            HStack {
-                Text("Daily target").font(.theme.body).foregroundStyle(Color.theme.ink)
-                Spacer()
-                Text(target)
-                    .font(.theme.body.weight(.semibold))
-                    .foregroundStyle(Color.theme.ink)
-                    .accessibilityIdentifier("today.hours.target")
-            }
-            .flatRow()
-            Label(syncLine, systemImage: syncIcon)
-                .font(.theme.footnote)
-                .foregroundStyle(Color.theme.ink2)
-                .accessibilityIdentifier("today.hours.sync")
-                .flatRow()
-        } header: {
-            SectionHeader(title: "Hours", tone: .success)
-        }
-    }
-
-    private var target: String {
-        let text = settings.dailyTargetText
-        return Double(text.replacing(",", with: ".")) == 0 ? "Off" : "\(text) h"
-    }
-
-    private var syncLine: String {
-        let status = settings.syncStatus
-        guard status.enabled else { return "iCloud Sync is off" }
-        if status.label == "Synced", let last = status.lastSyncAt, let date = try? Date(last, strategy: .iso8601) {
-            return "Synced \(date.formatted(.relative(presentation: .named)))"
-        }
-        return "iCloud Sync · \(status.label)"
-    }
-
-    private var syncIcon: String {
-        let status = settings.syncStatus
-        if !status.enabled { return "icloud.slash" }
-        return status.label == "Needs attention" ? "exclamationmark.icloud" : "checkmark.icloud"
     }
 }
 

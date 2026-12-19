@@ -3,11 +3,15 @@ import XCTest
 /// PR smoke journeys (in `BadgerCI`). Each test is one cold launch; logic is covered in `BadgerCore`.
 final class SmokeUITests: LocalUITestCase {
     /// Today (reminders strip, complete + Undo, quick add, handover checkboxes, history, dismiss,
-    /// autosaved handover, Hours), Settings pushed from Today's gear (theme, daily target validation,
-    /// iCloud Sync off, notification status), then More › Settings.
+    /// autosaved handover, no gear or Hours section), then Settings tab (theme, daily target
+    /// validation & persistence, iCloud Sync off, notification status).
     func testTodayAndSettingsJourney() {
         let app = launchSample()
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
+        XCTAssertFalse(app.buttons["today.settings"].exists, "Settings gear still on Today")
+        XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")
+        XCTAssertFalse(app.staticTexts["today.hours.sync"].exists, "Hours sync row still on Today")
+        XCTAssertFalse(tab(app, "tab.more").exists, "More tab still present")
 
         let invoice = app.buttons["task.complete.Send the invoice"]
         XCTAssertTrue(appears(invoice))
@@ -50,8 +54,7 @@ final class SmokeUITests: LocalUITestCase {
         editor.typeText("Ship it")
         // Scrolling hides the keyboard; leaving the field (and the screen) saves the draft.
         app.swipeDown()
-        for _ in 0..<6 where !app.buttons["today.settings"].isHittable { app.swipeDown() }
-        openSettingsFromToday(app)
+        open(app, tab: "settings")
 
         let theme = app.segmentedControls["settings.theme"]
         XCTAssertTrue(appears(theme))
@@ -77,19 +80,14 @@ final class SmokeUITests: LocalUITestCase {
         let notificationStatus = app.staticTexts["settings.notificationStatus"]
         scroll(app, to: notificationStatus)
 
-        goBack(app)
-        XCTAssertTrue(appears(app.buttons["today.settings"]), "back did not return to Today")
+        open(app, tab: "today")
         scroll(app, to: editor)
         XCTAssertEqual(editor.value as? String, "Ship it", "handover not autosaved")
-        let hours = app.staticTexts["today.hours.target"]
-        scroll(app, to: hours)
-        XCTAssertEqual(hours.label, "7.5 h", "Hours does not show the synced target")
+        XCTAssertFalse(app.buttons["today.settings"].exists, "Settings gear still on Today")
+        XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")
 
-        open(app, tab: "more")
-        app.buttons["more.settings"].tap()
-        XCTAssertTrue(appears(app.collectionViews["screen.settings"]), "More › Settings not pushed")
-        goBack(app)
-        XCTAssertTrue(appears(app.buttons["more.settings"]), "back did not return to More")
+        open(app, tab: "settings")
+        XCTAssertEqual(target.value as? String, "7.5", "daily target did not persist across tab switch")
     }
 
     /// Notes (AC1): the tree in Mac order, expand/collapse, new folder and note, rename, pin, move,
@@ -99,7 +97,7 @@ final class SmokeUITests: LocalUITestCase {
     func testNotesJourney() {
         let app = launchSample()
         open(app, tab: "notes")
-        XCTAssertTrue(app.buttons["toolbar.scratchpad"].exists, "no Scratchpad on Notes")
+        XCTAssertFalse(app.buttons["toolbar.scratchpad"].exists, "Scratchpad still on Notes")
 
         let reading = row(app, "notes.note.Reading list")
         let clients = row(app, "notes.folder.Clients")
@@ -281,8 +279,7 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(lint.label.contains("Invalid JSON: line"), lint.label)
     }
 
-    /// Scratchpad on every tab (AC4): clear, type, persist across dismiss, JSON + Format, Copy, a
-    /// taken title kept the text, Save as note; Handover Save as note (and its duplicate error);
+    /// Handover Save as note (and its duplicate error); no Scratchpad button on any tab;
     /// the task row's linked note; Search (AC3): tag chips, note hits, task rows, empty state.
     func testSearchAndScratchpadJourney() {
         let app = launchSample()
@@ -297,61 +294,10 @@ final class SmokeUITests: LocalUITestCase {
         save.tap()
         XCTAssertTrue(appears(element(app, "handover.saveError")), "duplicate handover note not refused")
 
-        for name in ["today", "tasks", "more", "search", "notes"] {
+        for name in ["today", "tasks", "notes", "settings", "search"] {
             open(app, tab: name)
-            XCTAssertTrue(appears(app.buttons["toolbar.scratchpad"]), "no Scratchpad on \(name)")
+            XCTAssertFalse(app.buttons["toolbar.scratchpad"].exists, "Scratchpad still on \(name)")
         }
-
-        // Clear the seeded pad, type, dismiss, reopen from another tab.
-        open(app, tab: "tasks")
-        app.buttons["toolbar.scratchpad"].tap()
-        let pad = textInput(app, "scratchpad.editor")
-        XCTAssertTrue(appears(pad), "no scratchpad sheet")
-        app.buttons["scratchpad.clear"].tap()
-        app.buttons["scratchpad.confirmClear"].firstMatch.tap()
-        XCTAssertTrue(waitFor(pad, value: ""), "clear failed")
-        pad.tap()
-        pad.typeText("Draft idea")
-        app.buttons["scratchpad.done"].tap()
-        XCTAssertTrue(waitForAbsence(pad))
-        open(app, tab: "more")
-        app.buttons["toolbar.scratchpad"].tap()
-        XCTAssertTrue(appears(pad))
-        XCTAssertEqual(pad.value as? String, "Draft idea", "scratchpad not kept across dismiss")
-
-        // JSON: Format, Copy, a taken title keeps the text, then Save as note.
-        app.segmentedControls["scratchpad.kind"].buttons["JSON"].tap()
-        let json = textInput(app, "scratchpad.jsonEditor")
-        XCTAssertTrue(appears(json), "no JSON editor")
-        app.buttons["scratchpad.clear"].tap()
-        app.buttons["scratchpad.confirmClear"].firstMatch.tap()
-        json.tap()
-        json.typeText("{\"a\":1}")
-        app.buttons["scratchpad.format"].tap()
-        XCTAssertTrue(wait(for: json, contains: "\n  \"a\": 1\n"), "Format did not pretty-print")
-        app.buttons["scratchpad.copy"].tap()
-        XCTAssertTrue(waitFor(app.buttons["scratchpad.copy"], label: "Copied"))
-        app.buttons["scratchpad.saveAsNote"].tap()
-        let field = app.alerts.firstMatch.textFields.firstMatch
-        XCTAssertTrue(appears(field))
-        field.typeText("Reading list")
-        app.alerts.firstMatch.buttons["Save"].firstMatch.tap()
-        let error = element(app, "scratchpad.jsonError")
-        XCTAssertTrue(appears(error), "taken title not refused")
-        XCTAssertTrue(error.label.contains("already exists"), error.label)
-        XCTAssertTrue(json.exists && (json.value as? String ?? "").contains("\"a\": 1"), "text lost")
-        app.buttons["scratchpad.saveAsNote"].tap()
-        XCTAssertTrue(appears(field))
-        field.typeText("Pad JSON")
-        app.alerts.firstMatch.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(waitFor(app.textFields["note.title"], value: "Pad JSON"), "saved note not opened")
-        goBack(app)
-        open(app, tab: "today")
-        app.buttons["toolbar.scratchpad"].tap()
-        XCTAssertTrue(appears(json), "pad lost its JSON kind")
-        XCTAssertEqual(json.value as? String ?? "", "", "pad not emptied by Save as note")
-        app.buttons["scratchpad.done"].tap()
-        XCTAssertTrue(waitForAbsence(json))
 
         // The task row's linked note shows its title and opens it.
         open(app, tab: "tasks")
@@ -368,8 +314,8 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(app.buttons["search.tag.northwind"]), "no tag suggestions")
         let field2 = app.searchFields.firstMatch
         field2.tap()
-        field2.typeText("Pad JSON")
-        XCTAssertTrue(appears(app.buttons["search.hit.Pad JSON"]), "saved scratchpad note not indexed")
+        field2.typeText("Handover 2026-11-10")
+        XCTAssertTrue(appears(app.buttons["search.hit.Handover 2026-11-10"]), "saved handover note not indexed")
         field2.clearAndType("invoice")
         XCTAssertTrue(appears(element(app, "task.row.Send the invoice")), "no task hit")
         XCTAssertTrue(element(app, "search.tasks").exists)

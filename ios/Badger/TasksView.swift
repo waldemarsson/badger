@@ -47,9 +47,6 @@ struct TasksView: View {
             .navigationTitle("Tasks")
             .navigationSubtitle(eyebrow)
             .toolbarTitleDisplayMode(.inlineLarge)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ScratchpadButton() }
-            }
             .refreshable { await sync() }
             .safeAreaInset(edge: .bottom) {
                 UndoToast(pending: tasks.pendingUndo, undo: tasks.undo)

@@ -50,7 +50,6 @@ struct NotesView: View {
                     }
                     .accessibilityLabel("New note")
                     .accessibilityIdentifier("notes.newNote")
-                    ScratchpadButton()
                 }
             }
             .navigationDestination(for: NoteRoute.self) { route in

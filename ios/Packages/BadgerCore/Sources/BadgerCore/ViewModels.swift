@@ -101,6 +101,10 @@ public final class TodayViewModel {
         await run { try self.services.tasks.snoozeReminder(id: reminder.id, choice) }
     }
 
+    public func reschedule(_ task: TaskItem, _ choice: RescheduleChoice) async {
+        await run { try self.services.tasks.reschedule(id: task.id, choice) }
+    }
+
     public func dismiss(_ reminder: ReminderItem) async {
         await run { try self.services.tasks.dismissReminder(id: reminder.id) }
     }
@@ -311,6 +315,10 @@ public final class TasksViewModel {
 
     public func snooze(_ reminder: ReminderItem, _ choice: SnoozeChoice) async {
         await run { try self.services.tasks.snoozeReminder(id: reminder.id, choice) }
+    }
+
+    public func reschedule(_ task: TaskItem, _ choice: RescheduleChoice) async {
+        await run { try self.services.tasks.reschedule(id: task.id, choice) }
     }
 
     public func dismiss(_ reminder: ReminderItem) async {

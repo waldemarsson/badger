@@ -49,6 +49,111 @@ struct TaskListsTests {
         #expect(TaskLists.attentionCount(tasks, now: now) == 2)
     }
 
+    @Test func activeSnoozePausesOverdueAttention() {
+        func overdue(reminders: [ReminderItem], done: Bool = false) -> TaskItem {
+            TaskItem(id: 1, title: "Late", done: done, dueDate: "2026-11-10", reminders: reminders)
+        }
+        let future = ReminderItem(
+            id: 1, taskId: 1, offsetMinutes: 0, state: .pending, snoozedUntil: "2026-11-11T10:01:00.000")
+        let expired = ReminderItem(
+            id: 1, taskId: 1, offsetMinutes: 0, state: .pending, snoozedUntil: "2026-11-11T10:00:00.000")
+        let dismissed = ReminderItem(
+            id: 1, taskId: 1, offsetMinutes: 0, state: .dismissed, snoozedUntil: "2026-11-11T12:00:00.000")
+        let sent = ReminderItem(id: 2, taskId: 1, at: "2026-11-11T09:00:00.000", state: .sent)
+
+        #expect(TaskLists.hasActiveSnooze(overdue(reminders: [future]), now: now))
+        #expect(!TaskLists.needsAttention(overdue(reminders: [future]), now: now))
+        #expect(TaskLists.attentionCount([overdue(reminders: [future])], now: now) == 0)
+        #expect(TaskLists.scopeCounts([overdue(reminders: [future])], now: now).attention == 0)
+
+        // Snooze expired (<= now) or dismissed restores overdue attention.
+        #expect(!TaskLists.hasActiveSnooze(overdue(reminders: [expired]), now: now))
+        #expect(TaskLists.needsAttention(overdue(reminders: [expired]), now: now))
+        #expect(!TaskLists.hasActiveSnooze(overdue(reminders: [dismissed]), now: now))
+        #expect(TaskLists.needsAttention(overdue(reminders: [dismissed]), now: now))
+
+        // Another sent reminder keeps attention on even while one reminder is snoozed.
+        #expect(TaskLists.needsAttention(overdue(reminders: [future, sent]), now: now))
+
+        // Done tasks never count as actively snoozed or needing attention.
+        #expect(!TaskLists.hasActiveSnooze(overdue(reminders: [future], done: true), now: now))
+        #expect(!TaskLists.needsAttention(overdue(reminders: [future], done: true), now: now))
+    }
+
+    @Test func canRescheduleReminder() {
+        let atDue = ReminderItem(id: 1, taskId: 1, offsetMinutes: 0, state: .sent)
+        let early = ReminderItem(id: 2, taskId: 1, offsetMinutes: 15, state: .sent)
+        let custom = ReminderItem(id: 3, taskId: 1, at: "2026-11-11T09:30:00.000", state: .sent)
+
+        let overdue = task(1, due: "2026-11-10")
+        let future = task(2, due: "2026-11-12", time: "16:00")
+        let todayUntimed = task(3, due: "2026-11-11")
+        let undated = task(4)
+        let done = task(5, due: "2026-11-10", done: true)
+
+        #expect(TaskLists.canRescheduleReminder(overdue, atDue, now: now))
+        #expect(TaskLists.canRescheduleReminder(overdue, early, now: now))
+        #expect(TaskLists.canRescheduleReminder(overdue, custom, now: now))
+        #expect(TaskLists.canRescheduleReminder(future, atDue, now: now))
+        #expect(!TaskLists.canRescheduleReminder(future, early, now: now))
+        #expect(!TaskLists.canRescheduleReminder(todayUntimed, custom, now: now))
+        #expect(!TaskLists.canRescheduleReminder(undated, atDue, now: now))
+        #expect(!TaskLists.canRescheduleReminder(done, atDue, now: now))
+    }
+
+    @Test func rescheduleChoicesAndTargets() {
+        let at = instant("2026-11-11T10:00")
+        #expect(
+            RescheduleChoice.allCases.map(\.label)
+                == ["+1 hour", "Today", "Tomorrow", "This weekend", "Next week", "No date"])
+        #expect(RescheduleChoice.stripChoices(now: now) == [.inOneHour, .tomorrow, .weekend, .nextWeek])
+        // Saturday and Sunday omit This weekend.
+        #expect(RescheduleChoice.stripChoices(now: local("2026-11-14T10:00")) == [.inOneHour, .tomorrow, .nextWeek])
+        #expect(RescheduleChoice.stripChoices(now: local("2026-11-15T10:00")) == [.inOneHour, .tomorrow, .nextWeek])
+
+        let overdue = task(1, due: "2026-11-10", time: "14:30")
+        let dueTodayPast = task(2, due: "2026-11-11", time: "09:00")
+        #expect(
+            RescheduleChoice.rowChoices(for: overdue, now: now)
+                == [.inOneHour, .today, .tomorrow, .weekend, .nextWeek, .none])
+        #expect(
+            RescheduleChoice.rowChoices(for: dueTodayPast, now: now)
+                == [.inOneHour, .tomorrow, .weekend, .nextWeek, .none])
+
+        #expect(RescheduleChoice.inOneHour.hint(now: now) == "11:00")
+        #expect(RescheduleChoice.inOneHour.hint(now: local("2026-11-11T23:30")) == "Tomorrow 00:30")
+        #expect(RescheduleChoice.today.hint(now: now) == "Wed")
+        #expect(RescheduleChoice.tomorrow.hint(now: now) == "Thu 12 Nov")
+        #expect(RescheduleChoice.weekend.hint(now: now) == "Sat 14 Nov")
+        #expect(RescheduleChoice.nextWeek.hint(now: now) == "Mon 16 Nov")
+        #expect(RescheduleChoice.none.hint(now: now) == "")
+
+        let oneHour = RescheduleChoice.inOneHour.targetDue(for: overdue, now: now, instant: at)
+        #expect(oneHour.dueDate == "2026-11-11" && oneHour.dueTime == "11:00")
+        let today = RescheduleChoice.today.targetDue(for: overdue, now: now, instant: at)
+        #expect(today.dueDate == "2026-11-11" && today.dueTime == "14:30")
+        let tomorrow = RescheduleChoice.tomorrow.targetDue(for: overdue, now: now, instant: at)
+        #expect(tomorrow.dueDate == "2026-11-12" && tomorrow.dueTime == "14:30")
+        let weekend = RescheduleChoice.weekend.targetDue(for: overdue, now: now, instant: at)
+        #expect(weekend.dueDate == "2026-11-14" && weekend.dueTime == "14:30")
+        let nextWeek = RescheduleChoice.nextWeek.targetDue(for: overdue, now: now, instant: at)
+        #expect(nextWeek.dueDate == "2026-11-16" && nextWeek.dueTime == "14:30")
+        let none = RescheduleChoice.none.targetDue(for: overdue, now: now, instant: at)
+        #expect(none.dueDate == nil && none.dueTime == nil)
+
+        // Midnight rollover.
+        let late = local("2026-11-11T23:30")
+        let midnight = RescheduleChoice.inOneHour.targetDue(
+            for: overdue, now: late, instant: instant("2026-11-11T23:30"))
+        #expect(midnight.dueDate == "2026-11-12" && midnight.dueTime == "00:30")
+
+        // DST spring-forward gap in Pacific/Auckland (2026-09-27 02:00 jumps to 03:00).
+        let beforeDst = local("2026-09-27T01:30")
+        let afterDst = RescheduleChoice.inOneHour.targetDue(
+            for: overdue, now: beforeDst, instant: instant("2026-09-27T01:30"))
+        #expect(afterDst.dueDate == "2026-09-27" && afterDst.dueTime == "03:30")
+    }
+
     @Test func todayIncludesOverdueTodayAndSentReminders() {
         let tasks = [
             task(1, due: "2026-11-12"), task(2, due: "2026-11-20", sent: true), task(3, due: "2026-11-11"),

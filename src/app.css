@@ -1527,6 +1527,10 @@
     @apply inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-200;
   }
 
+  .task-row-action-text {
+    @apply inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-neutral-100;
+  }
+
   .task-row-action-on {
     @apply bg-slate-100 text-slate-700 dark:bg-neutral-800 dark:text-neutral-200;
   }
@@ -1771,7 +1775,7 @@
 
   /* Reminder toasts (sent task reminders, bottom right) */
   .reminder-toast {
-    @apply pointer-events-auto w-80 rounded-xl bg-white p-3 shadow-lg ring-1 ring-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:bg-neutral-900 dark:shadow-black/40 dark:ring-neutral-700;
+    @apply pointer-events-auto w-[22rem] rounded-xl bg-white p-3 shadow-lg ring-1 ring-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:bg-neutral-900 dark:shadow-black/40 dark:ring-neutral-700;
   }
 
   .reminder-toast-more {

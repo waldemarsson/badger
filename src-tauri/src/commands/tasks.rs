@@ -798,6 +798,60 @@ pub async fn inner_update_task(
     Ok(task)
 }
 
+/// Moves a task's due date/time atomically, reconciles relative reminders (dropping any
+/// snooze on moved reminders), and dismisses `sent` custom reminders while leaving pending
+/// future ones untouched. Clearing `due_date` clears repeat settings too; done tasks are
+/// returned unchanged.
+pub async fn inner_reschedule_task(
+    id: i64,
+    due_date: Option<&str>,
+    due_time: Option<&str>,
+    now: NaiveDateTime,
+    pool: &Pool<Sqlite>,
+) -> Result<Task, AppError> {
+    let (due_date, due_time) = clean_due(due_date, due_time)?;
+    let mut tx = pool.begin().await?;
+    let row = load_task_row(id, &mut tx).await?.ok_or_else(not_found)?;
+    if row.done {
+        let task = get_task_in(id, &mut tx).await?;
+        return Ok(task);
+    }
+    let ts = stamp_after(&row.updated_at);
+    if due_date.is_none() {
+        sqlx::query(
+            "UPDATE tasks SET DueDate = NULL, DueTime = NULL, Repeat = ?, \
+                 Weekdays = ?, MonthDay = ?, UpdatedAt = ? \
+             WHERE id = ?",
+        )
+        .bind(repeat_name(None))
+        .bind(weekdays_column(None))
+        .bind(month_day_column(None))
+        .bind(&ts)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query("UPDATE tasks SET DueDate = ?, DueTime = ?, UpdatedAt = ? WHERE id = ?")
+            .bind(&due_date)
+            .bind(&due_time)
+            .bind(&ts)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    reconcile_reminders(id, now, &mut tx).await?;
+    sqlx::query(
+        "UPDATE task_reminders SET State = 'dismissed', SnoozedUntil = NULL \
+         WHERE TaskId = ? AND At IS NOT NULL AND State = 'sent'",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    let task = get_task_in(id, &mut tx).await?;
+    tx.commit().await?;
+    Ok(task)
+}
+
 /// Done: a one-off task becomes done (its reminders are kept but suppressed); a repeating
 /// one moves its due to the next occurrence after max(due, now) and stays open, relative
 /// reminders re-arming for it; custom ones fire once, so a sent one is dismissed (its toast
@@ -1253,17 +1307,22 @@ async fn mark_sent(row: &PendingRow, pool: &Pool<Sqlite>) -> Result<bool, AppErr
     Ok(sent.is_some())
 }
 
-/// D10: open tasks that are past due (an earlier date, or today at a time that has come) or
-/// have a sent reminder. The dock badge and the nav count.
+/// D10: open tasks that have a sent reminder, or are past due (an earlier date, or today at
+/// a time that has come) without a pending reminder snoozed past `now`. The dock badge and
+/// the nav count.
 pub async fn inner_count_overdue(pool: &Pool<Sqlite>, now: NaiveDateTime) -> Result<i64, AppError> {
     let (n,): (i64,) = sqlx::query_as(
         "SELECT COUNT(*) FROM tasks t WHERE t.Done = 0 AND ( \
-             (t.DueDate IS NOT NULL AND (t.DueDate < ?1 \
-                 OR (t.DueDate = ?1 AND t.DueTime IS NOT NULL AND t.DueTime <= ?2))) \
-             OR EXISTS (SELECT 1 FROM task_reminders r WHERE r.TaskId = t.id AND r.State = 'sent'))",
+             EXISTS (SELECT 1 FROM task_reminders r WHERE r.TaskId = t.id AND r.State = 'sent') \
+             OR (t.DueDate IS NOT NULL AND (t.DueDate < ?1 \
+                 OR (t.DueDate = ?1 AND t.DueTime IS NOT NULL AND t.DueTime <= ?2)) \
+                 AND NOT EXISTS (SELECT 1 FROM task_reminders r \
+                     WHERE r.TaskId = t.id AND r.State = 'pending' \
+                     AND r.SnoozedUntil IS NOT NULL AND r.SnoozedUntil > ?3)))",
     )
     .bind(now.date().format(DATE_FORMAT).to_string())
     .bind(now.time().format(TIME_FORMAT).to_string())
+    .bind(format_timestamp(now))
     .fetch_one(pool)
     .await?;
     Ok(n)
@@ -1307,6 +1366,26 @@ pub async fn update_task(
     pool: State<'_, Pool<Sqlite>>,
 ) -> Result<Task, AppError> {
     let task = inner_update_task(id, &input, local_now(), pool.inner()).await?;
+    tasks_changed(&app, pool.inner()).await;
+    Ok(task)
+}
+
+#[tauri::command]
+pub async fn reschedule_task(
+    id: i64,
+    due_date: Option<String>,
+    due_time: Option<String>,
+    app: AppHandle,
+    pool: State<'_, Pool<Sqlite>>,
+) -> Result<Task, AppError> {
+    let task = inner_reschedule_task(
+        id,
+        due_date.as_deref(),
+        due_time.as_deref(),
+        local_now(),
+        pool.inner(),
+    )
+    .await?;
     tasks_changed(&app, pool.inner()).await;
     Ok(task)
 }

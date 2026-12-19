@@ -1,8 +1,20 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { Task } from '#lib/types.js';
-	import { completedLabel, needsAttention, scheduleInput, schedulePresets, taskChips, taskLink, type SchedulePreset } from '#lib/tasks.js';
-	import { deleteTask, updateTask } from '#lib/tasks-state.svelte.js';
+	import {
+		completedLabel,
+		formatDay,
+		isPastDue,
+		needsAttention,
+		rescheduleTarget,
+		scheduleDate,
+		schedulePresets,
+		taskChips,
+		taskLink,
+		ymd,
+		type SchedulePreset
+	} from '#lib/tasks.js';
+	import { deleteTask, rescheduleTask } from '#lib/tasks-state.svelte.js';
 	import ContextMenu, { type MenuItem } from '#lib/components/ContextMenu.svelte';
 	import TaskCheck from '#lib/components/TaskCheck.svelte';
 	import TaskChips from '#lib/components/TaskChips.svelte';
@@ -11,6 +23,7 @@
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import Clock from '@lucide/svelte/icons/clock';
 	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import Link from '@lucide/svelte/icons/link';
 	import PanelRight from '@lucide/svelte/icons/panel-right';
@@ -57,6 +70,8 @@
 	} = $props();
 
 	const chips = $derived(task.done ? [] : taskChips(task, now));
+	const overdue = $derived(!task.done && isPastDue(task, now));
+	const dueToday = $derived(!task.done && task.due_date === ymd(now));
 
 	// ── Menus ───────────────────────────────────────────────────────────────────
 
@@ -91,15 +106,29 @@
 	}
 
 	// ContextMenu calls onclose before an item's run, so items must not read `menu`.
-	const scheduleItems = $derived<MenuItem[]>(
-		schedulePresets(now).map((p) => ({
-			label: p.label,
-			icon: SCHEDULE_ICONS[p.key],
-			hint: p.hint,
-			separator: p.key === 'none',
-			run: () => void schedule(p.key)
-		}))
-	);
+	const scheduleItems = $derived.by<MenuItem[]>(() => {
+		const items: MenuItem[] = [];
+		if (overdue || dueToday) {
+			const target = rescheduleTarget('1h', task, now);
+			const hint = target.dueDate === ymd(now) ? (target.dueTime as string) : `${formatDay(target.dueDate, now)} ${target.dueTime}`;
+			items.push({
+				label: '+1 hour',
+				icon: Clock,
+				hint,
+				run: () => void reschedulePlusHour()
+			});
+		}
+		items.push(
+			...schedulePresets(now).map((p) => ({
+				label: p.label,
+				icon: SCHEDULE_ICONS[p.key],
+				hint: p.hint,
+				separator: p.key === 'none',
+				run: () => void schedule(p.key)
+			}))
+		);
+		return items;
+	});
 
 	const moreItems = $derived<MenuItem[]>([
 		{ label: task.done ? 'Mark as not done' : 'Complete', icon: CircleCheck, run: ontoggle },
@@ -118,12 +147,19 @@
 		}
 	}
 
+	/** Moves the due date/time to now + 60 min (minute-floored) through `reschedule_task`. */
+	async function reschedulePlusHour(): Promise<void> {
+		const target = rescheduleTarget('1h', task, new Date());
+		const after = keepfocus?.();
+		if (await act(() => rescheduleTask(task.id, target.dueDate, target.dueTime))) after?.();
+	}
+
 	/** Moves the due date only (the time stays); a preset on the current date writes nothing. */
 	async function schedule(preset: SchedulePreset): Promise<void> {
-		const input = scheduleInput(task, preset, new Date());
-		if (!input) return;
+		const date = scheduleDate(preset, new Date());
+		if (date === task.due_date) return;
 		const after = keepfocus?.();
-		if (await act(() => updateTask(task.id, input))) after?.();
+		if (await act(() => rescheduleTask(task.id, date, date ? task.due_time : null))) after?.();
 	}
 
 	async function remove(): Promise<void> {
@@ -168,6 +204,17 @@
 		<div class="task-row-actions" class:task-row-actions-open={menu !== null}>
 			{#if actions}
 				{@render actions(task)}
+			{/if}
+			{#if menus && overdue}
+				<button
+					type="button"
+					class="task-row-action-text"
+					title="Reschedule to tomorrow"
+					aria-label="Reschedule {task.title} to tomorrow"
+					onclick={() => void schedule('tomorrow')}
+				>
+					<Sunrise size={13} /> Tomorrow
+				</button>
 			{/if}
 			{#if menus && !task.done}
 				<button

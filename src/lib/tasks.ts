@@ -117,9 +117,21 @@ export function hasSentReminder(t: Pick<Task, 'done' | 'reminders'>): boolean {
 	return !t.done && t.reminders.some((r) => r.state === 'sent');
 }
 
-/** Counts toward the nav badge and the dock badge: past due or a sent reminder. */
+/** Local `YYYY-MM-DDTHH:MM:SS.mmm` (matches Rust's `TIMESTAMP_FORMAT`). */
+function timestampMs(d: Date): string {
+	return `${minuteStamp(d)}:${pad(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+}
+
+/** Open with a pending reminder snoozed past `now`. */
+export function hasActiveSnooze(t: Pick<Task, 'done' | 'reminders'>, now: Date): boolean {
+	if (t.done) return false;
+	const stamp = timestampMs(now);
+	return t.reminders.some((r) => r.state === 'pending' && r.snoozed_until !== null && r.snoozed_until > stamp);
+}
+
+/** Counts toward the nav badge and the dock badge: a sent reminder, or past due without an active snooze. */
 export function needsAttention(t: Task, now: Date): boolean {
-	return !t.done && (isPastDue(t, now) || hasSentReminder(t));
+	return !t.done && (hasSentReminder(t) || (isPastDue(t, now) && !hasActiveSnooze(t, now)));
 }
 
 export function overdueCount(tasks: readonly Task[], now: Date): number {
@@ -514,14 +526,64 @@ export function schedulePresets(now: Date): { key: SchedulePreset; label: string
 	});
 }
 
-/**
- * The update for moving `t` to a preset: only the date changes and the due time stays; No
+/** The update for moving `t` to a preset: only the date changes and the due time stays; No
  * date clears the time and the repeat too (as in the panel). Null when the date is unchanged.
  */
 export function scheduleInput(t: Task, preset: SchedulePreset, now: Date): TaskInput | null {
 	const date = scheduleDate(preset, now);
 	if (date === t.due_date) return null;
 	return taskInput(t, dueEdit(date, date ? t.due_time : null, now));
+}
+
+// ---------------------------------------------------------------------------
+// Quick Reschedule (toasts & overdue rows)
+
+export type ReschedulePreset = '1h' | 'tomorrow' | 'weekend' | 'nextweek';
+
+const RESCHEDULE_LABELS: Record<ReschedulePreset, string> = {
+	'1h': '+1 hour',
+	tomorrow: 'Tomorrow',
+	weekend: 'This weekend',
+	nextweek: 'Next week'
+};
+
+/** Whether a reminder toast offers Quick Reschedule (dated task, at-due or overdue). */
+export function canRescheduleReminder(
+	task: Pick<Task, 'done' | 'due_date' | 'due_time'>,
+	reminder: Pick<TaskReminder, 'offset_minutes'>,
+	now: Date
+): boolean {
+	return !task.done && task.due_date !== null && (isPastDue(task, now) || reminder.offset_minutes === 0);
+}
+
+/** The due date/time a quick-reschedule preset moves `task` to (`+1 hour` floors to the minute). */
+export function rescheduleTarget(
+	preset: ReschedulePreset,
+	task: Pick<Task, 'due_time'>,
+	now: Date
+): { dueDate: string; dueTime: string | null } {
+	if (preset === '1h') {
+		const floored = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes(), 0, 0);
+		const target = new Date(floored.getTime() + 60 * 60_000);
+		return { dueDate: ymd(target), dueTime: hhmm(target) };
+	}
+	return { dueDate: scheduleDate(preset, now) as string, dueTime: task.due_time };
+}
+
+/** Quick Reschedule presets for toasts: omits `This weekend` on Sat/Sun so every choice moves forward. */
+export function reschedulePresets(now: Date): { key: ReschedulePreset; label: string; hint: string }[] {
+	const day = now.getDay();
+	const keys: ReschedulePreset[] = day === 0 || day === 6 ? ['1h', 'tomorrow', 'nextweek'] : ['1h', 'tomorrow', 'weekend', 'nextweek'];
+	const today = ymd(now);
+	return keys.map((key) => {
+		if (key === '1h') {
+			const target = rescheduleTarget('1h', { due_time: null }, now);
+			const hint = target.dueDate === today ? (target.dueTime as string) : `${formatDay(target.dueDate, now)} ${target.dueTime}`;
+			return { key, label: RESCHEDULE_LABELS[key], hint };
+		}
+		const date = scheduleDate(key, now) as string;
+		return { key, label: RESCHEDULE_LABELS[key], hint: formatDay(date, now) };
+	});
 }
 
 /** The note tag that links (and chips) a task. */

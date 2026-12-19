@@ -11,8 +11,12 @@ const {
 	completedLabel,
 	dueAnchor,
 	isPastDue,
+	hasActiveSnooze,
 	needsAttention,
 	overdueCount,
+	canRescheduleReminder,
+	rescheduleTarget,
+	reschedulePresets,
 	taskGroup,
 	groupTasks,
 	SCOPES,
@@ -560,4 +564,92 @@ test('toasts: sent reminders on open tasks, oldest first, three then +N', () => 
 	assert.deepEqual(s.shown.map((x) => x.reminder.fire_at.slice(11, 16)), ['08:00', '09:00', '10:00']);
 	assert.equal(s.more, 1);
 	assert.deepEqual(toastStack([]), { shown: [], more: 0 });
+});
+
+test('snooze pauses overdue badge/attention until SnoozedUntil passes; sent takes precedence', () => {
+	const snoozed = task({
+		due_date: '2026-11-24',
+		reminders: [rem({ state: 'pending', snoozed_until: '2026-11-25T11:20:00.001', fire_at: '2026-11-25T11:20:00.001' })]
+	});
+	const expired = task({
+		due_date: '2026-11-24',
+		reminders: [rem({ state: 'pending', snoozed_until: '2026-11-25T11:20:00.000', fire_at: '2026-11-25T11:20:00.000' })]
+	});
+	const dismissed = task({
+		due_date: '2026-11-24',
+		reminders: [rem({ state: 'dismissed', snoozed_until: '2026-11-25T15:00:00.000', fire_at: '2026-11-25T15:00:00.000' })]
+	});
+	const mixed = task({
+		due_date: '2026-11-24',
+		reminders: [
+			rem({ state: 'pending', snoozed_until: '2026-11-25T15:00:00.000', fire_at: '2026-11-25T15:00:00.000' }),
+			rem({ state: 'sent', fire_at: '2026-11-25T11:00:00.000' })
+		]
+	});
+	const doneSnoozed = task({
+		done: true,
+		due_date: '2026-11-24',
+		reminders: [rem({ state: 'pending', snoozed_until: '2026-11-25T15:00:00.000' })]
+	});
+
+	assert.equal(isPastDue(snoozed, NOW), true, 'remains past due in the Overdue group');
+	assert.equal(taskGroup(snoozed, NOW), 'overdue');
+	assert.equal(hasActiveSnooze(snoozed, NOW), true);
+	assert.equal(needsAttention(snoozed, NOW), false, 'excluded from badge and attention ring');
+	assert.equal(hasActiveSnooze(expired, NOW), false, 'SnoozedUntil <= now expires');
+	assert.equal(needsAttention(expired, NOW), true);
+	assert.equal(hasActiveSnooze(dismissed, NOW), false, 'only pending reminders pause');
+	assert.equal(needsAttention(dismissed, NOW), true);
+	assert.equal(needsAttention(mixed, NOW), true, 'sent reminder takes precedence over active snooze');
+	assert.equal(hasActiveSnooze(doneSnoozed, NOW), false);
+
+	const list = [snoozed, expired, dismissed, mixed, doneSnoozed];
+	assert.equal(overdueCount(list, NOW), 3);
+	assert.equal(scopeCounts(list, NOW).attention, 3);
+});
+
+test('canRescheduleReminder: dated at-due and overdue only; omits early and undated reminders', () => {
+	const atDueToday = task({ due_date: '2026-11-25' }); // untimed, due all day
+	const early = task({ due_date: '2026-12-02', due_time: '09:00' });
+	const overdueCustom = task({ due_date: '2026-11-24', due_time: '10:00' });
+	const undated = task({ due_date: null });
+	const doneOverdue = task({ done: true, due_date: '2026-11-20' });
+
+	assert.equal(canRescheduleReminder(atDueToday, rem({ offset_minutes: 0 }), NOW), true);
+	assert.equal(canRescheduleReminder(early, rem({ offset_minutes: 10080 }), NOW), false);
+	assert.equal(canRescheduleReminder(overdueCustom, rem({ offset_minutes: null }), NOW), true);
+	assert.equal(canRescheduleReminder(undated, rem({ offset_minutes: null }), NOW), false);
+	assert.equal(canRescheduleReminder(undated, rem({ offset_minutes: 0 }), NOW), false);
+	assert.equal(canRescheduleReminder(doneOverdue, rem({ offset_minutes: 0 }), NOW), false);
+});
+
+test('rescheduleTarget & reschedulePresets: +1h rollover, untimed overdue, omits weekend on Sat/Sun', () => {
+	// Normal minute-floored +1 hour.
+	const lateSec = new Date(2026, 10, 25, 11, 20, 45, 900);
+	assert.deepEqual(rescheduleTarget('1h', { due_time: null }, lateSec), { dueDate: '2026-11-25', dueTime: '12:20' });
+	// Midnight rollover from 23:30.
+	const lateNight = new Date(2026, 10, 25, 23, 30, 12);
+	assert.deepEqual(rescheduleTarget('1h', { due_time: '09:00' }, lateNight), { dueDate: '2026-11-26', dueTime: '00:30' });
+	// Preserves existing due_time on date presets.
+	assert.deepEqual(rescheduleTarget('tomorrow', { due_time: '14:30' }, NOW), { dueDate: '2026-11-26', dueTime: '14:30' });
+	assert.deepEqual(rescheduleTarget('weekend', { due_time: null }, NOW), { dueDate: '2026-11-28', dueTime: null });
+	assert.deepEqual(rescheduleTarget('nextweek', { due_time: '08:00' }, NOW), { dueDate: '2026-11-30', dueTime: '08:00' });
+
+	// Weekday includes This weekend.
+	assert.deepEqual(
+		reschedulePresets(NOW).map((p) => [p.key, p.label, p.hint]),
+		[
+			['1h', '+1 hour', '12:20'],
+			['tomorrow', 'Tomorrow', 'Thu 26 Nov'],
+			['weekend', 'This weekend', 'Sat 28 Nov'],
+			['nextweek', 'Next week', 'Mon 30 Nov']
+		]
+	);
+	assert.equal(reschedulePresets(lateNight)[0].hint, 'Thu 26 Nov 00:30');
+
+	// Saturday and Sunday omit This weekend so every option moves strictly forward.
+	const sat = new Date(2026, 10, 28, 10, 0);
+	const sun = new Date(2026, 10, 29, 10, 0);
+	assert.deepEqual(reschedulePresets(sat).map((p) => p.key), ['1h', 'tomorrow', 'nextweek']);
+	assert.deepEqual(reschedulePresets(sun).map((p) => p.key), ['1h', 'tomorrow', 'nextweek']);
 });

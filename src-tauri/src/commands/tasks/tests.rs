@@ -686,6 +686,210 @@ async fn overdue_counts_past_due_dates_and_times_that_have_come() {
 }
 
 #[tokio::test]
+async fn overdue_pauses_while_snoozed_and_resumes_on_expiry_sent_or_dismiss() {
+    let pool = crate::test_db().await;
+    let t = create(
+        due("overdue", "2026-11-19", Some("12:30")),
+        &[offset(0), custom_at("2026-11-19T12:40")],
+        &pool,
+    )
+    .await;
+    let at_due_id = t
+        .reminders
+        .iter()
+        .find(|r| r.offset_minutes == Some(0))
+        .unwrap()
+        .id;
+    let custom_id = t.reminders.iter().find(|r| r.at.is_some()).unwrap().id;
+
+    // Both fire: counts once.
+    fire("2026-11-19T12:40:10", &pool).await;
+    assert_eq!(overdue("2026-11-19T12:41", &pool).await, 1);
+
+    // Snoozing one while the other is still `sent`: `sent` takes precedence.
+    let after =
+        inner_snooze_task_reminder(at_due_id, "2026-11-19T14:00", at("2026-11-19T12:41"), &pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (after.due_date.as_deref(), after.due_time.as_deref()),
+        (Some("2026-11-19"), Some("12:30")),
+        "snooze never moves the due date"
+    );
+    assert_eq!(overdue("2026-11-19T12:41", &pool).await, 1);
+
+    // Dismissing the other `sent` reminder lets the active future snooze pause the badge.
+    inner_dismiss_task_reminder(custom_id, &pool).await.unwrap();
+    assert_eq!(overdue("2026-11-19T12:41", &pool).await, 0);
+    assert_eq!(overdue("2026-11-19T13:59:59.999", &pool).await, 0);
+
+    // Expiry (`SnoozedUntil <= now`) counts again immediately, even before the scheduler fires.
+    assert_eq!(overdue("2026-11-19T14:00:00.000", &pool).await, 1);
+
+    // Dismissing the snoozed reminder stops pausing: the past-due task counts again.
+    inner_dismiss_task_reminder(at_due_id, &pool).await.unwrap();
+    assert_eq!(overdue("2026-11-19T12:41", &pool).await, 1);
+}
+
+#[tokio::test]
+async fn reschedule_task_updates_due_reconciles_relative_and_dismisses_sent_custom() {
+    let pool = crate::test_db().await;
+    let t = create(
+        TaskInput {
+            repeat: "weekly".into(),
+            weekdays: vec![4],
+            ..due("report", "2026-11-19", Some("12:30"))
+        },
+        &[
+            offset(0),
+            offset(15),
+            custom_at("2026-11-19T12:25"),
+            custom_at("2026-11-21T09:00"),
+        ],
+        &pool,
+    )
+    .await;
+    let at_due_id = t
+        .reminders
+        .iter()
+        .find(|r| r.offset_minutes == Some(0))
+        .unwrap()
+        .id;
+    let sent_custom_id = t
+        .reminders
+        .iter()
+        .find(|r| r.at.as_deref() == ts("2026-11-19T12:25").as_deref())
+        .unwrap()
+        .id;
+    let future_custom_id = t
+        .reminders
+        .iter()
+        .find(|r| r.at.as_deref() == ts("2026-11-21T09:00").as_deref())
+        .unwrap()
+        .id;
+
+    // Fire the due/past reminders, then snooze the at-due reminder into the future.
+    fire("2026-11-19T12:30:10", &pool).await;
+    inner_snooze_task_reminder(at_due_id, "2026-11-19T14:00", at("2026-11-19T12:31"), &pool)
+        .await
+        .unwrap();
+
+    // Reschedule forward: keeps repeat, re-arms relative reminders (dropping snooze),
+    // dismisses sent custom reminder, leaves pending future custom reminder alone.
+    let moved = inner_reschedule_task(
+        t.id,
+        Some("2026-11-20"),
+        Some("15:00"),
+        at("2026-11-19T12:31"),
+        &pool,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (moved.due_date.as_deref(), moved.due_time.as_deref()),
+        (Some("2026-11-20"), Some("15:00"))
+    );
+    assert_eq!(moved.repeat, "weekly");
+    assert_eq!(moved.weekdays, vec![4]);
+    let rel: Vec<_> = moved
+        .reminders
+        .iter()
+        .filter(|r| r.offset_minutes.is_some())
+        .map(|r| {
+            (
+                r.offset_minutes,
+                r.state.as_str(),
+                r.snoozed_until.as_deref(),
+                r.fire_at.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rel,
+        vec![
+            (Some(15), "pending", None, ts("2026-11-20T14:45")),
+            (Some(0), "pending", None, ts("2026-11-20T15:00")),
+        ]
+    );
+    let sent_custom = moved
+        .reminders
+        .iter()
+        .find(|r| r.id == sent_custom_id)
+        .unwrap();
+    assert_eq!(
+        (
+            sent_custom.state.as_str(),
+            sent_custom.snoozed_until.as_deref()
+        ),
+        ("dismissed", None)
+    );
+    let future_custom = moved
+        .reminders
+        .iter()
+        .find(|r| r.id == future_custom_id)
+        .unwrap();
+    assert_eq!(future_custom.state, "pending");
+    assert_eq!(overdue("2026-11-19T12:31", &pool).await, 0);
+
+    // Reschedule into the past: relative reminders dismiss silently.
+    let past = inner_reschedule_task(
+        t.id,
+        Some("2026-11-18"),
+        Some("09:00"),
+        at("2026-11-19T12:31"),
+        &pool,
+    )
+    .await
+    .unwrap();
+    assert!(past
+        .reminders
+        .iter()
+        .filter(|r| r.offset_minutes.is_some())
+        .all(|r| r.state == "dismissed"));
+
+    // Validation & not found.
+    assert_eq!(
+        err_msg(inner_reschedule_task(t.id, None, Some("10:00"), now(), &pool).await),
+        "A due time needs a due date"
+    );
+    assert_eq!(
+        err_msg(inner_reschedule_task(999, Some("2026-11-20"), None, now(), &pool).await),
+        "Task not found"
+    );
+
+    // Clearing due_date clears repeat settings too.
+    let cleared = inner_reschedule_task(t.id, None, None, at("2026-11-19T12:31"), &pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            cleared.due_date,
+            cleared.due_time,
+            cleared.repeat.as_str(),
+            cleared.weekdays,
+            cleared.month_day
+        ),
+        (None, None, "none", vec![], None)
+    );
+
+    // Done task is a no-op.
+    let done = inner_complete_task(t.id, at("2026-11-19T12:35"), &pool)
+        .await
+        .unwrap()
+        .task;
+    let unchanged = inner_reschedule_task(
+        t.id,
+        Some("2026-11-25"),
+        Some("10:00"),
+        at("2026-11-19T12:36"),
+        &pool,
+    )
+    .await
+    .unwrap();
+    assert_eq!(unchanged, done);
+}
+
+#[tokio::test]
 async fn completing_suppresses_reminders_and_reopening_dismisses_past_ones_silently() {
     let pool = crate::test_db().await;
     let t = create(

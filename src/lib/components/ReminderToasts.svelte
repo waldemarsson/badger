@@ -5,11 +5,20 @@
 	import { flip } from 'svelte/animate';
 	import { fade, fly } from 'svelte/transition';
 	import { SNOOZE_CHOICES, snoozeUntil } from '#lib/time-phrases.js';
-	import { chipWhen, toastStack, type ReminderToast } from '#lib/tasks.js';
+	import {
+		canRescheduleReminder,
+		chipWhen,
+		reschedulePresets,
+		rescheduleTarget,
+		toastStack,
+		type ReminderToast,
+		type ReschedulePreset
+	} from '#lib/tasks.js';
 	import {
 		clock,
 		completeTask,
 		dismissTaskReminder,
+		rescheduleTask,
 		snoozeTaskReminder,
 		tasks,
 		toastArea
@@ -18,23 +27,37 @@
 	import { toast } from '#lib/palette-state.svelte.js';
 	import ContextMenu, { type MenuItem } from '#lib/components/ContextMenu.svelte';
 	import AlarmClock from '@lucide/svelte/icons/alarm-clock';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
 	import BellRing from '@lucide/svelte/icons/bell-ring';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+	import CalendarDays from '@lucide/svelte/icons/calendar-days';
 	import Check from '@lucide/svelte/icons/check';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Clock from '@lucide/svelte/icons/clock';
+	import Sunrise from '@lucide/svelte/icons/sunrise';
 	import X from '@lucide/svelte/icons/x';
 
 	// Actionable toasts for sent reminders: up to three, then "+N more" → /tasks. Derived from
 	// the shared tasks list (so they survive reloads and launch catch-up). Done completes the
-	// task, Snooze moves only that reminder, × dismisses it (it stops counting as overdue).
-	// Clicking the text opens the task. Shown on every page: the native notification is
-	// skipped while the window is focused, so the toast is what announces a reminder.
+	// task, Snooze moves only that reminder, Reschedule moves the due date on dated at-due or
+	// overdue reminders, × dismisses it (it stops counting as overdue). Clicking the text opens
+	// the task. Shown on every page: the native notification is skipped while the window is
+	// focused, so the toast is what announces a reminder.
 
 	const now = $derived(new Date(clock.ms));
 	const stack = $derived(toastStack(tasks.list));
 
+	type MenuKind = 'snooze' | 'reschedule';
+	const RESCHEDULE_ICONS: Record<ReschedulePreset, typeof Clock> = {
+		'1h': Clock,
+		tomorrow: Sunrise,
+		weekend: CalendarDays,
+		nextweek: ArrowRight
+	};
+
 	let busy = $state<number | null>(null);
 	let errors = $state<Record<number, string>>({});
-	let menu = $state<{ t: ReminderToast; x: number; y: number; h: number; button: HTMLElement } | null>(null);
+	let menu = $state<{ kind: MenuKind; t: ReminderToast; x: number; y: number; h: number; button: HTMLElement } | null>(null);
 	let container = $state<HTMLElement>();
 
 	async function act(t: ReminderToast, action: () => Promise<unknown>): Promise<void> {
@@ -56,9 +79,9 @@
 		void goto(`${resolve('/tasks')}?id=${t.task.id}`);
 	}
 
-	function openSnooze(t: ReminderToast, button: HTMLElement): void {
+	function openMenu(kind: MenuKind, t: ReminderToast, button: HTMLElement): void {
 		const rect = button.getBoundingClientRect();
-		menu = { t, x: rect.left, y: rect.bottom + 4, h: rect.height + 4, button };
+		menu = { kind, t, x: rect.left, y: rect.bottom + 4, h: rect.height + 4, button };
 	}
 
 	// ContextMenu calls onclose before an item's run, so neither may read `menu` (null by then).
@@ -69,7 +92,20 @@
 		}));
 	}
 
-	function closeSnooze(refocus: boolean): void {
+	function rescheduleItems(t: ReminderToast): MenuItem[] {
+		const current = new Date();
+		return reschedulePresets(current).map((p) => {
+			const target = rescheduleTarget(p.key, t.task, current);
+			return {
+				label: p.label,
+				icon: RESCHEDULE_ICONS[p.key],
+				hint: p.hint,
+				run: () => void act(t, () => rescheduleTask(t.task.id, target.dueDate, target.dueTime))
+			};
+		});
+	}
+
+	function closeMenu(refocus: boolean): void {
 		const button = menu?.button;
 		menu = null;
 		if (refocus && button?.isConnected) button.focus();
@@ -146,20 +182,32 @@
 					<X size={14} />
 				</button>
 			</div>
-			<div class="mt-2.5 flex items-center gap-2 pl-[1.625rem]">
-				<button type="button" class="btn-secondary-sm gap-1" disabled={busy === t.reminder.id} onclick={() => void act(t, () => completeTask(t.task))}>
+			<div class="mt-2.5 flex flex-wrap items-center gap-1.5 pl-[1.625rem]">
+				<button type="button" class="btn-secondary-sm gap-1 whitespace-nowrap px-2" disabled={busy === t.reminder.id} onclick={() => void act(t, () => completeTask(t.task))}>
 					<Check size={13} /> Done
 				</button>
 				<button
 					type="button"
-					class="btn-secondary-sm gap-1"
+					class="btn-secondary-sm gap-1 whitespace-nowrap px-2"
 					aria-haspopup="menu"
-					aria-expanded={menu?.t.reminder.id === t.reminder.id}
+					aria-expanded={menu?.kind === 'snooze' && menu.t.reminder.id === t.reminder.id}
 					disabled={busy === t.reminder.id}
-					onclick={(e) => openSnooze(t, e.currentTarget)}
+					onclick={(e) => openMenu('snooze', t, e.currentTarget)}
 				>
 					<AlarmClock size={13} /> Snooze <ChevronDown size={12} class="-mr-0.5 text-slate-400 dark:text-neutral-500" />
 				</button>
+				{#if canRescheduleReminder(t.task, t.reminder, now)}
+					<button
+						type="button"
+						class="btn-secondary-sm gap-1 whitespace-nowrap px-2"
+						aria-haspopup="menu"
+						aria-expanded={menu?.kind === 'reschedule' && menu.t.reminder.id === t.reminder.id}
+						disabled={busy === t.reminder.id}
+						onclick={(e) => openMenu('reschedule', t, e.currentTarget)}
+					>
+						<CalendarClock size={13} /> Reschedule <ChevronDown size={12} class="-mr-0.5 text-slate-400 dark:text-neutral-500" />
+					</button>
+				{/if}
 			</div>
 			{#if errors[t.reminder.id]}
 				<p class="form-error mt-1.5 pl-[1.625rem] text-xs" role="alert">{errors[t.reminder.id]}</p>
@@ -176,9 +224,9 @@
 				x={menu.x}
 				y={menu.y}
 				anchorHeight={menu.h}
-				label="Snooze “{menu.t.task.title}”"
-				items={snoozeItems(menu.t)}
-				onclose={closeSnooze}
+				label={menu.kind === 'snooze' ? `Snooze “${menu.t.task.title}”` : `Reschedule “${menu.t.task.title}”`}
+				items={menu.kind === 'snooze' ? snoozeItems(menu.t) : rescheduleItems(menu.t)}
+				onclose={closeMenu}
 			/>
 		</div>
 	{/if}

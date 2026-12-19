@@ -106,18 +106,10 @@ class LocalUITestCase: XCTestCase {
         if button.waitForExistence(timeout: 15) {
             button.tap()
         } else {
-            let x = ["today": 0.12, "tasks": 0.31, "notes": 0.5, "more": 0.69, "search": 0.89][name] ?? 0.12
+            let x = ["today": 0.12, "tasks": 0.31, "notes": 0.5, "settings": 0.69, "search": 0.89][name] ?? 0.12
             app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.94)).tap()
         }
         XCTAssertTrue(appears(element(app, "screen.\(name)")), "no \(name) content")
-    }
-
-    /// Pushes Settings from Today's gear (Today must be showing).
-    func openSettingsFromToday(_ app: XCUIApplication) {
-        let gear = app.buttons["today.settings"]
-        XCTAssertTrue(appears(gear), "no Settings gear on Today")
-        gear.tap()
-        XCTAssertTrue(appears(app.collectionViews["screen.settings"]), "Settings not pushed")
     }
 
     /// The pushed screen's back button.

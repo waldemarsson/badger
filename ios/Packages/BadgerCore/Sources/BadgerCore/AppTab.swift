@@ -1,7 +1,6 @@
-/// The app's top-level tabs: four plus Search, forever (`docs/ios-design/DESIGN-CONTRACT.md` §1).
-/// A new feature becomes a row in More, never a fifth tab.
+/// The app's top-level tabs: Today, Tasks, Notes, Settings and Search.
 public enum AppTab: String, CaseIterable, Identifiable, Sendable {
-    case today, tasks, notes, more, search
+    case today, tasks, notes, settings, search
 
     public var id: String { rawValue }
 
@@ -10,7 +9,7 @@ public enum AppTab: String, CaseIterable, Identifiable, Sendable {
         case .today: "Today"
         case .tasks: "Tasks"
         case .notes: "Notes"
-        case .more: "More"
+        case .settings: "Settings"
         case .search: "Search"
         }
     }
@@ -21,7 +20,7 @@ public enum AppTab: String, CaseIterable, Identifiable, Sendable {
         case .today: "sun.max"
         case .tasks: "checklist"
         case .notes: "note.text"
-        case .more: "ellipsis.circle"
+        case .settings: "gearshape"
         case .search: "magnifyingglass"
         }
     }

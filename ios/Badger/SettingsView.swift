@@ -14,38 +14,39 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        // Pushed from Today's gear and More, so no NavigationStack of its own.
-        List {
-            Section {
-                Picker(
-                    "Theme",
-                    selection: Binding(
-                        get: { settings.theme },
-                        set: { theme in Task { await settings.setTheme(theme) } })
-                ) {
-                    ForEach(Theme.allCases, id: \.self) { theme in
-                        Text(theme.label).tag(theme)
+        NavigationStack {
+            List {
+                Section {
+                    Picker(
+                        "Theme",
+                        selection: Binding(
+                            get: { settings.theme },
+                            set: { theme in Task { await settings.setTheme(theme) } })
+                    ) {
+                        ForEach(Theme.allCases, id: \.self) { theme in
+                            Text(theme.label).tag(theme)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("settings.theme")
+                    .flatRow(top: Spacing.xs, bottom: Spacing.md, separator: false)
+                } header: {
+                    SectionHeader(title: "Appearance", tone: .accent)
                 }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("settings.theme")
-                .flatRow(top: Spacing.xs, bottom: Spacing.md, separator: false)
-            } header: {
-                SectionHeader(title: "Appearance", tone: .accent)
+                dailyTarget
+                cloudSync
+                notificationSection
             }
-            dailyTarget
-            cloudSync
-            notificationSection
+            .flatList()
+            .font(.theme.body)
+            .accessibilityIdentifier("screen.settings")
+            .navigationTitle("Settings")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .onChange(of: settings.syncProblem ?? settings.syncStatus.error) { _, _ in
+                copiedSyncError = false
+            }
+            .task(id: scenePhase) { await loadNotifications() }
         }
-        .flatList()
-        .font(.theme.body)
-        .accessibilityIdentifier("screen.settings")
-        .navigationTitle("Settings")
-        .toolbarTitleDisplayMode(.inlineLarge)
-        .onChange(of: settings.syncProblem ?? settings.syncStatus.error) { _, _ in
-            copiedSyncError = false
-        }
-        .task(id: scenePhase) { await loadNotifications() }
     }
 
     private var dailyTarget: some View {

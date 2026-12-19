@@ -39,9 +39,6 @@ struct SearchView: View {
             )
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { ScratchpadButton() }
-            }
             .navigationDestination(for: NoteRoute.self) { route in
                 NoteDetailView(store: store, route: route) { nav.searchPath.append($0) }
             }

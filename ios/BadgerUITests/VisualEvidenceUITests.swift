@@ -1,21 +1,18 @@
 import XCTest
 
 /// Opt-in screenshots (`-testPlan BadgerScreenshots`): every screen in Light and Dark on the sample
-/// data (Notes, Search and the Scratchpad too), the empty states, the store-error recovery screen and iCloud Sync without an account.
+/// data (Notes and Search too), the empty states, the store-error recovery screen and iCloud Sync without an account.
 final class VisualEvidenceUITests: ScreenshotUITestCase {
     func testScreensInLightAndDark() {
         // A launch argument, not XCUIDevice.appearance: the iOS 27.2 simulator applies a system
         // appearance change only after a reboot.
         for (offset, appearance) in ["light", "dark"].enumerated() {
             let app = launchSample(extraArguments: ["-badger-appearance", appearance])
-            let number = { (step: Int) in String(format: "%02d", offset * 7 + step) }
+            let number = { (step: Int) in String(format: "%02d", offset * 5 + step) }
             XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
             shot(app, "\(number(1))-\(appearance)-today")
-            let hours = app.staticTexts["today.hours.target"]
-            scroll(app, to: hours)
-            shot(app, "\(number(2))-\(appearance)-today-hours")
             open(app, tab: "tasks")
-            shot(app, "\(number(3))-\(appearance)-tasks")
+            shot(app, "\(number(2))-\(appearance)-tasks")
             let task = element(app, "task.row.Water the plants")
             scroll(app, to: task)
             task.tap()
@@ -27,23 +24,21 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
                 XCTAssertTrue(appears(element(app, "detail.reminder")))
             }
             app.swipeUp()
-            shot(app, "\(number(4))-\(appearance)-task-detail")
+            shot(app, "\(number(3))-\(appearance)-task-detail")
             app.buttons["detail.cancel"].tap()
-            open(app, tab: "more")
-            shot(app, "\(number(5))-\(appearance)-more")
-            app.buttons["more.settings"].tap()
+            open(app, tab: "settings")
             XCTAssertTrue(appears(app.collectionViews["screen.settings"]))
-            shot(app, "\(number(6))-\(appearance)-settings")
+            shot(app, "\(number(4))-\(appearance)-settings")
             open(app, tab: "notes")
-            shot(app, "\(number(7))-\(appearance)-notes")
+            shot(app, "\(number(5))-\(appearance)-notes")
             app.terminate()
         }
     }
 
-    /// Stage 3 in Light and Dark: Today's handover Save as note, the Scratchpad, the Notes tree, a
-    /// note's Read view and backlinks, the plain Markdown editor with its keyboard bar, a JSON note
-    /// with the lint banner, Search hits and the empty state.
-    func testNotesSearchAndScratchpadInLightAndDark() {
+    /// Stage 3 in Light and Dark: Today's handover Save as note, the Notes tree, a note's Read view
+    /// and backlinks, the plain Markdown editor with its keyboard bar, a JSON note with the lint
+    /// banner, Search hits and the empty state.
+    func testNotesAndSearchInLightAndDark() {
         for (offset, appearance) in ["light", "dark"].enumerated() {
             let app = launchSample(extraArguments: ["-badger-appearance", appearance])
             let number = { (step: Int) in String(30 + offset * 10 + step) }
@@ -53,12 +48,6 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             save.tap()
             XCTAssertTrue(appears(app.buttons["handover.saved"]))
             shot(app, "\(number(0))-\(appearance)-today-handover-saved")
-
-            app.swipeDown()
-            app.buttons["toolbar.scratchpad"].tap()
-            XCTAssertTrue(appears(element(app, "screen.scratchpad")))
-            shot(app, "\(number(1))-\(appearance)-scratchpad")
-            app.buttons["scratchpad.done"].tap()
 
             open(app, tab: "notes")
             XCTAssertTrue(appears(app.buttons["notes.note.Webhook payload"]))
@@ -172,7 +161,7 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             // The real CloudKit transport: the simulator has no iCloud account.
             app = launchSample(extraArguments: ["-badger-appearance", appearance], sync: true)
             XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
-            openSettingsFromToday(app)
+            open(app, tab: "settings")
             app.switches["settings.syncToggle"].switches.firstMatch.tap()
             XCTAssertTrue(element(app, "settings.syncProblem").waitForExistence(timeout: 15))
             XCTAssertTrue(app.buttons["settings.copySyncError"].exists)

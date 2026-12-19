@@ -26,7 +26,7 @@ struct RootView: View {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                // Note and scratchpad edits still waiting for the autosave.
+                // Note edits still waiting for the autosave.
                 if phase == .background { Task { await store.flushEdits() } }
             }
     }
@@ -41,28 +41,21 @@ struct RootView: View {
             }
         case .ready:
             if let today = store.today, let tasks = store.tasks, let settings = store.settings,
-                let notes = store.notes, let search = store.search, let scratchpad = store.scratchpad
+                let notes = store.notes, let search = store.search
             {
                 tabs(today: today, tasks: tasks, settings: settings, notes: notes, search: search)
-                    .sheet(isPresented: $nav.showingScratchpad) {
-                        ScratchpadSheet(pad: scratchpad)
-                    }
                     .environment(nav)
             }
         }
     }
 
-    // Four tabs plus Search, forever (DESIGN-CONTRACT §1); Settings is pushed from Today's gear
-    // and More.
     private func tabs(
         today: TodayViewModel, tasks: TasksViewModel, settings: SettingsViewModel, notes: NotesViewModel,
         search: SearchViewModel
     ) -> some View {
         TabView(selection: $nav.selection) {
             Tab(AppTab.today.title, systemImage: AppTab.today.systemImage, value: AppTab.today) {
-                TodayView(
-                    store: store, today: today, tasks: tasks, settings: settings, sync: store.syncNow,
-                    refresh: store.refresh, showAllTasks: showAllTasks)
+                TodayView(store: store, today: today, tasks: tasks, sync: store.syncNow, showAllTasks: showAllTasks)
             }
             .accessibilityIdentifier(AppTab.today.accessibilityIdentifier)
             Tab(AppTab.tasks.title, systemImage: AppTab.tasks.systemImage, value: AppTab.tasks) {
@@ -73,10 +66,10 @@ struct RootView: View {
                 NotesView(store: store, notes: notes, sync: store.syncNow)
             }
             .accessibilityIdentifier(AppTab.notes.accessibilityIdentifier)
-            Tab(AppTab.more.title, systemImage: AppTab.more.systemImage, value: AppTab.more) {
-                MoreView(settings: settings, refresh: store.refresh)
+            Tab(AppTab.settings.title, systemImage: AppTab.settings.systemImage, value: AppTab.settings) {
+                SettingsView(settings: settings, refresh: store.refresh)
             }
-            .accessibilityIdentifier(AppTab.more.accessibilityIdentifier)
+            .accessibilityIdentifier(AppTab.settings.accessibilityIdentifier)
             Tab(value: AppTab.search, role: .search) {
                 SearchView(store: store, search: search, tasks: tasks)
             }
@@ -109,16 +102,15 @@ struct NoteRoute: Hashable {
     var mode: NoteEditorViewModel.Mode = .read
 }
 
-/// The selected tab, the Notes and Search stacks and the Scratchpad sheet, so any screen can open
-/// a note, a `#tag` search or the scratchpad.
+/// The selected tab and the Notes and Search stacks, so any screen can open a note or a `#tag`
+/// search.
 @Observable
 final class AppNavigator {
     var selection = AppTab.today
     var notesPath: [NoteRoute] = []
     var searchPath: [NoteRoute] = []
-    var showingScratchpad = false
 
-    /// Shows the note on the Notes tab (from a task, the scratchpad or a handover).
+    /// Shows the note on the Notes tab (from a task or a handover).
     func showNote(_ route: NoteRoute) {
         notesPath = [route]
         selection = .notes
@@ -135,20 +127,5 @@ final class AppNavigator {
         search.query = "#\(tag)"
         searchPath = []
         selection = .search
-    }
-}
-
-/// The Scratchpad toolbar button every primary tab carries.
-struct ScratchpadButton: View {
-    @Environment(AppNavigator.self) private var nav
-
-    var body: some View {
-        Button {
-            nav.showingScratchpad = true
-        } label: {
-            Image(systemName: "square.and.pencil").minimumHitTarget()
-        }
-        .accessibilityLabel("Scratchpad")
-        .accessibilityIdentifier("toolbar.scratchpad")
     }
 }

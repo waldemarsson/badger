@@ -437,11 +437,17 @@ final class SmokeUITests: LocalUITestCase {
         // Its preset fired at 09:00, before now, so it is done and the row shows no bell; a sent
         // reminder shows as a glyph only.
         XCTAssertFalse(element(app, "task.reminder.Plan the offsite").exists, "done reminder shown as a glyph")
-        let reviewReminder = app.images["task.reminder.Review pull request"]
-        for _ in 0..<4 where !reviewReminder.exists { app.swipeDown() }
-        XCTAssertTrue(reviewReminder.exists, "sent reminder glyph missing")
-        XCTAssertEqual(reviewReminder.label, "Reminder sent")
 
+        // Editing moved offsite up into Today, where a full swipe overshoots past the navigation bar.
+        let list = app.collectionViews["screen.tasks"]
+        let navBottom = app.navigationBars["Tasks"].frame.maxY + 8
+        for _ in 0..<4 where offsite.exists && offsite.frame.minY < navBottom {
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                .press(
+                    forDuration: 0.05,
+                    thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+        }
+        scroll(app, to: offsite)
         offsite.tap()
         XCTAssertTrue(appears(app.buttons["detail.save"]), "no detail sheet")
         let delete = app.buttons["detail.delete"]
@@ -451,6 +457,11 @@ final class SmokeUITests: LocalUITestCase {
         app.buttons["detail.confirmDelete"].firstMatch.tap()
         XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "delete did not close the sheet")
         XCTAssertFalse(app.buttons["task.complete.Plan the offsite"].exists, "task not deleted")
+
+        let reviewReminder = app.images["task.reminder.Review pull request"]
+        for _ in 0..<4 where !reviewReminder.exists { app.swipeDown() }
+        XCTAssertTrue(reviewReminder.exists, "sent reminder glyph missing")
+        XCTAssertEqual(reviewReminder.label, "Reminder sent")
 
         // Complete with Undo, then expand Completed and check horizontal alignment against ongoing rows.
         let ongoingCheckbox = app.buttons["task.complete.Water the plants"]

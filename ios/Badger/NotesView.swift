@@ -22,13 +22,14 @@ struct NotesView: View {
                 if notes.isEmpty {
                     emptyState
                         .accessibilityIdentifier("screen.notes")
-                        .safeAreaInset(edge: .bottom) {
+                        .overlay(alignment: .bottom) {
                             TabBottomOverlay()
                         }
                 } else {
                     tree
                         .accessibilityIdentifier("screen.notes")
-                        .safeAreaInset(edge: .bottom) {
+                        .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+                        .overlay(alignment: .bottom) {
                             TabBottomOverlay()
                         }
                 }

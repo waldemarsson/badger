@@ -32,7 +32,8 @@ struct SearchView: View {
             .accessibilityIdentifier("screen.search")
             .navigationTitle("Search")
             .toolbarTitleDisplayMode(.inlineLarge)
-            .safeAreaInset(edge: .bottom) {
+            .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+            .overlay(alignment: .bottom) {
                 TabBottomOverlay()
             }
             // Always shown: the collapsing drawer hid it after a tab switch.

@@ -42,7 +42,8 @@ struct SettingsView: View {
             .accessibilityIdentifier("screen.settings")
             .navigationTitle("Settings")
             .toolbarTitleDisplayMode(.inlineLarge)
-            .safeAreaInset(edge: .bottom) {
+            .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+            .overlay(alignment: .bottom) {
                 TabBottomOverlay()
             }
             .onChange(of: settings.syncProblem ?? settings.syncStatus.error) { _, _ in

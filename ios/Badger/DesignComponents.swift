@@ -328,9 +328,14 @@ struct QuickAddFAB: View {
     }
 }
 
-/// Shared bottom inset on primary tabs: keeps the Quick Add FAB anchored above the tab bar and
-/// shifts it cleanly above `UndoToast` whenever a completion undo banner is showing.
+/// Shared bottom overlay on primary tabs: keeps the Quick Add FAB anchored above the tab bar and
+/// shifts it cleanly above `UndoToast` whenever a completion undo banner is showing. Uses an
+/// overlay with explicit list bottom margin rather than `.safeAreaInset` on `List`, avoiding
+/// dynamic `UICollectionView` inset relayouts during keyboard, menu, and dialog transitions.
 struct TabBottomOverlay: View {
+    /// Bottom scroll clearance so the last list row can scroll completely above the 54 pt FAB.
+    static let scrollClearance: CGFloat = 76
+
     var pendingUndo: PendingUndo?
     var undo: (() async -> Void)?
 
@@ -346,6 +351,7 @@ struct TabBottomOverlay: View {
             }
         }
         .padding(.bottom, 12)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }
 

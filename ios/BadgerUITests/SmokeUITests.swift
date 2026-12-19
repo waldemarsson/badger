@@ -24,7 +24,7 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(app.buttons["undo.button"]), "no Undo toast")
         XCTAssertLessThanOrEqual(
             app.buttons["quickAdd.button"].frame.maxY,
-            element(app, "undo.toast").frame.minY + 1,
+            app.otherElements["undo.toast"].frame.minY + 1,
             "Quick Add FAB overlaps UndoToast")
         app.buttons["undo.button"].tap()
         XCTAssertTrue(appears(app.buttons["task.complete.Send the invoice"]), "Undo failed")
@@ -36,12 +36,12 @@ final class SmokeUITests: LocalUITestCase {
         newTaskItem.tap()
         let field = app.textFields["quickAdd.task.title"]
         XCTAssertTrue(appears(field), "Quick Add Task modal did not open")
-        let preview = element(app, "quickAdd.task.preview")
+        let preview = app.staticTexts["quickAdd.task.preview"]
         XCTAssertTrue(preview.label.contains("Due today"), "Today default missing: \(preview.label)")
         field.typeText("tomorrow")
         app.buttons["quickAdd.task.save"].tap()
         XCTAssertTrue(
-            appears(element(app, "quickAdd.task.error")), "date-only input did not show error in modal")
+            appears(app.staticTexts["quickAdd.task.error"]), "date-only input did not show error in modal")
         field.clearAndType("Pay rent at 14")
         XCTAssertTrue(wait(forLabel: preview, contains: "Today · 14:00"), preview.label)
         XCTAssertTrue(preview.label.contains("Reminder at due time"), preview.label)
@@ -190,7 +190,9 @@ final class SmokeUITests: LocalUITestCase {
         let copy = row(app, "notes.note.Smoke note (2)")
         XCTAssertTrue(appears(copy), "duplicate failed")
         menu(app, copy, "Delete")
-        app.buttons["notes.confirmDelete"].firstMatch.tap()
+        let confirmDelete = app.buttons["notes.confirmDelete"].firstMatch
+        XCTAssertTrue(appears(confirmDelete), "no delete confirmation")
+        confirmDelete.tap()
         XCTAssertTrue(waitForAbsence(copy), "delete failed")
         menu(app, projects, "Rename")
         XCTAssertTrue(appears(name))
@@ -378,7 +380,7 @@ final class SmokeUITests: LocalUITestCase {
         let add = app.textFields["tasks.addField"]
         add.tap()
         add.typeText("Call Martin on Sunday")
-        let hint = element(app, "tasks.addHint")
+        let hint = app.staticTexts["tasks.addHint"]
         XCTAssertTrue(appears(hint), "NLP live preview missing")
         XCTAssertTrue(wait(forLabel: hint, contains: "Sun 15 Nov"), hint.label)
         add.typeText("\n")
@@ -393,7 +395,7 @@ final class SmokeUITests: LocalUITestCase {
         add.typeText("\n")
         let standup = app.buttons["task.complete.Standup"]
         scroll(app, to: standup)
-        XCTAssertTrue(element(app, "task.reminder.Standup").exists, "due-time reminder not created")
+        XCTAssertTrue(app.otherElements["task.reminder.Standup"].exists, "due-time reminder not created")
 
         for _ in 0..<4 where !add.isHittable { app.swipeDown() }
         add.tap()

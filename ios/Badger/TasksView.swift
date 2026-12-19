@@ -49,7 +49,8 @@ struct TasksView: View {
             .navigationSubtitle(eyebrow)
             .toolbarTitleDisplayMode(.inlineLarge)
             .refreshable { await sync() }
-            .safeAreaInset(edge: .bottom) {
+            .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+            .overlay(alignment: .bottom) {
                 TabBottomOverlay(pendingUndo: tasks.pendingUndo, undo: tasks.undo)
             }
             .onChange(of: newTitle) { _, _ in quickAddError = nil }

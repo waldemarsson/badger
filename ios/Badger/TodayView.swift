@@ -32,7 +32,8 @@ struct TodayView: View {
             .navigationSubtitle(TaskLists.formatDay(today.now.date.description, now: today.now))
             .toolbarTitleDisplayMode(.inlineLarge)
             .refreshable { await sync() }
-            .safeAreaInset(edge: .bottom) {
+            .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
+            .overlay(alignment: .bottom) {
                 TabBottomOverlay(pendingUndo: today.pendingUndo, undo: today.undo)
             }
         }

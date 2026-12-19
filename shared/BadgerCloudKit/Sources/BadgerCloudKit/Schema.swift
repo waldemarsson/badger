@@ -12,7 +12,7 @@ public enum BadgerCloudKit {
     public static let debugZoneName = "BadgerZoneDev"
     /// A UTF-8 body larger than this goes into a `CKAsset`, keeping the record under CloudKit's 1 MB.
     public static let assetThresholdBytes = 500 * 1024
-    /// `recordName` of the scratchpad and settings records.
+    /// `recordName` of the settings record.
     public static let singletonName = "singleton"
     /// Stable ID of the silent private-database subscription that wakes devices on remote writes.
     public static let databaseSubscriptionID = "badger-private-database"
@@ -43,7 +43,6 @@ public enum RecordType: String, CaseIterable, Sendable, Codable {
     case task = "BadgerTask"
     case taskReminder = "BadgerTaskReminder"
     case handover = "BadgerHandover"
-    case scratchpad = "BadgerScratchpad"
     case settings = "BadgerSettings"
 
     /// Fields as stored in CloudKit. Dates are strings exactly as the apps store them
@@ -84,18 +83,13 @@ public enum RecordType: String, CaseIterable, Sendable, Codable {
                 FieldSpec("dismissedAt", .string, optional: true), FieldSpec("createdAt", .string),
                 FieldSpec("updatedAt", .string), FieldSpec("updatedAtUtc", .string),
             ]
-        case .scratchpad:
-            return [
-                FieldSpec("body", .string), FieldSpec("bodyAsset", .asset, optional: true),
-                FieldSpec("kind", .string), FieldSpec("updatedAt", .string), FieldSpec("updatedAtUtc", .string),
-            ]
         case .settings:
             return [FieldSpec("theme", .string), FieldSpec("dailyTarget", .double), FieldSpec("updatedAtUtc", .string)]
         }
     }
 
     /// Whether `body` spills into `bodyAsset` when it is too large.
-    public var spillsBody: Bool { self == .note || self == .scratchpad }
+    public var spillsBody: Bool { self == .note }
 }
 
 /// A scalar field value. JSON encodes it as a plain string or number.

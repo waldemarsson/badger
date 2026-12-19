@@ -103,6 +103,18 @@ public struct BadgerDatabase: Sendable {
             // token so the next sync fetches the whole zone again.
             try db.execute(sql: "DELETE FROM sync_meta WHERE Key = ?", arguments: [SyncMeta.state])
         }
+        // Stop syncing BadgerScratchpad so it cannot collide with BadgerSettings on `singleton`.
+        migrator.registerMigration("v3") { db in
+            try db.execute(
+                sql: """
+                    DROP TRIGGER IF EXISTS scratchpad_sync_insert;
+                    DROP TRIGGER IF EXISTS scratchpad_sync_update;
+                    DROP TRIGGER IF EXISTS scratchpad_sync_delete;
+                    DELETE FROM sync_outbox WHERE RecordType = 'BadgerScratchpad';
+                    DELETE FROM sync_tombstones WHERE RecordType = 'BadgerScratchpad';
+                    DELETE FROM sync_pending_inbound WHERE RecordType = 'BadgerScratchpad';
+                    """)
+        }
         return migrator
     }
 }

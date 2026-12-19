@@ -146,9 +146,6 @@ pub struct BackupScratchpad {
     /// Like [`BackupNote::kind`].
     #[serde(default = "crate::commands::notes::default_kind")]
     pub kind: String,
-    /// Last change for iCloud Sync (RFC 3339 UTC); missing before iCloud Sync.
-    #[serde(default)]
-    pub updated_at_utc: Option<String>,
 }
 
 /// A handover as stored in a backup file (`date` is its local YYYY-MM-DD primary key).
@@ -304,7 +301,7 @@ pub async fn inner_backup_data(pool: &Pool<Sqlite>) -> Result<String, AppError> 
     .await?;
 
     let scratchpad = sqlx::query_as::<_, BackupScratchpad>(
-        "SELECT Body as body, UpdatedAt as updated_at, Kind as kind, UpdatedAtUtc as updated_at_utc FROM scratchpad WHERE id = 1",
+        "SELECT Body as body, UpdatedAt as updated_at, Kind as kind FROM scratchpad WHERE id = 1",
     )
     .fetch_optional(pool)
     .await?;
@@ -456,15 +453,12 @@ pub async fn inner_restore_data(
         None => relink_kept_tasks(&kept_links, &mut tx).await?,
     }
     if let Some(pad) = &data.scratchpad {
-        sqlx::query(
-            "INSERT INTO scratchpad (id, Body, UpdatedAt, Kind, UpdatedAtUtc) VALUES (1, ?, ?, ?, ?)",
-        )
-        .bind(&pad.body)
-        .bind(&pad.updated_at)
-        .bind(restored_kind(&pad.kind))
-        .bind(&pad.updated_at_utc)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("INSERT INTO scratchpad (id, Body, UpdatedAt, Kind) VALUES (1, ?, ?, ?)")
+            .bind(&pad.body)
+            .bind(&pad.updated_at)
+            .bind(restored_kind(&pad.kind))
+            .execute(&mut *tx)
+            .await?;
     }
     for h in &data.handovers {
         sqlx::query(
@@ -1560,6 +1554,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_backup_with_legacy_scratchpad_updated_at_utc_restores_on_fresh_db() {
+        let pool = crate::test_db().await;
+        let legacy = r#"{"customers":[],"projects":[],"issues":[],"time_entries":[],"todos":[],"travel":[],"folders":[],"notes":[],"reminders":[],"scratchpad":{"body":"legacy pad","updated_at":"2026-01-01T00:00:00.000","kind":"markdown","updated_at_utc":"2026-01-01T00:00:00.000Z"}}"#;
+        inner_restore_data(legacy, &pool)
+            .await
+            .expect("legacy scratchpad.updated_at_utc must be ignored cleanly");
+        let pad = crate::commands::scratchpad::inner_get_scratchpad(&pool)
+            .await
+            .unwrap();
+        assert_eq!(pad.body, "legacy pad");
+        assert_eq!(pad.updated_at.as_deref(), Some("2026-01-01T00:00:00.000"));
+        assert_eq!(pad.kind, "markdown");
+    }
+
+    #[tokio::test]
     async fn test_backup_restore_roundtrips_scratchpad() {
         let pool = crate::test_db().await;
         let body = "# Jot\r\n- [ ] call Åsa 📞\n[[Plan]] #idea\n";
@@ -2470,7 +2479,7 @@ mod tests {
     async fn sync_rows(pool: &Pool<Sqlite>, table: &str) -> Vec<(Option<String>, String)> {
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {}, UpdatedAtUtc FROM {table} ORDER BY rowid",
-            if matches!(table, "handovers" | "scratchpad") {
+            if table == "handovers" {
                 "NULL"
             } else {
                 "SyncId"
@@ -2481,14 +2490,7 @@ mod tests {
         .unwrap()
     }
 
-    const SYNCED: [&str; 6] = [
-        "folders",
-        "notes",
-        "tasks",
-        "task_reminders",
-        "handovers",
-        "scratchpad",
-    ];
+    const SYNCED: [&str; 5] = ["folders", "notes", "tasks", "task_reminders", "handovers"];
 
     #[tokio::test]
     async fn test_backup_round_trips_sync_ids_and_stamps() {
@@ -2509,12 +2511,16 @@ mod tests {
         let json = inner_backup_data(&pool).await.unwrap();
         let data: BackupData = serde_json::from_str(&json).unwrap();
         assert!(data.notes[0].sync_id.is_some() && data.notes[0].updated_at_utc.is_some());
-        assert!(data.scratchpad.as_ref().unwrap().updated_at_utc.is_some());
+        assert_eq!(data.scratchpad.as_ref().unwrap().body, "s");
 
         inner_restore_data(&json, &pool).await.unwrap();
         for (table, rows) in SYNCED.iter().zip(before) {
             assert_eq!(sync_rows(&pool, table).await, rows, "{table}");
         }
+        let pad = crate::commands::scratchpad::inner_get_scratchpad(&pool)
+            .await
+            .unwrap();
+        assert_eq!(pad.body, "s");
         let tombstones: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sync_tombstones")
             .fetch_one(&pool)
             .await

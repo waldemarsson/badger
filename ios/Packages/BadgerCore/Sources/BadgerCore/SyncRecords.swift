@@ -7,7 +7,7 @@ import GRDB
 /// not have arrived, or may not exist on this device.
 enum SyncRecords {
     enum Changed: Sendable {
-        case folder, note, task, handover, scratchpad, settings
+        case folder, note, task, handover, settings
     }
 
     enum ApplyResult {
@@ -32,7 +32,6 @@ enum SyncRecords {
             return try String.fetchOne(db, sql: sql)
         case .folder: sql = "SELECT UpdatedAtUtc FROM folders WHERE SyncId = ?"
         case .note: sql = "SELECT UpdatedAtUtc FROM notes WHERE SyncId = ?"
-        case .scratchpad: sql = "SELECT UpdatedAtUtc FROM scratchpad WHERE id = 1 AND ? = 'singleton'"
         }
         return try String.fetchOne(db, sql: sql, arguments: [ref.name])
     }
@@ -78,17 +77,6 @@ enum SyncRecords {
             put("position", row["Position"] as Int64)
             put("kind", row["Kind"] as String)
             put("createdAt", row["CreatedAt"] as String)
-            put("updatedAt", row["UpdatedAt"] as String)
-            put("updatedAtUtc", row["UpdatedAtUtc"] as String?)
-        case .scratchpad:
-            guard
-                let row = try Row.fetchOne(
-                    db,
-                    sql: "SELECT Body, Kind, UpdatedAt, UpdatedAtUtc FROM scratchpad WHERE id = 1 AND ? = 'singleton'",
-                    arguments: [ref.name])
-            else { return nil }
-            put("body", row["Body"] as String)
-            put("kind", row["Kind"] as String)
             put("updatedAt", row["UpdatedAt"] as String)
             put("updatedAtUtc", row["UpdatedAtUtc"] as String?)
         case .task:
@@ -210,20 +198,6 @@ enum SyncRecords {
                 try NoteRepository.index(id, db)
             }
             return .applied(.note)
-        case .scratchpad:
-            guard record.name == BadgerCloudKit.singletonName else {
-                return .invalid("Unknown scratchpad record \(record.name)")
-            }
-            guard let body = record.string("body") else { return missing("body") }
-            guard let kind = record.string("kind") else { return missing("kind") }
-            guard let updatedAt = record.string("updatedAt") else { return missing("updatedAt") }
-            try db.execute(
-                sql: """
-                    INSERT INTO scratchpad (id, Body, Kind, UpdatedAt, UpdatedAtUtc) VALUES (1, ?, ?, ?, ?)
-                    ON CONFLICT (id) DO UPDATE SET Body = excluded.Body, Kind = excluded.Kind,
-                        UpdatedAt = excluded.UpdatedAt, UpdatedAtUtc = excluded.UpdatedAtUtc
-                    """, arguments: [body, kind, updatedAt, utc])
-            return .applied(.scratchpad)
         case .task:
             guard let title = record.string("title") else { return missing("title") }
             guard let done = record.int("done") else { return missing("done") }
@@ -324,9 +298,6 @@ enum SyncRecords {
             try db.execute(sql: "UPDATE tasks SET NoteSyncId = NULL WHERE NoteSyncId = ?", arguments: [ref.name])
             sql = "DELETE FROM notes WHERE SyncId = ?"
             changed = .note
-        case .scratchpad:
-            sql = "DELETE FROM scratchpad WHERE id = 1 AND ? = 'singleton'"
-            changed = .scratchpad
         case .task:
             sql = "DELETE FROM tasks WHERE SyncId = ?"
             changed = .task

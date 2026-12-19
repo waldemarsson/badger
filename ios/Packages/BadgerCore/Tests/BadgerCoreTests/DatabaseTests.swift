@@ -1,3 +1,4 @@
+import BadgerCloudKit
 import Foundation
 import GRDB
 import Testing
@@ -185,8 +186,7 @@ struct DatabaseTests {
             #expect(
                 triggers == [
                     "folders_sync_delete", "folders_sync_insert", "folders_sync_update", "notes_sync_delete",
-                    "notes_sync_insert", "notes_sync_update", "scratchpad_sync_delete", "scratchpad_sync_insert",
-                    "scratchpad_sync_update",
+                    "notes_sync_insert", "notes_sync_update",
                 ])
             #expect(try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'ck_state'") == nil)
             #expect(try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'initial_sync_done'") == "1")
@@ -206,7 +206,7 @@ struct DatabaseTests {
         #expect(token == "new")
     }
 
-    @Test func stage3TriggersStampQueueAndTombstoneFoldersNotesAndScratchpad() throws {
+    @Test func stage3TriggersStampQueueAndTombstoneFoldersAndNotesOnly() throws {
         let env = try Env()
         try env.execute("INSERT INTO folders (Name) VALUES ('Clients')")
         try env.execute(
@@ -214,13 +214,12 @@ struct DatabaseTests {
         try env.execute("INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, 'x', 'u')")
         let folder: String = try #require(try env.scalar("SELECT SyncId FROM folders"))
         let note: String = try #require(try env.scalar("SELECT SyncId FROM notes"))
-        #expect(try env.outbox() == ["BadgerFolder:\(folder)", "BadgerNote:\(note)", "BadgerScratchpad:singleton"])
-        #expect(try env.scalar("SELECT UpdatedAtUtc IS NOT NULL FROM scratchpad") == true)
+        #expect(try env.outbox() == ["BadgerFolder:\(folder)", "BadgerNote:\(note)"])
         try env.clearSyncQueues()
         // Deleting the folder sets the note's FolderId to NULL: an edit that queues it.
         try env.execute("DELETE FROM folders")
         try env.execute("DELETE FROM scratchpad")
-        #expect(try env.tombstones() == ["BadgerFolder:\(folder)", "BadgerScratchpad:singleton"])
+        #expect(try env.tombstones() == ["BadgerFolder:\(folder)"])
         #expect(try env.outbox() == ["BadgerNote:\(note)"])
         #expect(throws: DatabaseError.self) {
             try env.execute("INSERT INTO notes (Title, CreatedAt, UpdatedAt) VALUES ('a', 'c', 'u')")
@@ -228,5 +227,69 @@ struct DatabaseTests {
         #expect(throws: DatabaseError.self) {
             try env.execute("INSERT INTO notes (Title, Kind, CreatedAt, UpdatedAt) VALUES ('b', 'xml', 'c', 'u')")
         }
+    }
+
+    @Test func v3UpgradeDropsScratchpadSyncArtifactsPreservesDataAndSyncsSettingsCleanly() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("badger.db")
+
+        // Create a v2 database before v3 runs, with legacy scratchpad triggers and a stuck outbox row.
+        let queue = try DatabaseQueue(path: url.path)
+        try BadgerDatabase.migrator.migrate(queue, upTo: "v2")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, 'keep me', '2026-11-01T09:00:00.000');
+                    INSERT INTO sync_tombstones (RecordType, SyncId, DeletedAtUtc)
+                        VALUES ('BadgerScratchpad', 'singleton', '2026-11-01T00:00:00.000Z');
+                    INSERT INTO sync_pending_inbound (RecordType, SyncId, PayloadJson, UpdatedAtUtc)
+                        VALUES ('BadgerScratchpad', 'singleton', '{}', '2026-11-01T00:00:00.000Z');
+                    INSERT INTO sync_meta (Key, Value)
+                        VALUES ('ck_state', 'keep-token'),
+                               ('last_error', 'A change couldn''t sync: BadgerScratchpad singleton: type mismatch');
+                    INSERT INTO app_settings (Key, Value) VALUES ('theme', 'dark');
+                    """)
+        }
+        try queue.close()
+
+        let database = try BadgerDatabase.open(at: url)
+        try await database.writer.read { db in
+            let padTriggers = try String.fetchAll(
+                db,
+                sql: "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'scratchpad_sync_%'")
+            #expect(padTriggers.isEmpty)
+            for table in ["sync_outbox", "sync_tombstones", "sync_pending_inbound"] {
+                let count = try Int.fetchOne(
+                    db, sql: "SELECT COUNT(*) FROM \(table) WHERE RecordType = 'BadgerScratchpad'")
+                #expect(count == 0, "\(table)")
+            }
+            #expect(try String.fetchOne(db, sql: "SELECT Body FROM scratchpad WHERE id = 1") == "keep me")
+            #expect(try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'ck_state'") == "keep-token")
+            let settingsQueued = try Int.fetchOne(
+                db,
+                sql: "SELECT COUNT(*) FROM sync_outbox WHERE RecordType = 'BadgerSettings' AND SyncId = 'singleton'")
+            #expect(settingsQueued == 1)
+        }
+
+        // Sync now completes cleanly, clears last_error, and uploads BadgerSettings.
+        try await database.writer.write { db in
+            try db.execute(sql: "DELETE FROM sync_meta WHERE Key = 'ck_state'")
+        }
+        let server = FakeCloudKitServer()
+        let clock = FixedClock(instant("2026-11-09T10:00"))
+        let transport = FakeCloudKitTransport(server: server)
+        let sync = SyncCoordinator(
+            database: database, transport: transport, holdback: CompletionHoldback(clock: clock), clock: clock)
+        let outcome = try await sync.syncOnce()
+        #expect(outcome.problems.isEmpty)
+        let records = await server.allRecords
+        #expect(records.count == 1)
+        #expect(records.first?.type == .settings)
+        #expect(records.first?.string("theme") == "dark")
+        let lastError = try await database.writer.read { db in
+            try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = 'last_error'")
+        }
+        #expect(lastError == nil)
     }
 }

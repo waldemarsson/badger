@@ -607,7 +607,7 @@
         <div class="flex items-start justify-between gap-3">
           <div>
             <h2 id="cloud-sync-title" class="panel-title">iCloud Sync</h2>
-            <p class="panel-copy">Keeps tasks, reminders, notes, folders, handovers, the scratchpad, appearance and the hours target the same on this Mac and Badger on your iPhone, through your private iCloud. Time entries, customers and projects stay on this Mac.</p>
+            <p class="panel-copy">Keeps tasks, reminders, notes, folders, handovers, appearance and the hours target the same on this Mac and Badger on your iPhone, through your private iCloud. Time entries, customers, projects and the scratchpad stay on this Mac.</p>
           </div>
           {#if cloudStatus && cloudState}
             <span

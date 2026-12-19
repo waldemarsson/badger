@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub struct FakeServer {
-    records: HashMap<RecordRef, (SyncRecord, u64)>,
+    records: HashMap<String, (SyncRecord, u64)>,
     /// `(ref, deleted)` per change; a cursor is an index into it.
     log: Vec<(RecordRef, bool)>,
     next_tag: u64,
@@ -22,7 +22,7 @@ impl FakeServer {
         self.next_tag += 1;
         let reference = record.reference();
         self.records
-            .insert(reference.clone(), (record, self.next_tag));
+            .insert(record.name.clone(), (record, self.next_tag));
         self.log.push((reference, false));
         self.next_tag
     }
@@ -33,12 +33,15 @@ impl FakeServer {
     }
 
     pub fn remove(&mut self, reference: &RecordRef) {
-        self.records.remove(reference);
+        self.records.remove(&reference.name);
         self.log.push((reference.clone(), true));
     }
 
     pub fn get(&self, reference: &RecordRef) -> Option<SyncRecord> {
-        self.records.get(reference).map(|(r, _)| r.clone())
+        self.records
+            .get(&reference.name)
+            .filter(|(r, _)| r.record_type == reference.record_type)
+            .map(|(r, _)| r.clone())
     }
 
     pub fn all(&self) -> Vec<SyncRecord> {
@@ -54,7 +57,7 @@ pub struct FakeTransport {
     pub status: Mutex<AccountStatus>,
     /// The next sync call fails with this message.
     pub fail_next: Mutex<Option<String>>,
-    known: Mutex<HashMap<RecordRef, u64>>,
+    known: Mutex<HashMap<String, u64>>,
     /// Every request, for assertions.
     pub requests: Mutex<Vec<SyncRequest>>,
 }
@@ -116,18 +119,18 @@ impl CloudSyncTransport for FakeTransport {
         response.more_coming = pending.len() > batch.len();
         let mut latest: Vec<(RecordRef, bool)> = Vec::new();
         for (reference, deleted) in batch {
-            latest.retain(|(r, _)| r != reference);
+            latest.retain(|(r, _)| r.name != reference.name);
             latest.push((reference.clone(), *deleted));
         }
         cursor += batch.len();
         for (reference, deleted) in latest {
-            match server.records.get(&reference) {
-                Some((record, tag)) if !deleted => {
-                    known.insert(reference, *tag);
+            match server.records.get(&reference.name) {
+                Some((record, tag)) if !deleted && record.record_type == reference.record_type => {
+                    known.insert(reference.name, *tag);
                     response.fetched.push(record.clone());
                 }
                 _ => {
-                    known.remove(&reference);
+                    known.remove(&reference.name);
                     response.deleted.push(reference);
                 }
             }
@@ -135,22 +138,33 @@ impl CloudSyncTransport for FakeTransport {
 
         for record in request.saves {
             let reference = record.reference();
-            if let Some((current, tag)) = server.records.get(&reference) {
-                let stale = known.get(&reference) != Some(tag);
+            if let Some((current, tag)) = server.records.get(&reference.name) {
+                if current.record_type != record.record_type {
+                    response.failed.push(FailedRecord {
+                        record: reference,
+                        message: format!(
+                            "invalid attempt to update record from type '{}' to '{}'",
+                            current.record_type.as_str(),
+                            record.record_type.as_str()
+                        ),
+                    });
+                    continue;
+                }
+                let stale = known.get(&reference.name) != Some(tag);
                 let newer = current.updated_at_utc() > record.updated_at_utc();
                 if stale || newer {
-                    known.insert(reference, *tag);
+                    known.insert(reference.name.clone(), *tag);
                     response.conflicts.push(current.clone());
                     continue;
                 }
             }
             let tag = server.store(record);
-            known.insert(reference.clone(), tag);
+            known.insert(reference.name.clone(), tag);
             response.saved.push(reference);
         }
         for reference in request.deletes {
             server.remove(&reference);
-            known.remove(&reference);
+            known.remove(&reference.name);
         }
         response.state_serialization = Some(cursor.to_string());
         Ok(response)

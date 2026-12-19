@@ -28,7 +28,6 @@ pub struct PassOutcome {
     pub deleted_notes: Vec<i64>,
     pub tasks: bool,
     pub handovers: bool,
-    pub scratchpad: bool,
     pub settings: bool,
     /// Inbound records applied, and local records sent.
     pub applied: usize,
@@ -45,7 +44,6 @@ impl PassOutcome {
             Changed::Note(id) => self.notes.push(id),
             Changed::Task => self.tasks = true,
             Changed::Handover => self.handovers = true,
-            Changed::Scratchpad => self.scratchpad = true,
             Changed::Settings => self.settings = true,
         }
     }
@@ -262,7 +260,7 @@ pub async fn run_pass<T: CloudSyncTransport>(
 }
 
 /// Marks every local row as changed (first sync, or after the zone was reset). Untouched
-/// singletons stay out: no scratchpad row, or settings never written, means nothing to send.
+/// settings stay out: never written means nothing to send.
 async fn queue_everything(exec: &mut SqliteConnection) -> Result<(), sqlx::Error> {
     sqlx::raw_sql(
         "INSERT INTO sync_outbox (RecordType, SyncId, Rev)
@@ -271,7 +269,6 @@ async fn queue_everything(exec: &mut SqliteConnection) -> Result<(), sqlx::Error
              UNION ALL SELECT 'BadgerTask', SyncId, 1 FROM tasks WHERE SyncId IS NOT NULL
              UNION ALL SELECT 'BadgerTaskReminder', SyncId, 1 FROM task_reminders WHERE SyncId IS NOT NULL
              UNION ALL SELECT 'BadgerHandover', Date, 1 FROM handovers
-             UNION ALL SELECT 'BadgerScratchpad', 'singleton', 1 FROM scratchpad WHERE id = 1
              UNION ALL SELECT 'BadgerSettings', 'singleton', 1 FROM sync_meta WHERE Key = 'settings_updated_at_utc'
          ON CONFLICT (RecordType, SyncId) DO NOTHING",
     )
@@ -292,14 +289,7 @@ async fn prepare_restore(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
 /// Stamps every restored row `stamp`: later than anything iCloud holds, so it wins there.
 async fn stamp_restored(pool: &Pool<Sqlite>, stamp: &str) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    for table in [
-        "folders",
-        "notes",
-        "tasks",
-        "task_reminders",
-        "handovers",
-        "scratchpad",
-    ] {
+    for table in ["folders", "notes", "tasks", "task_reminders", "handovers"] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET UpdatedAtUtc = ?"
         )))

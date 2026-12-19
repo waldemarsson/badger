@@ -348,7 +348,7 @@ struct NotesRepositoryTests {
         #expect(try env.outbox().isEmpty)
         let pad = try env.scratchpad.setBody("hello")
         #expect(pad.body == "hello" && pad.updatedAt == "2026-11-09T10:00:00.000")
-        #expect(try env.outbox() == ["BadgerScratchpad:singleton"])
+        #expect(try env.outbox().isEmpty)
     }
 
     @Test func scratchpadKindAndClearKeepTheModeAndJSONLimit() throws {

@@ -56,23 +56,6 @@ DEFINE SCHEMA
         GRANT READ TO "_world"
     );
 
-    RECORD TYPE BadgerScratchpad (
-        "___createTime" TIMESTAMP,
-        "___createdBy"  REFERENCE,
-        "___etag"       STRING,
-        "___modTime"    TIMESTAMP,
-        "___modifiedBy" REFERENCE,
-        "___recordID"   REFERENCE QUERYABLE,
-        body            STRING,
-        bodyAsset       ASSET,
-        kind            STRING,
-        updatedAt       STRING,
-        updatedAtUtc    STRING,
-        GRANT WRITE TO "_creator",
-        GRANT CREATE TO "_icloud",
-        GRANT READ TO "_world"
-    );
-
     RECORD TYPE BadgerSettings (
         "___createTime" TIMESTAMP,
         "___createdBy"  REFERENCE,

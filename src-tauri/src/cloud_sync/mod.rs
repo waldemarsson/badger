@@ -1,4 +1,4 @@
-//! iCloud Sync: tasks, reminders, notes, folders, handovers, the scratchpad and synced
+//! iCloud Sync: tasks, reminders, notes, folders, handovers and synced
 //! settings, through CloudKit's private database (`shared/BadgerCloudKit`). See
 //! `docs/architecture.md` (iCloud Sync).
 pub mod engine;

@@ -9,7 +9,6 @@ export const CLOUD_SYNC_STATUS_EVENT = 'cloud-sync-status';
 export const INBOUND_EVENTS = {
 	notes: 'notes-changed',
 	handovers: 'handovers-changed',
-	scratchpad: 'scratchpad-changed',
 	settings: 'settings-changed'
 } as const;
 

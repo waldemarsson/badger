@@ -6,8 +6,8 @@ import type { CloudSyncStatus } from '#lib/types.js';
 import { CLOUD_SYNC_STATUS_EVENT, INBOUND_EVENTS } from '#lib/cloud-sync.js';
 
 export const cloudSync = $state<{ status: CloudSyncStatus | null }>({ status: null });
-/** Bumped when a sync pass changed notes or folders, handovers, the scratchpad or settings. */
-export const inbound = $state({ notes: 0, handovers: 0, scratchpad: 0, settings: 0 });
+/** Bumped when a sync pass changed notes or folders, handovers or settings. */
+export const inbound = $state({ notes: 0, handovers: 0, settings: 0 });
 
 let inFlight = false;
 let again = false;

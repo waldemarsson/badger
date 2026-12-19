@@ -1,5 +1,5 @@
 //! Local rows ↔ CloudKit records. Integer foreign keys travel as the parent's `SyncId`.
-use super::transport::{RecordRef, RecordType, SyncRecord, SINGLETON};
+use super::transport::{RecordRef, RecordType, SyncRecord};
 use serde_json::{json, Map, Value};
 use sqlx::{Row, SqliteConnection};
 
@@ -26,7 +26,6 @@ pub enum Changed {
     Note(i64),
     Task,
     Handover,
-    Scratchpad,
     Settings,
 }
 
@@ -37,7 +36,6 @@ fn table(t: RecordType) -> &'static str {
         RecordType::Task => "tasks",
         RecordType::TaskReminder => "task_reminders",
         RecordType::Handover => "handovers",
-        RecordType::Scratchpad => "scratchpad",
         RecordType::Settings => "app_settings",
     }
 }
@@ -57,9 +55,6 @@ pub async fn local_updated_at(
             )
         }
         RecordType::Handover => "SELECT UpdatedAtUtc FROM handovers WHERE Date = ?".into(),
-        RecordType::Scratchpad => {
-            "SELECT UpdatedAtUtc FROM scratchpad WHERE id = 1 AND ? = 'singleton'".into()
-        }
         RecordType::Settings => {
             "SELECT Value FROM sync_meta WHERE Key = 'settings_updated_at_utc' AND ? = 'singleton'"
                 .into()
@@ -296,28 +291,6 @@ pub async fn load(
                 );
             })
         }
-        RecordType::Scratchpad => {
-            let row = sqlx::query(
-                "SELECT Body, Kind, UpdatedAt, UpdatedAtUtc FROM scratchpad WHERE id = 1 AND ? = 'singleton'",
-            )
-            .bind(name)
-            .fetch_optional(&mut *conn)
-            .await?;
-            row.map(|r| {
-                put(&mut f, "body", Some(json!(r.get::<String, _>("Body"))));
-                put(&mut f, "kind", Some(json!(r.get::<String, _>("Kind"))));
-                put(
-                    &mut f,
-                    "updatedAt",
-                    Some(json!(r.get::<String, _>("UpdatedAt"))),
-                );
-                put(
-                    &mut f,
-                    "updatedAtUtc",
-                    r.get::<Option<String>, _>("UpdatedAtUtc").map(Value::from),
-                );
-            })
-        }
         RecordType::Settings => match local_updated_at(reference, conn).await? {
             None => None,
             Some(stamp) => {
@@ -503,25 +476,6 @@ pub async fn apply(
             .await?;
             Ok(Changed::Handover)
         }
-        RecordType::Scratchpad => {
-            if name != SINGLETON {
-                return Err(ApplyError::Invalid(format!(
-                    "Unknown scratchpad record {name}"
-                )));
-            }
-            sqlx::query(
-                "INSERT INTO scratchpad (id, Body, Kind, UpdatedAt, UpdatedAtUtc) VALUES (1, ?, ?, ?, ?)
-                 ON CONFLICT (id) DO UPDATE SET Body = excluded.Body, Kind = excluded.Kind,
-                     UpdatedAt = excluded.UpdatedAt, UpdatedAtUtc = excluded.UpdatedAtUtc",
-            )
-            .bind(required(record, "body")?)
-            .bind(required(record, "kind")?)
-            .bind(required(record, "updatedAt")?)
-            .bind(utc)
-            .execute(&mut *conn)
-            .await?;
-            Ok(Changed::Scratchpad)
-        }
         RecordType::Settings => {
             let theme = required(record, "theme")?;
             let target = record.float("dailyTarget").ok_or_else(|| {
@@ -582,13 +536,11 @@ pub async fn delete(
         }
         RecordType::Task | RecordType::TaskReminder => Changed::Task,
         RecordType::Handover => Changed::Handover,
-        RecordType::Scratchpad => Changed::Scratchpad,
         // Settings always exist; a deleted record leaves them as they are.
         RecordType::Settings => return Ok(None),
     };
     let sql = match reference.record_type {
         RecordType::Handover => "DELETE FROM handovers WHERE Date = ?".to_string(),
-        RecordType::Scratchpad => "DELETE FROM scratchpad WHERE id = 1 AND ? = 'singleton'".into(),
         t => format!("DELETE FROM {} WHERE SyncId = ?", table(t)),
     };
     let result = sqlx::query(sqlx::AssertSqlSafe(sql))

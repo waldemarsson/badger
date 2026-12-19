@@ -67,7 +67,6 @@ impl Device {
                 "SELECT SyncId FROM task_reminders",
             ),
             (RecordType::Handover, "SELECT Date FROM handovers"),
-            (RecordType::Scratchpad, "SELECT 'singleton' FROM scratchpad"),
             (
                 RecordType::Settings,
                 "SELECT 'singleton' FROM sync_meta WHERE Key = 'settings_updated_at_utc'",
@@ -127,7 +126,7 @@ const SEVEN: &str = "
     INSERT INTO app_settings (Key, Value) VALUES ('theme', 'dark'), ('daily_target', '7.5');";
 
 #[tokio::test]
-async fn all_seven_record_types_round_trip_between_devices() {
+async fn all_six_record_types_round_trip_between_devices() {
     let server = server();
     let mac = Device::new(&server).await;
     let phone = Device::new(&server).await;
@@ -135,15 +134,20 @@ async fn all_seven_record_types_round_trip_between_devices() {
 
     let sent = mac.sync().await;
     assert_eq!(
-        sent.sent, 8,
-        "2 folders, note, task, reminder, handover, scratchpad, settings"
+        sent.sent, 7,
+        "2 folders, note, task, reminder, handover, settings (scratchpad stays local)"
     );
     assert_eq!(mac.outbox_len().await, 0);
     let got = phone.sync().await;
-    assert_eq!(got.applied, 8);
-    assert!(got.tasks && got.handovers && got.scratchpad && got.settings && got.folders);
+    assert_eq!(got.applied, 7);
+    assert!(got.tasks && got.handovers && got.settings && got.folders);
     assert_eq!(phone.records().await, mac.records().await);
     assert_eq!(server.lock().unwrap().all(), mac.records().await);
+    assert_eq!(
+        phone.one::<i64>("SELECT COUNT(*) FROM scratchpad").await,
+        0,
+        "scratchpad does not sync to other devices"
+    );
     // Links arrive as local ids.
     let (note_folder, task_note, reminder_task): (String, String, String) = (
         phone
@@ -193,7 +197,6 @@ async fn all_seven_record_types_round_trip_between_devices() {
         0
     );
     assert_eq!(phone.one::<i64>("SELECT COUNT(*) FROM handovers").await, 0);
-    assert_eq!(phone.one::<i64>("SELECT COUNT(*) FROM scratchpad").await, 0);
     assert_eq!(
         phone.records().await,
         mac.records().await,
@@ -203,14 +206,14 @@ async fn all_seven_record_types_round_trip_between_devices() {
 }
 
 #[tokio::test]
-async fn a_fresh_install_never_clobbers_singletons_already_in_icloud() {
+async fn a_fresh_install_never_clobbers_settings_already_in_icloud() {
     let server = server();
     let phone = Device::new(&server).await;
     phone.exec(SEVEN).await;
     phone.sync().await;
 
     let fresh = Device::new(&server).await;
-    // Defaults read fine but were never written, and there is no scratchpad row.
+    // Defaults read fine but were never written.
     assert_eq!(
         crate::app_settings::get_theme(&fresh.pool).await.unwrap(),
         "system"
@@ -224,13 +227,11 @@ async fn a_fresh_install_never_clobbers_singletons_already_in_icloud() {
         .iter()
         .flat_map(|r| r.saves.iter().map(|s| s.record_type))
         .collect();
-    assert!(!sent.contains(&RecordType::Settings) && !sent.contains(&RecordType::Scratchpad));
+    assert!(!sent.contains(&RecordType::Settings));
     assert_eq!(
         crate::app_settings::get_theme(&fresh.pool).await.unwrap(),
         "dark"
     );
-    let pad: String = fresh.one("SELECT Body FROM scratchpad").await;
-    assert_eq!(pad, "{\"a\":1}");
 }
 
 #[tokio::test]
@@ -723,17 +724,9 @@ async fn bodies_over_500_kb_round_trip() {
     let phone = Device::new(&server).await;
     let body = "ä".repeat(300_000); // 600 KB: the Swift codec moves it into a CKAsset
     mac.exec(&format!("INSERT INTO notes (Title, Body, Kind, CreatedAt, UpdatedAt) VALUES ('Big', '{body}', 'json', 'c', 'u')")).await;
-    mac.exec(&format!(
-        "INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, '{body}', 'u')"
-    ))
-    .await;
     mac.sync().await;
     phone.sync().await;
     assert_eq!(phone.one::<String>("SELECT Body FROM notes").await, body);
-    assert_eq!(
-        phone.one::<String>("SELECT Body FROM scratchpad").await,
-        body
-    );
 }
 
 #[tokio::test]
@@ -858,6 +851,75 @@ async fn an_invalid_record_is_reported_and_the_rest_applies() {
     assert_eq!(out.problems.len(), 1, "{:?}", out.problems);
     assert_eq!(mac.one::<i64>("SELECT COUNT(*) FROM handovers").await, 1);
     assert_eq!(mac.one::<i64>("SELECT COUNT(*) FROM tasks").await, 0);
+}
+
+#[tokio::test]
+async fn fake_server_rejects_record_type_collision_on_same_record_name() {
+    let server = server();
+    let settings = record(
+        RecordType::Settings,
+        SINGLETON,
+        json!({"theme": "dark", "dailyTarget": 7.5, "updatedAtUtc": utc(1)}),
+    );
+    server.lock().unwrap().put(settings.clone());
+
+    let cloud = FakeTransport::new(Arc::clone(&server));
+    let colliding = record(
+        RecordType::Note,
+        SINGLETON,
+        json!({
+            "title": "Bad", "body": "", "pinned": 0, "position": 0,
+            "kind": "markdown", "createdAt": "c", "updatedAt": "u", "updatedAtUtc": utc(2)
+        }),
+    );
+    let resp = cloud
+        .sync(SyncRequest {
+            saves: vec![colliding.clone()],
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(resp.saved.is_empty());
+    assert!(resp.conflicts.is_empty());
+    assert_eq!(resp.failed.len(), 1);
+    assert_eq!(resp.failed[0].record, colliding.reference());
+    assert!(resp.failed[0].message.contains("BadgerSettings"));
+    assert!(resp.failed[0].message.contains("BadgerNote"));
+    assert_eq!(server.lock().unwrap().all(), vec![settings]);
+}
+
+#[tokio::test]
+async fn restore_never_deletes_singleton_and_preserves_local_scratchpad() {
+    let server = server();
+    let mac = Device::new(&server).await;
+    mac.exec(SEVEN).await;
+    mac.sync().await;
+    let backup = crate::commands::backup::inner_backup_data(&mac.pool)
+        .await
+        .unwrap();
+    crate::commands::backup::inner_restore_data(&backup, &mac.pool)
+        .await
+        .unwrap();
+    let out = mac.sync().await;
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    let deleted_singletons: Vec<RecordRef> = mac
+        .cloud
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|r| r.deletes.iter().cloned())
+        .filter(|d| d.name == SINGLETON)
+        .collect();
+    assert!(
+        deleted_singletons.is_empty(),
+        "never emit delete for singleton: {deleted_singletons:?}"
+    );
+    assert_eq!(
+        mac.one::<String>("SELECT Body FROM scratchpad WHERE id = 1")
+            .await,
+        "{\"a\":1}"
+    );
 }
 
 #[tokio::test]

@@ -30,49 +30,43 @@ func macNote(
     return SyncRecord(type: .note, name: name, fields: fields)
 }
 
-func macScratchpad(_ body: String, utc: String) -> SyncRecord {
-    SyncRecord(
-        type: .scratchpad, name: BadgerCloudKit.singletonName,
-        fields: [
-            "body": .string(body), "kind": .string("markdown"), "updatedAt": .string("2026-11-01T09:00:00.000"),
-            "updatedAtUtc": .string(utc),
-        ])
-}
-
 struct SyncNotesTests {
     static let old = "2026-11-01T00:00:00.000Z"
     static let newer = "2026-11-05T00:00:00.000Z"
 
-    @Test func localFoldersNotesAndScratchpadRoundTrip() async throws {
+    @Test func localFoldersAndNotesRoundTrip() async throws {
         let h = try SyncHarness()
         let folder = try h.env.folders.create(name: "Clients")
         let note = try h.env.notes.createTitled("Plan", folderId: folder.id, body: "Body #tag")
         try h.env.notes.setPinned(id: note.id, true)
-        try h.env.scratchpad.setBody("scratch")
+        try h.env.scratchpad.setBody("local only")
         let outcome = try await h.sync.syncOnce()
-        #expect(outcome.sent == 3)
+        #expect(outcome.sent == 2)
         let remoteNote = try #require(await h.remote(.note, note.syncId))
         #expect(remoteNote.string("title") == "Plan")
         #expect(remoteNote.string("folderSyncId") == folder.syncId)
         #expect(remoteNote.int("pinned") == 1)
         #expect(remoteNote.string("kind") == "markdown")
         #expect(await h.remote(.folder, folder.syncId)?.string("name") == "Clients")
-        #expect(await h.remote(.scratchpad, "singleton")?.string("body") == "scratch")
+        #expect(await serverHasNoScratchpad(h.server))
         #expect(try h.env.outbox().isEmpty)
 
-        // Another device edits the note and the pad: applied, re-indexed, flagged.
+        // Another device edits the note: applied, re-indexed, flagged.
         var edited = remoteNote
         edited.fields["body"] = .string("Now about #migration")
         edited.fields["updatedAtUtc"] = .string("2099-01-01T00:00:00.000Z")
         await h.server.put(edited)
-        await h.server.put(macScratchpad("from the Mac", utc: "2099-01-01T00:00:00.000Z"))
         let pulled = try await h.sync.syncOnce()
-        #expect(pulled.notes && pulled.scratchpad && !pulled.folders)
+        #expect(pulled.notes && !pulled.folders)
         #expect(try h.env.notes.note(id: note.id).body == "Now about #migration")
         #expect(try h.env.notes.search("#migration").map(\.id) == [note.id])
         #expect(try h.env.notes.tagSuggestions() == ["migration"])
-        #expect(try h.env.scratchpad.get().body == "from the Mac")
+        #expect(try h.env.scratchpad.get().body == "local only")
         #expect(try h.env.outbox().isEmpty)
+    }
+
+    private func serverHasNoScratchpad(_ server: FakeCloudKitServer) async -> Bool {
+        await server.allRecords.allSatisfy { $0.name != BadgerCloudKit.singletonName || $0.type == .settings }
     }
 
     @Test func notesWaitForTheirFolderAndFoldersForTheirParent() async throws {
@@ -182,19 +176,16 @@ struct SyncNotesTests {
         let body = "# Big\n" + String(repeating: "Lorem ipsum dolor sit amet åäö 🚀\n", count: 20_000)
         #expect(body.utf8.count > BadgerCloudKit.assetThresholdBytes)
         let note = try env.notes.createTitled("Big", body: body)
-        try env.scratchpad.setBody(body)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("badger-assets-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let codec = RecordCodec(zoneName: BadgerCloudKit.debugZoneName, assetDirectory: directory)
-        for ref in [RecordRef(type: .note, name: note.syncId), RecordRef(type: .scratchpad, name: "singleton")] {
-            let record = try #require(try env.database.writer.read { db in try SyncRecords.load(ref, db) })
-            let encoded = try codec.encode(record)
-            #expect(encoded["body"] as? String == "")
-            #expect(encoded["bodyAsset"] != nil)
-            let decoded = try codec.decode(encoded)
-            #expect(decoded == record)
-        }
+        let noteRef = RecordRef(type: .note, name: note.syncId)
+        let noteRecord = try #require(try env.database.writer.read { db in try SyncRecords.load(noteRef, db) })
+        let encodedNote = try codec.encode(noteRecord)
+        #expect(encodedNote["body"] as? String == "")
+        #expect(encodedNote["bodyAsset"] != nil)
+        #expect(try codec.decode(encodedNote) == noteRecord)
         // Applied on another device, the body is whole and indexed.
         let other = try Env()
         let record = try #require(
@@ -210,18 +201,16 @@ struct SyncNotesTests {
         #expect(try other.notes.search("ipsum").count == 1)
     }
 
-    @Test func untouchedScratchpadIsNeverSentEvenAfterAZoneReset() async throws {
+    @Test func scratchpadIsNeverSentEvenWhenWrittenOrAfterAZoneReset() async throws {
         let h = try SyncHarness()
         try h.env.tasks.create(TaskInput(title: "Task"))
         try await h.sync.syncOnce()
-        #expect(await h.remote(.scratchpad, "singleton") == nil)
-        await h.transport.resetZoneOnNextFetch()
-        try await h.sync.syncOnce()
-        #expect(await h.remote(.scratchpad, "singleton") == nil)
+        #expect(await serverHasNoScratchpad(h.server))
         try h.env.scratchpad.setBody("now written")
         await h.transport.resetZoneOnNextFetch()
         try await h.sync.syncOnce()
-        #expect(await h.remote(.scratchpad, "singleton")?.string("body") == "now written")
+        #expect(await serverHasNoScratchpad(h.server))
+        #expect(try h.env.scratchpad.get().body == "now written")
     }
 
     @Test func remoteNoteDeleteUnlinksTasksQuietly() async throws {
@@ -267,8 +256,8 @@ struct SyncNotesTests {
         #expect(try h.env.outbox().isEmpty)
     }
 
-    /// AC2: a device upgrading from Stage 2 had synced past the Mac's notes, folders and
-    /// scratchpad (ignoring them). The `v2` migration forgets the change token, so the next sync
+    /// AC2: a device upgrading from Stage 2 had synced past the Mac's notes and folders
+    /// (ignoring them). The `v2` migration forgets the change token, so the next sync
     /// fetches them all, and a task's note link resolves.
     @Test func stage2UpgradeFetchesNotesStage2Ignored() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("badger-upgrade-\(UUID())")
@@ -279,12 +268,11 @@ struct SyncNotesTests {
         let server = FakeCloudKitServer()
         await server.put(macFolder("f1", "Clients", utc: Self.old))
         await server.put(macNote("note-1", title: "Checkout redesign", body: "#acme", folder: "f1", utc: Self.old))
-        await server.put(macScratchpad("Mac pad", utc: Self.old))
         await server.put(
             macTask("task-1", title: "Review pull request", utc: "2026-11-01T00:00:00.000Z", noteSyncId: "note-1"))
         try DatabaseTests.makeStage2Store(at: url)
-        // Stage 2 had fetched the whole log (cursor 4) and ignored the Stage 3 records.
-        let token = try JSONEncoder().encode(["cursor": 4]).base64EncodedString()
+        // Stage 2 had fetched the whole log (cursor 3) and ignored the Stage 3 records.
+        let token = try JSONEncoder().encode(["cursor": 3]).base64EncodedString()
         let queue = try DatabaseQueue(path: url.path)
         try await queue.write { db in
             try db.execute(sql: "UPDATE sync_meta SET Value = ? WHERE Key = 'ck_state'", arguments: [token])
@@ -299,16 +287,14 @@ struct SyncNotesTests {
         let outcome = try await sync.syncOnce()
 
         let notes = NoteRepository(database: database, clock: clock)
-        #expect(outcome.folders && outcome.notes && outcome.scratchpad)
+        #expect(outcome.folders && outcome.notes)
         #expect(try notes.noteTitle(forSyncId: "note-1") == "Checkout redesign")
         #expect(try notes.search("#acme").first?.folderPath == ["Clients"])
-        #expect(try ScratchpadRepository(database: database, clock: clock).get().body == "Mac pad")
         let tasks = try TaskRepository(database: database, clock: clock).list()
         #expect(tasks.map(\.title).contains("Review pull request"))
         #expect(tasks.first { $0.syncId == "task-1" }?.reminders.count == 1)
         #expect(try HandoverRepository(database: database, clock: clock).handover(on: "2026-11-06")?.body == "Done")
-        // Untouched settings stayed unsent; the scratchpad from the Mac isn't echoed back.
+        // Untouched settings stayed unsent.
         #expect(await server.allRecords.contains { $0.type == .settings } == false)
-        #expect(await server.allRecords.first { $0.type == .scratchpad }?.string("body") == "Mac pad")
     }
 }

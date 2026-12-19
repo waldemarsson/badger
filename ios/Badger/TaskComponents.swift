@@ -12,6 +12,8 @@ struct TaskRow: View {
     var noteTitle: String?
     /// Opens the linked note.
     var openNote: (() -> Void)?
+    /// Quick reschedule action; overdue open rows expose a trailing calendar menu for it.
+    var reschedule: ((RescheduleChoice) -> Void)?
     let toggle: () -> Void
 
     var body: some View {
@@ -20,7 +22,7 @@ struct TaskRow: View {
             Button(action: toggle) {
                 Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 22))
-                    .foregroundStyle(circleColor(meta))
+                    .foregroundStyle(circleColor())
                     .minimumHitTarget()
             }
             .buttonStyle(.borderless)
@@ -38,14 +40,31 @@ struct TaskRow: View {
             .padding(.top, Spacing.rowY)
             .padding(.bottom, Spacing.rowY)
             Spacer(minLength: 0)
+            if let reschedule, TaskLists.isPastDue(task, now: now) {
+                Menu {
+                    RescheduleMenuContent(choices: RescheduleChoice.rowChoices(for: task, now: now), now: now) {
+                        choice in
+                        reschedule(choice)
+                    }
+                } label: {
+                    Image(systemName: "calendar")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.theme.ink2)
+                        .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Reschedule \(task.title)")
+                .accessibilityIdentifier("task.reschedule.\(task.title)")
+            }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task.row.\(task.title)")
     }
 
-    private func circleColor(_ meta: TaskLists.RowMeta) -> Color {
-        task.done ? .theme.accent : meta.dueTone == .danger ? .theme.danger : .theme.ink3
+    private func circleColor() -> Color {
+        task.done ? .theme.accent : TaskLists.needsAttention(task, now: now) ? .theme.danger : .theme.ink3
     }
 
     private func metaLine(_ meta: TaskLists.RowMeta) -> some View {

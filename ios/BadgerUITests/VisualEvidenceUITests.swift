@@ -221,4 +221,45 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             app.terminate()
         }
     }
+
+    /// SWF-109 evidence: 2-line ReminderStrip (with Reschedule on overdue and omitted on early/custom
+    /// non-overdue), overdue row trailing calendar menu, and snoozed overdue row + ` · snoozed` detail.
+    func testSnoozeAndQuickRescheduleInLightAndDark() {
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            shot(app, "ac3-\(appearance)-today-strip-and-overdue")
+
+            open(app, tab: "tasks")
+            app.buttons["reminders.more"].tap()
+            XCTAssertTrue(appears(app.buttons["reminder.snooze.Review pull request"]))
+            shot(app, "ac3-\(appearance)-tasks-strip-expanded")
+
+            let rowReschedule = app.buttons["task.reschedule.Send the invoice"]
+            scroll(app, to: rowReschedule)
+            rowReschedule.tap()
+            let oneHour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '+1 hour'")).firstMatch
+            XCTAssertTrue(appears(oneHour))
+            shot(app, "ac4-\(appearance)-overdue-reschedule-menu")
+            oneHour.tap()
+            app.terminate()
+
+            // Fresh launch: snooze overdue "Send the invoice" to show relaxed circle + red date + detail.
+            let snoozedApp = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(snoozedApp, "screen.today").waitForExistence(timeout: 30))
+            let snooze = snoozedApp.buttons["reminder.snooze.Send the invoice"]
+            XCTAssertTrue(appears(snooze))
+            snooze.tap()
+            snoozedApp.buttons["1 hour"].tap()
+            XCTAssertTrue(waitForAbsence(snooze))
+            open(snoozedApp, tab: "tasks")
+            let invoiceRow = element(snoozedApp, "task.row.Send the invoice")
+            scroll(snoozedApp, to: invoiceRow)
+            shot(snoozedApp, "ac4-\(appearance)-tasks-overdue-snoozed")
+            invoiceRow.staticTexts["Send the invoice"].tap()
+            XCTAssertTrue(appears(element(snoozedApp, "detail.reminder")))
+            shot(snoozedApp, "ac4-\(appearance)-detail-snoozed")
+            snoozedApp.terminate()
+        }
+    }
 }

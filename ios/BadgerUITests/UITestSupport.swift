@@ -62,10 +62,27 @@ class LocalUITestCase: XCTestCase {
 
     /// Swipes the screen up until `element` is on screen (lists build rows lazily).
     func scroll(_ app: XCUIApplication, to element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        // Clear of the bottom edge too: tab bars and sheet edges swallow taps there.
-        let bottom = app.frame.maxY - 120
-        for _ in 0..<6 where !(element.exists && element.isHittable && element.frame.maxY < bottom) {
-            app.swipeUp()
+        // Clear of the bottom edge too: the Quick Add FAB, tab bar, and sheet edges swallow taps there.
+        let top = app.navigationBars.firstMatch.exists ? app.navigationBars.firstMatch.frame.maxY + 8 : 120
+        let bottom = app.frame.maxY - 160
+        for _ in 0..<6
+        where !(element.exists && element.isHittable && element.frame.minY >= top && element.frame.maxY < bottom) {
+            if element.exists && element.frame.minY < top {
+                let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
+                list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                    .press(
+                        forDuration: 0.05,
+                        thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
+            } else if element.exists && element.frame.maxY >= bottom && element.frame.minY < app.frame.maxY {
+                // Element is partially visible near the bottom: nudge gently instead of flinging it past the top.
+                let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
+                list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+                    .press(
+                        forDuration: 0.05,
+                        thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            } else {
+                app.swipeUp()
+            }
         }
         XCTAssertTrue(element.isHittable, "\(element) never came on screen", file: file, line: line)
     }

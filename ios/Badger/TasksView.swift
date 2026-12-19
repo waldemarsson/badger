@@ -68,21 +68,47 @@ struct TasksView: View {
     }
 
     private func row(_ task: TaskItem, in section: TaskLists.Group, toggle: @escaping () -> Void) -> some View {
-        TaskRow(
+        let pastDue = TaskLists.isPastDue(task, now: tasks.now)
+        return TaskRow(
             task: task, now: tasks.now, section: section, noteTitle: tasks.linkedNoteTitle(task),
-            openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } }, toggle: toggle
+            openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } },
+            reschedule: task.done ? nil : { choice in Task { await tasks.reschedule(task, choice) } }, toggle: toggle
         )
         .onTapGesture { editing = task }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if !task.done {
+                Button {
+                    Task { await tasks.reschedule(task, .tomorrow) }
+                } label: {
+                    Label("Tomorrow", systemImage: "sunrise")
+                }
+                .tint(Color.theme.accent)
+            }
+        }
+        .contextMenu {
+            if !task.done {
+                Menu("Reschedule", systemImage: "calendar") {
+                    RescheduleMenuContent(
+                        choices: RescheduleChoice.rowChoices(for: task, now: tasks.now), now: tasks.now
+                    ) { choice in
+                        Task { await tasks.reschedule(task, choice) }
+                    }
+                }
+            }
+        }
         .accessibilityAction(named: "Edit") { editing = task }
         .flatRow(top: 0, bottom: 0)
-        .listRowInsets(EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: Spacing.rowX))
+        .listRowInsets(
+            EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: pastDue ? Spacing.sm : Spacing.rowX))
     }
 
     @ViewBuilder private var reminderStrip: some View {
         let sent = TaskLists.sentReminders(tasks.all)
         if !sent.isEmpty {
-            ReminderStrip(sent: sent, now: tasks.now, snooze: tasks.snooze, dismiss: tasks.dismiss)
-                .flatRow(top: Spacing.sm, bottom: Spacing.sm, separator: false)
+            ReminderStrip(
+                sent: sent, now: tasks.now, snooze: tasks.snooze, reschedule: tasks.reschedule, dismiss: tasks.dismiss
+            )
+            .flatRow(top: Spacing.sm, bottom: Spacing.sm, separator: false)
         }
     }
 

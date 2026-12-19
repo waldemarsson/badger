@@ -19,6 +19,18 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(invoice))
         XCTAssertTrue(app.buttons["task.complete.Call the bank"].exists, "sent reminder task missing")
         XCTAssertTrue(app.buttons["reminder.snooze.Call the bank"].exists, "no reminders strip on Today")
+        XCTAssertFalse(
+            app.buttons["reminder.reschedule.Call the bank"].exists,
+            "non-overdue custom reminder should omit Reschedule")
+        XCTAssertTrue(
+            app.buttons["reminder.reschedule.Send the invoice"].exists,
+            "overdue reminder should show Reschedule")
+        XCTAssertTrue(
+            app.buttons["task.reschedule.Send the invoice"].exists,
+            "overdue row should show trailing quick-reschedule button")
+        XCTAssertFalse(
+            app.buttons["task.reschedule.Call the bank"].exists,
+            "non-overdue row should omit trailing quick-reschedule button")
         XCTAssertTrue(app.buttons["reminders.more"].exists, "strip shows more than two rows")
         invoice.tap()
         XCTAssertTrue(appears(app.buttons["undo.button"]), "no Undo toast")
@@ -372,11 +384,35 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertFalse(app.buttons["reminder.snooze.Review pull request"].exists, "strip not capped at two")
         app.buttons["reminders.more"].tap()
         XCTAssertTrue(appears(app.buttons["reminder.snooze.Review pull request"]), "+N more did not expand")
+        XCTAssertFalse(
+            app.buttons["reminder.reschedule.Review pull request"].exists,
+            "non-overdue custom reminder should omit Reschedule")
+        XCTAssertTrue(app.staticTexts["tasks.group.overdue"].exists, "Overdue group missing")
+
+        // Trailing overdue reschedule button opens the menu instead of the row tap's edit sheet.
+        let rowReschedule = app.buttons["task.reschedule.Send the invoice"]
+        XCTAssertTrue(rowReschedule.exists, "overdue row reschedule button missing")
+        rowReschedule.tap()
+        let oneHour = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '+1 hour'")).firstMatch
+        XCTAssertTrue(appears(oneHour), "row reschedule menu did not open")
+        XCTAssertFalse(app.buttons["detail.save"].exists, "row reschedule opened edit sheet instead of menu")
+        // Dismiss the menu, then reschedule from the ReminderStrip button.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        let stripReschedule = app.buttons["reminder.reschedule.Send the invoice"]
+        XCTAssertTrue(appears(stripReschedule), "strip reschedule button missing for overdue task")
+        stripReschedule.tap()
+        let nextWeek = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next week'")).firstMatch
+        XCTAssertTrue(appears(nextWeek), "strip reschedule menu did not show Next week")
+        nextWeek.tap()
+        XCTAssertTrue(
+            waitForAbsence(stripReschedule),
+            "rescheduling overdue task with sent custom reminder did not clear strip row")
+        XCTAssertFalse(app.staticTexts["tasks.group.overdue"].exists, "Overdue group should clear after reschedule")
+
         snooze.tap()
         app.buttons["1 hour"].tap()
         XCTAssertTrue(waitForAbsence(snooze), "snooze did not clear the banner")
 
-        XCTAssertTrue(app.staticTexts["tasks.group.overdue"].exists, "Overdue group missing")
         let add = app.textFields["tasks.addField"]
         add.tap()
         add.typeText("Call Martin on Sunday")
@@ -432,6 +468,8 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(element(app, "detail.reminder")), "reminder not added")
         app.buttons["detail.save"].tap()
         XCTAssertTrue(waitForAbsence(app.buttons["detail.save"]), "save did not close the sheet")
+        // Editing moved offsite up into Today, which may now be scrolled off the top.
+        for _ in 0..<4 where !offsite.exists { app.swipeDown() }
         scroll(app, to: offsite)
         let repeatGlyph = app.images["task.repeat.Plan the offsite"]
         XCTAssertTrue(appears(repeatGlyph), "repeat not saved")

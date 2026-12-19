@@ -197,11 +197,47 @@ struct Banner: View {
     }
 }
 
+/// Shared quick-reschedule menu items for the sent-reminders strip, overdue row menus, and context
+/// menus.
+struct RescheduleMenuContent: View {
+    let choices: [RescheduleChoice]
+    let now: LocalDateTime
+    let action: (RescheduleChoice) -> Void
+
+    var body: some View {
+        ForEach(choices, id: \.self) { choice in
+            let hint = choice.hint(now: now)
+            Button {
+                action(choice)
+            } label: {
+                Label {
+                    Text(choice.label)
+                    if !hint.isEmpty { Text(hint) }
+                } icon: {
+                    Image(systemName: Self.icon(for: choice))
+                }
+            }
+        }
+    }
+
+    private static func icon(for choice: RescheduleChoice) -> String {
+        switch choice {
+        case .inOneHour: "clock"
+        case .today: "sun.max"
+        case .tomorrow: "sunrise"
+        case .weekend: "calendar"
+        case .nextWeek: "calendar.badge.plus"
+        case .none: "xmark.circle"
+        }
+    }
+}
+
 /// Open tasks' sent reminders at the top of Today and Tasks: two rows, then `+N more`.
 struct ReminderStrip: View {
     let sent: [TaskLists.SentReminder]
     let now: LocalDateTime
     let snooze: (ReminderItem, SnoozeChoice) async -> Void
+    let reschedule: (TaskItem, RescheduleChoice) async -> Void
     let dismiss: (ReminderItem) async -> Void
     @State private var expanded = false
 
@@ -241,45 +277,66 @@ struct ReminderStrip: View {
 
     private func row(_ item: TaskLists.SentReminder) -> some View {
         let title = item.task.title
-        return HStack(spacing: Spacing.sm) {
-            Image(systemName: "bell.badge")
-                .foregroundStyle(Color.theme.accent)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.theme.body)
-                    .foregroundStyle(Color.theme.ink)
-                    .lineLimit(1)
-                Text(TaskLists.sentLabel(item, now: now))
-                    .font(.theme.footnote)
-                    .foregroundStyle(Color.theme.ink2)
-                    .lineLimit(1)
+        let canReschedule = TaskLists.canRescheduleReminder(item.task, item.reminder, now: now)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                Image(systemName: "bell.badge")
+                    .foregroundStyle(Color.theme.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.theme.body)
+                        .foregroundStyle(Color.theme.ink)
+                        .lineLimit(2)
+                    Text(TaskLists.sentLabel(item, now: now))
+                        .font(.theme.footnote)
+                        .foregroundStyle(Color.theme.ink2)
+                        .lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
             }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: Spacing.xs)
-            Menu {
-                ForEach(SnoozeChoice.allCases, id: \.self) { choice in
-                    Button(choice.label, systemImage: "clock") {
-                        Task { await snooze(item.reminder, choice) }
+            HStack(spacing: Spacing.sm) {
+                Menu {
+                    ForEach(SnoozeChoice.allCases, id: \.self) { choice in
+                        Button(choice.label, systemImage: "clock") {
+                            Task { await snooze(item.reminder, choice) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text("Snooze")
+                        Image(systemName: "chevron.down").font(.caption2.bold())
                     }
                 }
-            } label: {
-                HStack(spacing: 3) {
-                    Text("Snooze")
-                    Image(systemName: "chevron.down").font(.caption2.bold())
+                .buttonStyle(.compactFilled)
+                .accessibilityLabel("Snooze \(title)")
+                .accessibilityIdentifier("reminder.snooze.\(title)")
+                if canReschedule {
+                    Menu {
+                        RescheduleMenuContent(choices: RescheduleChoice.stripChoices(now: now), now: now) { choice in
+                            Task { await reschedule(item.task, choice) }
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text("Reschedule")
+                            Image(systemName: "chevron.down").font(.caption2.bold())
+                        }
+                    }
+                    .buttonStyle(.compactBordered)
+                    .accessibilityLabel("Reschedule \(title)")
+                    .accessibilityIdentifier("reminder.reschedule.\(title)")
                 }
+                Button("Dismiss") { Task { await dismiss(item.reminder) } }
+                    .buttonStyle(.compactBordered)
+                    .accessibilityLabel("Dismiss \(title)")
+                    .accessibilityIdentifier("reminder.dismiss.\(title)")
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.compactFilled)
-            .accessibilityLabel("Snooze \(title)")
-            .accessibilityIdentifier("reminder.snooze.\(title)")
-            Button("Dismiss") { Task { await dismiss(item.reminder) } }
-                .buttonStyle(.compactBordered)
-                .accessibilityLabel("Dismiss \(title)")
-                .accessibilityIdentifier("reminder.dismiss.\(title)")
         }
-        .padding(.leading, Spacing.md)
-        .padding(.trailing, Spacing.sm)
-        .padding(.vertical, 1)
+        .padding(.horizontal, Spacing.md)
+        .padding(.top, Spacing.sm)
+        .padding(.bottom, 2)
     }
 }
 

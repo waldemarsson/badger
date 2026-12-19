@@ -277,7 +277,9 @@ public struct NotificationScheduler: Sendable {
             if !lines.isEmpty {
                 let truncatedLines = lines.count > 2
                 var snippet = lines.prefix(2).joined(separator: "\n")
-                if snippet.count > maxBodyNoteCharacters {
+                if snippet.count > maxBodyNoteCharacters
+                    || (truncatedLines && snippet.count == maxBodyNoteCharacters)
+                {
                     snippet = String(snippet.prefix(maxBodyNoteCharacters - 1))
                     while snippet.last?.isWhitespace == true { snippet.removeLast() }
                     snippet += "…"

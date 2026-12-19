@@ -9,11 +9,23 @@ struct RootView: View {
     let open: () async -> Void
     @State private var nav = AppNavigator()
     @State private var appliedLaunchDeepLink = false
+    @State private var tabsAppeared = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         content
             .preferredColorScheme(colorScheme)
+            .sheet(item: $nav.sheet) { sheet in
+                if let tasks = store.tasks {
+                    switch sheet {
+                    case .quickAdd(let draft):
+                        QuickAddTaskSheet(tasks: tasks, defaultDueDate: draft.defaultDueDate)
+                    case .task(let id):
+                        TaskDetailView(tasks: tasks, taskId: id)
+                            .id(id)
+                    }
+                }
+            }
             .task {
                 await open()
                 #if DEBUG
@@ -24,6 +36,9 @@ struct RootView: View {
                 #endif
                 await store.syncNow()
             }
+            .task(id: pendingTaskTrigger) {
+                await handlePendingTask()
+            }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 while !Task.isCancelled {
@@ -31,6 +46,9 @@ struct RootView: View {
                     await store.syncNow()
                     try? await Task.sleep(for: .seconds(30))
                 }
+            }
+            .onChange(of: store.phase) { _, phase in
+                if phase != .ready { tabsAppeared = false }
             }
             .onChange(of: scenePhase) { _, phase in
                 // Note edits still waiting for the autosave.
@@ -98,28 +116,34 @@ struct RootView: View {
                 }
             )
         )
-        .sheet(item: $nav.sheet) { sheet in
-            switch sheet {
-            case .quickAdd(let draft):
-                QuickAddTaskSheet(tasks: tasks, defaultDueDate: draft.defaultDueDate)
-            case .task(let id):
-                TaskDetailView(tasks: tasks, taskId: id)
-                    .id(id)
-            }
-        }
-        .onChange(of: store.pendingTaskId, initial: true) { _, _ in
-            handlePendingTask()
-        }
+        .onAppear { tabsAppeared = true }
     }
 
-    private func handlePendingTask() {
-        guard let taskId = store.consumePendingTaskId() else { return }
-        Task {
-            await store.flushEdits()
-            store.tasks?.scope = .all
-            nav.selection = .tasks
-            nav.openTask(id: taskId)
+    private var pendingTaskTrigger: PendingTaskTrigger {
+        PendingTaskTrigger(isReady: store.phase == .ready && tabsAppeared, taskId: store.pendingTaskId)
+    }
+
+    private func handlePendingTask() async {
+        guard store.phase == .ready, tabsAppeared, let taskId = store.pendingTaskId else { return }
+        await store.flushEdits()
+        let needsTabSwitch = nav.selection != .tasks
+        store.tasks?.scope = .all
+        nav.selection = .tasks
+        if needsTabSwitch {
+            // Wait for UITabBarController to settle after switching tabs so UIKit does not drop
+            // the cold-launch or cross-tab sheet presentation.
+            try? await Task.sleep(for: .milliseconds(250))
+        } else {
+            await Task.yield()
         }
+        guard !Task.isCancelled, store.pendingTaskId == taskId else { return }
+        store.consumePendingTaskId()
+        nav.openTask(id: taskId)
+    }
+
+    private struct PendingTaskTrigger: Equatable {
+        let isReady: Bool
+        let taskId: Int64?
     }
 
     private func showAllTasks() {

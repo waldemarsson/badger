@@ -214,6 +214,13 @@ struct NotificationSchedulerTests {
         #expect(lines[0].count == 160)
         #expect(lines[0].hasSuffix("…"))
         #expect(lines[1] == "Note: 日本語メモ")
+
+        // Exactly 160 chars across the first 2 lines with a 3rd line still caps at 160 including ellipsis.
+        let exact160WithMore =
+            String(repeating: "a", count: 80) + "\n" + String(repeating: "b", count: 79) + "\nthird"
+        let exactTruncated = NotificationScheduler.formatBody(notes: exact160WithMore, noteTitle: nil)
+        #expect(exactTruncated.count == 160)
+        #expect(exactTruncated.hasSuffix("…"))
     }
 
     @Test func projectedBadgeAccountsForSnoozeExpiryAndGroupsMultipleRemindersOnce() async throws {

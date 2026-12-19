@@ -8,15 +8,36 @@ struct RootView: View {
     /// Opens the store once (shared with background launches); Retry reopens it directly.
     let open: () async -> Void
     @State private var nav = AppNavigator()
-    @State private var quickAddTask: QuickAddDraft?
+    @State private var appliedLaunchDeepLink = false
+    @State private var tabsAppeared = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         content
             .preferredColorScheme(colorScheme)
+            .sheet(item: $nav.sheet) { sheet in
+                if let tasks = store.tasks {
+                    switch sheet {
+                    case .quickAdd(let draft):
+                        QuickAddTaskSheet(tasks: tasks, defaultDueDate: draft.defaultDueDate)
+                    case .task(let id):
+                        TaskDetailView(tasks: tasks, taskId: id)
+                            .id(id)
+                    }
+                }
+            }
             .task {
                 await open()
+                #if DEBUG
+                    if !appliedLaunchDeepLink, let title = AppLaunchConfig.current.openTaskTitle {
+                        appliedLaunchDeepLink = true
+                        store.requestOpenTask(title: title)
+                    }
+                #endif
                 await store.syncNow()
+            }
+            .task(id: pendingTaskTrigger) {
+                await handlePendingTask()
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -25,6 +46,9 @@ struct RootView: View {
                     await store.syncNow()
                     try? await Task.sleep(for: .seconds(30))
                 }
+            }
+            .onChange(of: store.phase) { _, phase in
+                if phase != .ready { tabsAppeared = false }
             }
             .onChange(of: scenePhase) { _, phase in
                 // Note edits still waiting for the autosave.
@@ -81,7 +105,7 @@ struct RootView: View {
             \.quickAddActions,
             QuickAddActions(
                 newTask: {
-                    quickAddTask = QuickAddDraft(defaultDueDate: nav.selection == .today ? tasks.now.date : nil)
+                    nav.sheet = .quickAdd(QuickAddDraft(defaultDueDate: nav.selection == .today ? tasks.now.date : nil))
                 },
                 newNote: {
                     Task {
@@ -92,9 +116,34 @@ struct RootView: View {
                 }
             )
         )
-        .sheet(item: $quickAddTask) { draft in
-            QuickAddTaskSheet(tasks: tasks, defaultDueDate: draft.defaultDueDate)
+        .onAppear { tabsAppeared = true }
+    }
+
+    private var pendingTaskTrigger: PendingTaskTrigger {
+        PendingTaskTrigger(isReady: store.phase == .ready && tabsAppeared, taskId: store.pendingTaskId)
+    }
+
+    private func handlePendingTask() async {
+        guard store.phase == .ready, tabsAppeared, let taskId = store.pendingTaskId else { return }
+        await store.flushEdits()
+        let needsTabSwitch = nav.selection != .tasks
+        store.tasks?.scope = .all
+        nav.selection = .tasks
+        if needsTabSwitch {
+            // Wait for UITabBarController to settle after switching tabs so UIKit does not drop
+            // the cold-launch or cross-tab sheet presentation.
+            try? await Task.sleep(for: .milliseconds(250))
+        } else {
+            await Task.yield()
         }
+        guard !Task.isCancelled, store.pendingTaskId == taskId else { return }
+        store.consumePendingTaskId()
+        nav.openTask(id: taskId)
+    }
+
+    private struct PendingTaskTrigger: Equatable {
+        let isReady: Bool
+        let taskId: Int64?
     }
 
     private func showAllTasks() {
@@ -116,9 +165,22 @@ struct RootView: View {
 }
 
 /// Identifies a fresh Quick Add Task sheet presentation with its opening tab's default due date.
-private struct QuickAddDraft: Identifiable {
+struct QuickAddDraft: Identifiable, Equatable {
     let id = UUID()
     let defaultDueDate: LocalDate?
+}
+
+/// Unified root sheet so a notification tap replaces any open task or quick-add sheet cleanly.
+enum RootSheet: Identifiable, Equatable {
+    case quickAdd(QuickAddDraft)
+    case task(id: Int64)
+
+    var id: String {
+        switch self {
+        case .quickAdd(let draft): "quickAdd-\(draft.id.uuidString)"
+        case .task(let id): "task-\(id)"
+        }
+    }
 }
 
 /// A note pushed on a tab's stack; a new note opens in Edit.
@@ -127,13 +189,19 @@ struct NoteRoute: Hashable {
     var mode: NoteEditorViewModel.Mode = .read
 }
 
-/// The selected tab and the Notes and Search stacks, so any screen can open a note or a `#tag`
-/// search.
+/// The selected tab, Notes/Search stacks, and unified root sheet so any screen or notification tap
+/// can open a task, note, or `#tag` search without double-sheet conflicts.
 @Observable
 final class AppNavigator {
     var selection = AppTab.today
     var notesPath: [NoteRoute] = []
     var searchPath: [NoteRoute] = []
+    var sheet: RootSheet?
+
+    /// Opens the task detail sheet at the root level.
+    func openTask(id: Int64) {
+        sheet = .task(id: id)
+    }
 
     /// Shows the note on the Notes tab (from a task or a handover).
     func showNote(_ route: NoteRoute) {

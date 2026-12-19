@@ -58,7 +58,6 @@ private struct NoteEditorScreen: View {
     @State private var isRenaming = false
     @State private var confirmDelete = false
     @State private var moving = false
-    @State private var openTask: LinkedTask?
     @FocusState private var titleFocused: Bool
 
     init(
@@ -141,9 +140,6 @@ private struct NoteEditorScreen: View {
                 }
             }
             .presentationDetents([.medium])
-        }
-        .sheet(item: $openTask) { task in
-            TaskDetailView(tasks: tasks, taskId: task.id)
         }
     }
 
@@ -248,7 +244,7 @@ private struct NoteEditorScreen: View {
                     }
                 },
                 openBacklink: { push(NoteRoute(id: $0)) },
-                openTask: { openTask = $0 })
+                openTask: { nav.openTask(id: $0.id) })
         }
     }
 

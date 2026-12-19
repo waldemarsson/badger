@@ -28,10 +28,13 @@ public struct AppServices: Sendable {
         self.tasks = tasks
         handovers = HandoverRepository(database: database, clock: clock)
         settings = SettingsRepository(database: database)
-        notes = NoteRepository(database: database, clock: clock)
+        let notes = NoteRepository(database: database, clock: clock)
+        self.notes = notes
         folders = FolderRepository(database: database)
         scratchpad = ScratchpadRepository(database: database, clock: clock)
-        notifications = center.map { NotificationScheduler(tasks: tasks, center: $0, clock: clock) }
+        notifications = center.map {
+            NotificationScheduler(tasks: tasks, notes: notes, center: $0, clock: clock)
+        }
         sync = transport.map { SyncCoordinator(database: database, transport: $0, holdback: holdback, clock: clock) }
     }
 }
@@ -60,6 +63,8 @@ public final class AppStore {
     public private(set) var scratchpad: ScratchpadViewModel?
     /// The open note, kept current by `refresh()`; see `openNote(id:)`.
     public private(set) var editor: NoteEditorViewModel?
+    /// A task waiting to be opened from a notification tap or Debug launch argument.
+    public private(set) var pendingTaskId: Int64?
 
     public let clock: any BadgerClock
     /// Notifications and sync after the last local write (`changed()`), one pass after another.
@@ -127,8 +132,16 @@ public final class AppStore {
             search = SearchViewModel(services: services)
             scratchpad = ScratchpadViewModel(services: services, store: self)
             editor = nil
+            reloadScreens()
             phase = .ready
-            await refresh()
+            if let notifications = services.notifications {
+                // Keep bootstrap non-blocking when UNUserNotificationCenter stalls (e.g. CI simulator).
+                let previous = followUp
+                followUp = Task {
+                    await previous?.value
+                    _ = try? await notifications.reschedule()
+                }
+            }
         } catch {
             services = nil
             today = nil
@@ -208,11 +221,36 @@ public final class AppStore {
         await scratchpad?.flush()
     }
 
-    /// A notification button was tapped.
+    /// Requests opening the task with `syncId` (from a notification tap). Unknown or deleted tasks
+    /// are ignored.
+    public func requestOpenTask(syncId: String) {
+        guard let task = try? services?.tasks.task(syncId: syncId) else { return }
+        pendingTaskId = task.id
+    }
+
+    /// Requests opening the first task matching `title` (from Debug `-badger-open-task`). Unknown
+    /// or deleted tasks are ignored.
+    public func requestOpenTask(title: String) {
+        guard let list = try? services?.tasks.list(),
+            let task = list.first(where: { $0.title == title })
+        else { return }
+        pendingTaskId = task.id
+    }
+
+    /// Returns and clears `pendingTaskId`.
+    @discardableResult
+    public func consumePendingTaskId() -> Int64? {
+        defer { pendingTaskId = nil }
+        return pendingTaskId
+    }
+
+    /// A notification button or swipe-to-dismiss was triggered. Refreshes locally and immediately
+    /// pushes changes through CloudKit when sync is enabled.
     public func handle(_ action: NotificationAction, taskSyncId: String, reminderSyncId: String) async {
         guard let notifications = services?.notifications else { return }
         try? await notifications.handle(action, taskSyncId: taskSyncId, reminderSyncId: reminderSyncId)
         await refresh()
+        await syncNow()
     }
 }
 

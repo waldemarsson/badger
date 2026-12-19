@@ -17,6 +17,8 @@ public struct LaunchConfig: Equatable, Sendable {
     public var appearance: Appearance?
     /// `-badger-seed-<name>`: start from a fixed data set (implies an empty store first).
     public var seed: Seed?
+    /// `-badger-open-task <title>`: open the named task's detail sheet on launch.
+    public var openTaskTitle: String?
     /// Arguments that were recognized but unusable, for the app to log. Never fatal.
     public var problems: [String] = []
 
@@ -75,6 +77,14 @@ public struct LaunchConfig: Equatable, Sendable {
                     config.appearance = appearance
                 } else {
                     config.problems.append("\(flag) '\(raw)' is not light or dark; following the system")
+                }
+            case "-badger-open-task":
+                guard let raw = value(for: flag) else { break }
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    config.openTaskTitle = trimmed
+                } else {
+                    config.problems.append("\(flag) needs a non-empty task title; ignored")
                 }
             case let flag where flag.hasPrefix(Self.seedPrefix):
                 if let seed = Seed(rawValue: String(flag.dropFirst(Self.seedPrefix.count))) {

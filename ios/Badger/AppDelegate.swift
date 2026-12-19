@@ -45,11 +45,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return .newData
     }
 
-    /// Reminders still show while Badger is open; refresh so the in-app strip stays current.
+    /// Reminders still show while Badger is open; refresh asynchronously so a stalled
+    /// `UNUserNotificationCenter` cannot delay banner presentation.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        await store.refresh()
+        Task { await store.refresh() }
         return [.banner, .list, .sound, .badge]
     }
 

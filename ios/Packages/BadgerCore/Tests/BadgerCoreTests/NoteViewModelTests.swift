@@ -382,6 +382,25 @@ struct NoteViewModelTests {
         #expect(notes.notes.contains { $0.id == saved.id })
     }
 
+    /// Regression (SWF-107): `bootstrap()` must return immediately even when `UNUserNotificationCenter`
+    /// stalls (CI simulator behavior), so deep-link handling in `RootView` and `AppDelegate` runs.
+    @Test func bootstrapAndDeepLinkReturnWithoutWaitingForNotifications() async throws {
+        let database = try BadgerDatabase.inMemory()
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")), openDatabase: { database },
+            notificationCenter: StalledNotificationCenter(), seed: .sample)
+        await store.bootstrap()
+        defer { store.followUp?.cancel() }
+        #expect(store.phase == .ready)
+        let task = try #require(store.tasks?.all.first { $0.title == "Review pull request" })
+
+        store.requestOpenTask(title: "Review pull request")
+        #expect(store.consumePendingTaskId() == task.id)
+
+        store.requestOpenTask(syncId: task.syncId)
+        #expect(store.consumePendingTaskId() == task.id)
+    }
+
     /// Polls (on the main actor) until `value` is non-nil.
     private func waitFor<T>(_ value: () -> T?) async throws -> T {
         for _ in 0..<200 {

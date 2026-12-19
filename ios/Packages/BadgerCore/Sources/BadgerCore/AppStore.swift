@@ -132,8 +132,16 @@ public final class AppStore {
             search = SearchViewModel(services: services)
             scratchpad = ScratchpadViewModel(services: services, store: self)
             editor = nil
+            reloadScreens()
             phase = .ready
-            await refresh()
+            if let notifications = services.notifications {
+                // Keep bootstrap non-blocking when UNUserNotificationCenter stalls (e.g. CI simulator).
+                let previous = followUp
+                followUp = Task {
+                    await previous?.value
+                    _ = try? await notifications.reschedule()
+                }
+            }
         } catch {
             services = nil
             today = nil

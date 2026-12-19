@@ -10,7 +10,6 @@ struct TasksView: View {
     @Environment(AppNavigator.self) private var nav
     @State private var newTitle = ""
     @State private var quickAddError: String?
-    @State private var editing: TaskItem?
     @State private var showCompleted = false
     @FocusState private var addFocused: Bool
 
@@ -54,9 +53,6 @@ struct TasksView: View {
                 TabBottomOverlay(pendingUndo: tasks.pendingUndo, undo: tasks.undo)
             }
             .onChange(of: newTitle) { _, _ in quickAddError = nil }
-            .sheet(item: $editing) { task in
-                TaskDetailView(tasks: tasks, taskId: task.id)
-            }
         }
     }
 
@@ -74,7 +70,7 @@ struct TasksView: View {
             openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } },
             reschedule: task.done ? nil : { choice in Task { await tasks.reschedule(task, choice) } }, toggle: toggle
         )
-        .onTapGesture { editing = task }
+        .onTapGesture { nav.openTask(id: task.id) }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if !task.done {
                 Button {
@@ -96,7 +92,7 @@ struct TasksView: View {
                 }
             }
         }
-        .accessibilityAction(named: "Edit") { editing = task }
+        .accessibilityAction(named: "Edit") { nav.openTask(id: task.id) }
         .flatRow(top: 0, bottom: 0)
         .listRowInsets(
             EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: pastDue ? Spacing.sm : Spacing.rowX))

@@ -8,7 +8,6 @@ struct SearchView: View {
     @Bindable var search: SearchViewModel
     let tasks: TasksViewModel
     @Environment(AppNavigator.self) private var nav
-    @State private var editing: TaskItem?
 
     var body: some View {
         @Bindable var nav = nav
@@ -46,9 +45,6 @@ struct SearchView: View {
             .navigationDestination(for: NoteRoute.self) { route in
                 NoteDetailView(store: store, route: route) { nav.searchPath.append($0) }
             }
-            .sheet(item: $editing) { task in
-                TaskDetailView(tasks: tasks, taskId: task.id)
-            }
         }
     }
 
@@ -80,8 +76,8 @@ struct SearchView: View {
                     ) {
                         Task { await tasks.complete(task) }
                     }
-                    .onTapGesture { editing = task }
-                    .accessibilityAction(named: "Edit") { editing = task }
+                    .onTapGesture { nav.openTask(id: task.id) }
+                    .accessibilityAction(named: "Edit") { nav.openTask(id: task.id) }
                     .flatRow(top: 0, bottom: 0)
                     .listRowInsets(EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: Spacing.rowX))
                 }

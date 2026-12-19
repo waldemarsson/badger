@@ -45,18 +45,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return .newData
     }
 
-    /// Reminders still show while Badger is open.
+    /// Reminders still show while Badger is open; refresh so the in-app strip stays current.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        await store.refresh()
+        return [.banner, .list, .sound, .badge]
     }
 
-    /// Done / Snooze on a reminder notification.
+    /// Tapping a reminder opens the task; buttons and swipe-to-dismiss update the store and sync.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
-        guard let action = NotificationAction(rawValue: response.actionIdentifier),
-            let task = info[NotificationScheduler.taskKey] as? String,
+        guard let task = info[NotificationScheduler.taskKey] as? String else { return }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            await openStore()
+            store.requestOpenTask(syncId: task)
+            return
+        }
+        guard let action = NotificationAction(actionIdentifier: response.actionIdentifier),
             let reminder = info[NotificationScheduler.reminderKey] as? String
         else { return }
         await openStore()

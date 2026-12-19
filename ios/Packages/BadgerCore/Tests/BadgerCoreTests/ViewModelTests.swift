@@ -22,6 +22,8 @@ actor GatedTransport: CloudKitTransport {
 
     func accountStatus() async -> AccountStatus { .available }
 
+    func ensureSubscription() async throws { try await inner.ensureSubscription() }
+
     func sync(_ request: SyncRequest) async throws -> SyncResponse {
         await withCheckedContinuation { gates.append($0) }
         return try await inner.sync(request)
@@ -436,6 +438,32 @@ struct ViewModelTests {
         await second.value
         #expect(!settings.syncStatus.syncing)
         #expect(settings.syncLabel == "Synced")
+    }
+
+    @Test func cloudSyncSubscriptionRegistersOnceAndPersistsWhenDisabled() async throws {
+        let h = try await make()
+        await h.store.syncNow()
+        #expect(await h.server.subscriptions.isEmpty)
+        #expect(await h.server.subscriptionSaveCount == 0)
+
+        await h.settings.setCloudSync(true)
+        let id = BadgerCloudKit.databaseSubscriptionID
+        let created = await h.server.subscriptions[id]
+        #expect(created?.recordType == nil)
+        #expect(created?.shouldSendContentAvailable == true)
+        #expect(await h.server.subscriptionSaveCount == 1)
+        #expect(await h.server.subscriptionFetchCount == 1)
+
+        await h.store.syncNow()
+        await h.store.syncNow()
+        #expect(await h.server.subscriptionSaveCount == 1)
+        #expect(await h.server.subscriptionFetchCount == 1)
+
+        await h.settings.setCloudSync(false)
+        #expect(await h.server.subscriptions[id] == created)
+        await h.store.syncNow()
+        #expect(await h.server.subscriptions[id] == created)
+        #expect(await h.server.subscriptionSaveCount == 1)
     }
 
     @Test func notificationActionsGoThroughTheStore() async throws {

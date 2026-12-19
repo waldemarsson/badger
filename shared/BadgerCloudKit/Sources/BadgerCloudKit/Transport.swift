@@ -76,4 +76,5 @@ public enum TransportError: Error, Equatable, CustomStringConvertible {
 public protocol CloudKitTransport: Sendable {
     func accountStatus() async -> AccountStatus
     func sync(_ request: SyncRequest) async throws -> SyncResponse
+    func ensureSubscription() async throws
 }

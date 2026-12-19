@@ -26,6 +26,8 @@ actor ScriptedTransport: CloudKitTransport {
 
     func accountStatus() async -> AccountStatus { await inner.accountStatus() }
 
+    func ensureSubscription() async throws { try await inner.ensureSubscription() }
+
     func sync(_ request: SyncRequest) async throws -> SyncResponse {
         if !request.saves.isEmpty || !request.deletes.isEmpty {
             sendRequests.append(request)

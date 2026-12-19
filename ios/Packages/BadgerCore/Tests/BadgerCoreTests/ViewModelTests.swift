@@ -498,4 +498,79 @@ struct ViewModelTests {
         await h.store.settle()
         #expect(await h.center.pending.isEmpty)
     }
+
+    @Test func notificationActionsSyncImmediatelyIncludingDoneBypassingHoldback() async throws {
+        let h = try await make(now: "2026-11-11T09:00")
+        await h.settings.setCloudSync(true)
+        let doneTask = try h.services.tasks.create(
+            TaskInput(title: "Done", dueDate: "2026-11-11", dueTime: "10:00"), reminders: [.offset(0)])
+        let snoozeTask = try h.services.tasks.create(
+            TaskInput(title: "Snooze", dueDate: "2026-11-11", dueTime: "10:00"), reminders: [.offset(0)])
+        let moveTask = try h.services.tasks.create(
+            TaskInput(title: "Move", dueDate: "2026-11-11", dueTime: "10:00"), reminders: [.offset(0)])
+        let dismissTask = try h.services.tasks.create(
+            TaskInput(title: "Dismiss", dueDate: "2026-11-11", dueTime: "10:00"), reminders: [.offset(0)])
+        h.clock.set(instant("2026-11-11T10:00"))
+        await h.store.refresh()
+
+        await h.store.handle(.done, taskSyncId: doneTask.syncId, reminderSyncId: doneTask.reminders[0].syncId)
+        let remoteDone = try #require(
+            await h.server.allRecords.first { $0.type == .task && $0.name == doneTask.syncId })
+        #expect(remoteDone.int("done") == 1)
+
+        await h.store.handle(.snooze20, taskSyncId: snoozeTask.syncId, reminderSyncId: snoozeTask.reminders[0].syncId)
+        let remoteSnoozed = try #require(
+            await h.server.allRecords.first {
+                $0.type == .taskReminder && $0.name == snoozeTask.reminders[0].syncId
+            })
+        #expect(remoteSnoozed.string("snoozedUntil") == "2026-11-11T10:20:00.000")
+
+        await h.store.handle(
+            .moveTomorrow, taskSyncId: moveTask.syncId, reminderSyncId: moveTask.reminders[0].syncId)
+        let remoteMoved = try #require(
+            await h.server.allRecords.first { $0.type == .task && $0.name == moveTask.syncId })
+        #expect(remoteMoved.string("dueDate") == "2026-11-12")
+
+        await h.store.handle(
+            .dismiss, taskSyncId: dismissTask.syncId, reminderSyncId: dismissTask.reminders[0].syncId)
+        let remoteDismissed = try #require(
+            await h.server.allRecords.first {
+                $0.type == .taskReminder && $0.name == dismissTask.reminders[0].syncId
+            })
+        #expect(remoteDismissed.string("state") == "dismissed")
+    }
+
+    @Test func notificationActionSucceedsLocallyWhenSyncFails() async throws {
+        let h = try await make(now: "2026-11-11T10:00")
+        await h.settings.setCloudSync(true)
+        await h.transport.setStatus(.temporarilyUnavailable)
+        let task = try h.services.tasks.create(
+            TaskInput(title: "OfflineDone", dueDate: "2026-11-11", dueTime: "10:00"), reminders: [.offset(0)])
+        await h.store.refresh()
+
+        await h.store.handle(.done, taskSyncId: task.syncId, reminderSyncId: task.reminders[0].syncId)
+        #expect(h.tasks.task(id: task.id)?.done == true)
+        #expect(h.settings.syncStatus.error != nil)
+        #expect(await h.center.badge == 0)
+    }
+
+    @Test func pendingTaskDeepLinkStateHandlesKnownMissingAndConsume() async throws {
+        let h = try await make()
+        let task = try h.services.tasks.create(TaskInput(title: "Open me", dueDate: "2026-11-12"))
+        await h.store.refresh()
+
+        h.store.requestOpenTask(syncId: "missing-sync-id")
+        #expect(h.store.pendingTaskId == nil)
+
+        h.store.requestOpenTask(syncId: task.syncId)
+        #expect(h.store.pendingTaskId == task.id)
+        #expect(h.store.consumePendingTaskId() == task.id)
+        #expect(h.store.pendingTaskId == nil)
+
+        h.store.requestOpenTask(title: "Missing")
+        #expect(h.store.pendingTaskId == nil)
+
+        h.store.requestOpenTask(title: "Open me")
+        #expect(h.store.consumePendingTaskId() == task.id)
+    }
 }

@@ -115,6 +115,23 @@ struct LaunchConfigTests {
         #expect(config.seed == .empty)
     }
 
+    @Test func openTaskFlag() {
+        let config = LaunchConfig.parse([executable, "-badger-open-task", "Review pull request"])
+        #expect(config.openTaskTitle == "Review pull request")
+        #expect(config.problems.isEmpty)
+    }
+
+    @Test func openTaskMissingOrBlankValueIsIgnored() {
+        let missing = LaunchConfig.parse([executable, "-badger-open-task", "-badger-ui-test"])
+        #expect(missing.openTaskTitle == nil)
+        #expect(missing.problems.count == 1)
+        #expect(missing.isUITest)
+
+        let blank = LaunchConfig.parse([executable, "-badger-open-task", "   "])
+        #expect(blank.openTaskTitle == nil)
+        #expect(blank.problems.count == 1)
+    }
+
     @Test func runsInAucklandTimeZone() {
         // CI and the docs run `TZ=Pacific/Auckland swift test`, so date code is never tested only in UTC.
         #expect(TimeZone.current.identifier == "Pacific/Auckland")

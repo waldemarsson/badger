@@ -5,31 +5,77 @@ import UserNotifications
 public struct ReminderNotification: Equatable, Sendable {
     public var identifier: String
     public var title: String
+    public var subtitle: String
     public var body: String
     public var fireAt: LocalDateTime
     public var taskSyncId: String
     public var reminderSyncId: String
+    public var category: NotificationCategory
+    public var threadIdentifier: String
+    public var badge: Int
 }
 
-/// The buttons on a reminder notification.
+/// Two notification action sets: early/custom/undated reminders offer Snooze Tomorrow 09:00, while
+/// at-due/overdue reminders offer Move to tomorrow.
+public enum NotificationCategory: String, CaseIterable, Sendable {
+    case early = "badger.reminder.early"
+    case due = "badger.reminder.due"
+
+    public var actions: [NotificationAction] {
+        switch self {
+        case .early: [.done, .snooze20, .snooze60, .snoozeTomorrow]
+        case .due: [.done, .snooze20, .snooze60, .moveTomorrow]
+        }
+    }
+}
+
+/// The actions on a reminder notification (including swipe-to-dismiss and legacy `badger.snooze15`).
 public enum NotificationAction: String, CaseIterable, Sendable {
     case done = "badger.done"
-    case snooze15 = "badger.snooze15"
+    case snooze20 = "badger.snooze20"
     case snooze60 = "badger.snooze60"
+    case snoozeTomorrow = "badger.snoozeTomorrow"
+    case moveTomorrow = "badger.moveTomorrow"
+    /// Kept to decode responses from pre-upgrade delivered notifications.
+    case snooze15 = "badger.snooze15"
+    /// Mapped from `UNNotificationDismissActionIdentifier` via `init?(actionIdentifier:)`.
+    case dismiss = "badger.dismiss"
+
+    public init?(actionIdentifier: String) {
+        if actionIdentifier == UNNotificationDismissActionIdentifier {
+            self = .dismiss
+        } else {
+            self.init(rawValue: actionIdentifier)
+        }
+    }
 
     public var title: String {
         switch self {
         case .done: "Done"
-        case .snooze15: "Snooze 15 min"
+        case .snooze20: "Snooze 20 min"
         case .snooze60: "Snooze 1 hour"
+        case .snoozeTomorrow: "Snooze Tomorrow 09:00"
+        case .moveTomorrow: "Move to tomorrow"
+        case .snooze15: "Snooze 15 min"
+        case .dismiss: "Dismiss"
         }
     }
 
-    var snoozeMinutes: Int? {
+    public var systemImage: String {
         switch self {
-        case .done: nil
-        case .snooze15: 15
-        case .snooze60: 60
+        case .done: "checkmark.circle"
+        case .snooze20, .snooze60, .snooze15: "clock"
+        case .snoozeTomorrow, .moveTomorrow: "sunrise"
+        case .dismiss: "xmark"
+        }
+    }
+
+    var snoozeChoice: SnoozeChoice? {
+        switch self {
+        case .snooze20: .twentyMinutes
+        case .snooze60: .oneHour
+        case .snoozeTomorrow: .tomorrow
+        case .done, .moveTomorrow, .snooze15, .dismiss: nil
         }
     }
 }
@@ -38,28 +84,36 @@ public enum NotificationAction: String, CaseIterable, Sendable {
 /// scheduling without iOS permission prompts.
 public protocol NotificationCenterClient: Sendable {
     func pendingIdentifiers() async -> [String]
+    func deliveredIdentifiers() async -> [String]
     func add(_ notification: ReminderNotification) async throws
     func removePending(_ identifiers: [String]) async
+    func removeDelivered(_ identifiers: [String]) async
     func setBadgeCount(_ count: Int) async throws
 }
 
 /// Keeps iOS local notifications in step with the reminders: the 60 soonest upcoming pending
-/// reminders on open tasks are scheduled (Apple keeps at most 64), everything else is cancelled
-/// (completed, dismissed, snoozed elsewhere, deleted, changed by sync), and the app badge counts
-/// tasks that need attention (overdue or with a sent reminder).
+/// reminders on open tasks are scheduled (Apple keeps at most 64), stale pending and delivered
+/// notifications are cleared (completed, dismissed, snoozed elsewhere, deleted, changed by sync),
+/// and the app badge counts tasks that need attention (overdue without an active snooze, or with a
+/// sent reminder).
 public struct NotificationScheduler: Sendable {
     public static let maxScheduled = 60
-    public static let categoryIdentifier = "badger.reminder"
     static let identifierPrefix = "badger.reminder."
     public static let taskKey = "taskSyncId"
     public static let reminderKey = "reminderSyncId"
+    static let maxBodyNoteCharacters = 160
 
     let tasks: TaskRepository
+    let notes: NoteRepository?
     let center: any NotificationCenterClient
     let clock: any BadgerClock
 
-    public init(tasks: TaskRepository, center: any NotificationCenterClient, clock: any BadgerClock) {
+    public init(
+        tasks: TaskRepository, notes: NoteRepository? = nil, center: any NotificationCenterClient,
+        clock: any BadgerClock
+    ) {
         self.tasks = tasks
+        self.notes = notes
         self.center = center
         self.clock = clock
     }
@@ -67,53 +121,193 @@ public struct NotificationScheduler: Sendable {
     public static func identifier(reminderSyncId: String) -> String { identifierPrefix + reminderSyncId }
 
     /// The notifications that should be pending now, soonest first.
-    public func desired(_ list: [TaskItem]) -> [ReminderNotification] {
-        let now = clock.localNow()
+    public func desired(_ list: [TaskItem], noteTitles: [String: String] = [:]) -> [ReminderNotification] {
+        desired(list, noteTitles: noteTitles, now: clock.localNow())
+    }
+
+    private func desired(
+        _ list: [TaskItem], noteTitles: [String: String], now: LocalDateTime
+    ) -> [ReminderNotification] {
         var upcoming: [(LocalDateTime, Int64, ReminderNotification)] = []
         for task in list where !task.done {
+            let linkedTitle = task.noteSyncId.flatMap { noteTitles[$0] }
             for reminder in task.reminders where reminder.state == .pending {
                 guard let fireAt = reminder.fireAt.flatMap(LocalDateTime.init), fireAt > now else { continue }
-                let due = TaskRepository.dueAnchor(dueDate: task.dueDate, dueTime: task.dueTime)
-                let body =
-                    due.map { "Due \(TaskLists.formatWhen($0.description, now: fireAt))" } ?? "Reminder"
+                let category: NotificationCategory =
+                    TaskLists.canRescheduleReminder(task, reminder, now: fireAt) ? .due : .early
                 let notification = ReminderNotification(
-                    identifier: Self.identifier(reminderSyncId: reminder.syncId), title: task.title, body: body,
-                    fireAt: fireAt, taskSyncId: task.syncId, reminderSyncId: reminder.syncId)
+                    identifier: Self.identifier(reminderSyncId: reminder.syncId),
+                    title: task.title,
+                    subtitle: Self.formatSubtitle(task, reminder: reminder, fireAt: fireAt),
+                    body: Self.formatBody(notes: task.notes, noteTitle: linkedTitle),
+                    fireAt: fireAt,
+                    taskSyncId: task.syncId,
+                    reminderSyncId: reminder.syncId,
+                    category: category,
+                    threadIdentifier: task.syncId,
+                    badge: Self.projectedBadgeCount(list, at: fireAt))
                 upcoming.append((fireAt, reminder.id, notification))
             }
         }
         return upcoming.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.prefix(Self.maxScheduled).map(\.2)
     }
 
-    /// Brings the pending notifications and the badge in line with the store. Returns what is
-    /// scheduled.
+    /// Brings the pending notifications, delivered notifications and badge in line with the store.
+    /// Returns what is scheduled.
     @discardableResult
     public func reschedule() async throws -> [ReminderNotification] {
+        let now = clock.localNow()
         let list = try tasks.list()
-        let wanted = desired(list)
-        let keep = Set(wanted.map(\.identifier))
-        let stale = await center.pendingIdentifiers().filter {
-            $0.hasPrefix(Self.identifierPrefix) && !keep.contains($0)
+        let noteTitles = (try? notes?.titlesBySyncId()) ?? [:]
+        let wanted = desired(list, noteTitles: noteTitles, now: now)
+        let keepPending = Set(wanted.map(\.identifier))
+        let stalePending = await center.pendingIdentifiers().filter {
+            $0.hasPrefix(Self.identifierPrefix) && !keepPending.contains($0)
         }
-        if !stale.isEmpty { await center.removePending(stale) }
+        if !stalePending.isEmpty { await center.removePending(stalePending) }
+
+        var validDelivered = Set<String>()
+        for task in list where !task.done {
+            for reminder in task.reminders {
+                let isValid =
+                    reminder.state == .sent
+                    || (reminder.state == .pending
+                        && reminder.fireAt.flatMap(LocalDateTime.init).map { $0 <= now } == true)
+                if isValid {
+                    validDelivered.insert(Self.identifier(reminderSyncId: reminder.syncId))
+                }
+            }
+        }
+        let staleDelivered = await center.deliveredIdentifiers().filter {
+            $0.hasPrefix(Self.identifierPrefix) && !validDelivered.contains($0)
+        }
+        if !staleDelivered.isEmpty { await center.removeDelivered(staleDelivered) }
+
         for notification in wanted {
             try await center.add(notification)
         }
-        try await center.setBadgeCount(TaskLists.attentionCount(list, now: clock.localNow()))
+        try await center.setBadgeCount(TaskLists.attentionCount(list, now: now))
         return wanted
     }
 
-    /// A button tapped on a reminder notification: Done completes the task (a repeating one moves
-    /// on), Snooze moves only that reminder. A task or reminder deleted meanwhile is ignored.
+    /// Handles a notification action or swipe-to-dismiss. A task or reminder deleted meanwhile is
+    /// ignored. Lock-screen Done bypasses `CompletionHoldback` so background sync pushes at once.
     public func handle(_ action: NotificationAction, taskSyncId: String, reminderSyncId: String) async throws {
-        if let minutes = action.snoozeMinutes {
-            if let id = try tasks.reminderId(syncId: reminderSyncId) {
-                try tasks.snoozeReminder(id: id, until: snoozeTarget(minutes: minutes, from: clock.now()))
+        switch action {
+        case .done:
+            if let task = try tasks.task(syncId: taskSyncId) {
+                _ = try tasks.complete(id: task.id, holdBack: false)
             }
-        } else if let task = try tasks.task(syncId: taskSyncId) {
-            _ = try tasks.complete(id: task.id)
+        case .moveTomorrow:
+            if let task = try tasks.task(syncId: taskSyncId), !task.done {
+                _ = try tasks.reschedule(id: task.id, .tomorrow)
+            }
+        case .snooze20, .snooze60, .snoozeTomorrow:
+            if let choice = action.snoozeChoice, let id = try tasks.reminderId(syncId: reminderSyncId) {
+                _ = try tasks.snoozeReminder(id: id, choice)
+            }
+        case .snooze15:
+            if let id = try tasks.reminderId(syncId: reminderSyncId) {
+                _ = try tasks.snoozeReminder(id: id, until: snoozeTarget(minutes: 15, from: clock.now()))
+            }
+        case .dismiss:
+            let now = clock.localNow()
+            if let task = try tasks.task(syncId: taskSyncId), !task.done,
+                let reminder = task.reminders.first(where: { $0.syncId == reminderSyncId })
+            {
+                let isDuePending =
+                    reminder.state == .pending
+                    && reminder.fireAt.flatMap(LocalDateTime.init).map { $0 <= now } == true
+                if reminder.state == .sent || isDuePending {
+                    _ = try tasks.dismissReminder(id: reminder.id)
+                }
+            }
         }
         try await reschedule()
+    }
+
+    // MARK: Formatting & projection
+
+    static func formatSubtitle(_ task: TaskItem, reminder: ReminderItem, fireAt: LocalDateTime) -> String {
+        let dueText = formatDue(task, now: fireAt)
+        var text: String
+        if reminder.snoozedUntil != nil {
+            text = dueText.map { "Snoozed · Due \($0)" } ?? "Snoozed"
+        } else if let offset = reminder.offsetMinutes, offset > 0 {
+            text = dueText.map { "\(TaskLists.offsetLabel(offset)) · Due \($0)" } ?? TaskLists.offsetLabel(offset)
+        } else {
+            text = dueText.map { "Due \($0)" } ?? "Reminder"
+        }
+        if let repeatName = shortRepeatLabel(task) {
+            text += " · \(repeatName)"
+        }
+        return text
+    }
+
+    private static func formatDue(_ task: TaskItem, now: LocalDateTime) -> String? {
+        guard let due = TaskRepository.dueAnchor(dueDate: task.dueDate, dueTime: task.dueTime) else { return nil }
+        if task.dueTime != nil {
+            return TaskLists.formatWhen(due.description, now: now)
+        }
+        let today = now.date
+        if due.date == today { return "Today" }
+        if due.date == today.adding(days: 1) { return "Tomorrow" }
+        if due.date == today.adding(days: -1) { return "Yesterday" }
+        return TaskLists.formatDay(due.date.description, now: now)
+    }
+
+    private static func shortRepeatLabel(_ task: TaskItem) -> String? {
+        switch task.repeatRule {
+        case "daily": "Daily"
+        case "weekdays": "Weekdays"
+        case "weekly": "Weekly"
+        case "monthly": "Monthly"
+        default: nil
+        }
+    }
+
+    static func formatBody(notes: String?, noteTitle: String?) -> String {
+        var parts: [String] = []
+        if let notes {
+            let lines =
+                notes
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            if !lines.isEmpty {
+                let truncatedLines = lines.count > 2
+                var snippet = lines.prefix(2).joined(separator: "\n")
+                if snippet.count > maxBodyNoteCharacters {
+                    snippet = String(snippet.prefix(maxBodyNoteCharacters - 1))
+                    while snippet.last?.isWhitespace == true { snippet.removeLast() }
+                    snippet += "…"
+                } else if truncatedLines {
+                    snippet += "…"
+                }
+                parts.append(snippet)
+            }
+        }
+        if let noteTitle = noteTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !noteTitle.isEmpty {
+            parts.append("Note: \(noteTitle)")
+        }
+        return parts.joined(separator: "\n")
+    }
+
+    /// Best-effort attention count when `targetFireAt` arrives while Badger is closed.
+    static func projectedBadgeCount(_ tasks: [TaskItem], at targetFireAt: LocalDateTime) -> Int {
+        tasks.filter { task in
+            guard !task.done else { return false }
+            if TaskLists.hasSentReminder(task) { return true }
+            let hasDuePendingReminder = task.reminders.contains { reminder in
+                guard reminder.state == .pending,
+                    let fire = reminder.fireAt.flatMap(LocalDateTime.init)
+                else { return false }
+                return fire <= targetFireAt
+            }
+            if hasDuePendingReminder { return true }
+            return TaskLists.isPastDue(task, now: targetFireAt)
+                && !TaskLists.hasActiveSnooze(task, now: targetFireAt)
+        }.count
     }
 }
 
@@ -121,14 +315,46 @@ public struct NotificationScheduler: Sendable {
 public struct UserNotificationCenterClient: NotificationCenterClient {
     public init() {}
 
-    /// Registers the Done / Snooze buttons; call once at launch.
+    /// Pure builder for the two notification categories so unit tests can inspect exact payloads.
+    public static func categories() -> Set<UNNotificationCategory> {
+        Set(
+            NotificationCategory.allCases.map { category in
+                let actions = category.actions.map { action in
+                    UNNotificationAction(
+                        identifier: action.rawValue,
+                        title: action.title,
+                        options: [],
+                        icon: UNNotificationActionIcon(systemImageName: action.systemImage))
+                }
+                return UNNotificationCategory(
+                    identifier: category.rawValue,
+                    actions: actions,
+                    intentIdentifiers: [],
+                    options: [.customDismissAction])
+            })
+    }
+
+    /// Pure builder for `UNMutableNotificationContent` so unit tests can inspect exact payloads.
+    public static func makeContent(for notification: ReminderNotification) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = notification.title
+        content.subtitle = notification.subtitle
+        content.body = notification.body
+        content.sound = .default
+        content.categoryIdentifier = notification.category.rawValue
+        content.threadIdentifier = notification.threadIdentifier
+        content.badge = NSNumber(value: notification.badge)
+        content.interruptionLevel = .active
+        content.userInfo = [
+            NotificationScheduler.taskKey: notification.taskSyncId,
+            NotificationScheduler.reminderKey: notification.reminderSyncId,
+        ]
+        return content
+    }
+
+    /// Registers the two reminder categories; call once at launch.
     public static func registerCategories() {
-        let actions = NotificationAction.allCases.map {
-            UNNotificationAction(identifier: $0.rawValue, title: $0.title, options: [])
-        }
-        let category = UNNotificationCategory(
-            identifier: NotificationScheduler.categoryIdentifier, actions: actions, intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
+        UNUserNotificationCenter.current().setNotificationCategories(categories())
     }
 
     public func requestAuthorization() async throws -> Bool {
@@ -139,16 +365,12 @@ public struct UserNotificationCenterClient: NotificationCenterClient {
         await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier)
     }
 
+    public func deliveredIdentifiers() async -> [String] {
+        await UNUserNotificationCenter.current().deliveredNotifications().map(\.request.identifier)
+    }
+
     public func add(_ notification: ReminderNotification) async throws {
-        let content = UNMutableNotificationContent()
-        content.title = notification.title
-        content.body = notification.body
-        content.sound = .default
-        content.categoryIdentifier = NotificationScheduler.categoryIdentifier
-        content.userInfo = [
-            NotificationScheduler.taskKey: notification.taskSyncId,
-            NotificationScheduler.reminderKey: notification.reminderSyncId,
-        ]
+        let content = Self.makeContent(for: notification)
         let at = notification.fireAt
         let components = DateComponents(
             year: at.date.year, month: at.date.month, day: at.date.day, hour: at.hour, minute: at.minute)
@@ -159,6 +381,10 @@ public struct UserNotificationCenterClient: NotificationCenterClient {
 
     public func removePending(_ identifiers: [String]) async {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    public func removeDelivered(_ identifiers: [String]) async {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     public func setBadgeCount(_ count: Int) async throws {

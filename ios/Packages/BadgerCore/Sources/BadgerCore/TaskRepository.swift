@@ -160,8 +160,8 @@ public struct TaskRepository: Sendable {
     /// moves its due to the next occurrence after max(due, now) and stays open, relative reminders
     /// re-arming; a sent custom reminder is dismissed. Returns the snapshot Undo restores; an
     /// already done task comes back unchanged with no undo. Sync holds the task back for the Undo
-    /// window.
-    public func complete(id: Int64) throws -> TaskCompletion {
+    /// window when `holdBack` is true (pass `false` for lock-screen actions that have no Undo toast).
+    public func complete(id: Int64, holdBack: Bool = true) throws -> TaskCompletion {
         let now = clock.localNow()
         let completion = try writer.write { db -> TaskCompletion in
             guard let row = try Row.fetchOne(db, sql: "\(selectTasks) WHERE id = ?", arguments: [id]) else {
@@ -204,7 +204,7 @@ public struct TaskRepository: Sendable {
                 })
             return TaskCompletion(task: task, undo: undo)
         }
-        if completion.undo != nil { holdback?.hold(completion.task.syncId) }
+        if holdBack, completion.undo != nil { holdback?.hold(completion.task.syncId) }
         return completion
     }
 

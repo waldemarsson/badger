@@ -89,7 +89,9 @@ import Testing
 
     @Test func bareHoursAndNumbers() {
         #expect(parseWithoutHasTime("do 9 pushups tomorrow") == once("do 9 pushups", "2026-11-09T09:00:00.000"))
-        #expect(parseWithoutHasTime("gör 9 armhävningar imorgon") == once("gör 9 armhävningar", "2026-11-09T09:00:00.000"))
+        #expect(
+            parseWithoutHasTime("gör 9 armhävningar imorgon")
+                == once("gör 9 armhävningar", "2026-11-09T09:00:00.000"))
         #expect(parseWithoutHasTime("do 9 pushups tomorrow 7") == once("do 9 pushups", "2026-11-09T19:00:00.000"))
         #expect(parseWithoutHasTime("buy 3 apples") == .noTime(text: "buy 3 apples"))
         #expect(parseWithoutHasTime("dentist friday 8") == once("dentist", "2026-11-13T08:00:00.000"))

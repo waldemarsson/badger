@@ -71,7 +71,7 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             XCTAssertTrue(appears(app.buttons["note.backlink.Weekly sync"]))
             shot(app, "\(number(4))-\(appearance)-note-read-backlinks")
 
-            app.segmentedControls["note.mode"].buttons["Edit"].tap()
+            app.buttons["note.toggleMode"].tap()
             let editor = textInput(app, "note.editor")
             XCTAssertTrue(appears(editor))
             editor.tap()
@@ -175,6 +175,7 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             openSettingsFromToday(app)
             app.switches["settings.syncToggle"].switches.firstMatch.tap()
             XCTAssertTrue(element(app, "settings.syncProblem").waitForExistence(timeout: 15))
+            XCTAssertTrue(app.buttons["settings.copySyncError"].exists)
             shot(app, "23-\(appearance)-settings-icloud-unavailable")
             app.terminate()
         }

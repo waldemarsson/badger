@@ -229,7 +229,7 @@ struct TaskDetailView: View {
     private func reminderDetail(_ reminder: ReminderItem) -> String {
         let when = reminder.fireAt.map { TaskLists.formatWhen($0, now: tasks.now) } ?? "Needs a due date"
         return switch reminder.state {
-        case .pending: when
+        case .pending: reminder.snoozedUntil != nil ? "\(when) · snoozed" : when
         case .sent: "Sent · \(when)"
         case .dismissed: "Done · \(when)"
         }

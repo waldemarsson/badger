@@ -17,9 +17,26 @@ public enum TaskLists {
         !task.done && task.reminders.contains { $0.state == .sent }
     }
 
-    /// Counts toward the badge: past due or a sent reminder.
+    /// Open with a pending reminder whose snooze is still in the future.
+    public static func hasActiveSnooze(_ task: TaskItem, now: LocalDateTime) -> Bool {
+        !task.done
+            && task.reminders.contains { reminder in
+                guard reminder.state == .pending,
+                    let until = reminder.snoozedUntil.flatMap(LocalDateTime.init)
+                else { return false }
+                return until > now
+            }
+    }
+
+    /// Counts toward the badge: a sent reminder, or past due without an active future snooze.
     public static func needsAttention(_ task: TaskItem, now: LocalDateTime) -> Bool {
-        !task.done && (isPastDue(task, now: now) || hasSentReminder(task))
+        !task.done && (hasSentReminder(task) || (isPastDue(task, now: now) && !hasActiveSnooze(task, now: now)))
+    }
+
+    /// Whether a reminder alert can offer Quick Reschedule: open, dated, and either past due or
+    /// firing at due time (early and undated reminders stay snooze/dismiss only).
+    public static func canRescheduleReminder(_ task: TaskItem, _ reminder: ReminderItem, now: LocalDateTime) -> Bool {
+        !task.done && task.dueDate != nil && (isPastDue(task, now: now) || reminder.offsetMinutes == 0)
     }
 
     /// The app badge: open tasks that need attention.
@@ -285,6 +302,90 @@ public enum SnoozeChoice: String, CaseIterable, Sendable {
         case .threeHours: minutes = 180
         }
         return snoozeTarget(minutes: minutes, from: instant)
+    }
+}
+
+/// Quick reschedule options for reminder alerts and task rows, matching Desktop
+/// (`src/lib/tasks.ts`).
+public enum RescheduleChoice: String, CaseIterable, Sendable {
+    case inOneHour, today, tomorrow, weekend, nextWeek, none
+
+    public var label: String {
+        switch self {
+        case .inOneHour: "+1 hour"
+        case .today: "Today"
+        case .tomorrow: "Tomorrow"
+        case .weekend: "This weekend"
+        case .nextWeek: "Next week"
+        case .none: "No date"
+        }
+    }
+
+    /// Options shown on the sent-reminders strip: `+1 hour`, `Tomorrow`, `This weekend` (Mon–Fri
+    /// only, so every choice moves strictly into the future), and `Next week`.
+    public static func stripChoices(now: LocalDateTime) -> [RescheduleChoice] {
+        now.date.isWeekend ? [.inOneHour, .tomorrow, .nextWeek] : [.inOneHour, .tomorrow, .weekend, .nextWeek]
+    }
+
+    /// Options shown on task row menus: `+1 hour`, `Today` when due before today, `Tomorrow`,
+    /// `This weekend` (Mon–Fri), `Next week`, and `No date`.
+    public static func rowChoices(for task: TaskItem, now: LocalDateTime) -> [RescheduleChoice] {
+        var choices: [RescheduleChoice] = [.inOneHour]
+        if let due = task.dueDate, due < now.date.description { choices.append(.today) }
+        choices.append(.tomorrow)
+        if !now.date.isWeekend { choices.append(.weekend) }
+        choices.append(.nextWeek)
+        choices.append(.none)
+        return choices
+    }
+
+    /// Short preview of the destination date or time (`11:00`, `Wed`, `Thu 12 Nov`), empty for
+    /// `No date`.
+    public func hint(now: LocalDateTime) -> String {
+        let today = now.date
+        switch self {
+        case .inOneHour:
+            let target =
+                now.instant().map { snoozeTarget(minutes: 60, from: $0) }
+                ?? now.adding(minutes: 60).minuteFloor
+            return target.date == today
+                ? target.timeOfDay.description : TaskLists.formatWhen(target.description, now: now)
+        case .today:
+            return TaskLists.dayNames[today.isoWeekday - 1]
+        case .tomorrow:
+            return TaskLists.formatDay(today.adding(days: 1).description, now: now)
+        case .weekend:
+            let day = today.isWeekend ? today : today.adding(days: 6 - today.isoWeekday)
+            return day == today
+                ? TaskLists.dayNames[day.isoWeekday - 1] : TaskLists.formatDay(day.description, now: now)
+        case .nextWeek:
+            return TaskLists.formatDay(today.weekStart.adding(days: 7).description, now: now)
+        case .none:
+            return ""
+        }
+    }
+
+    /// The `(dueDate, dueTime)` this choice moves `task` to. `+1 hour` advances by 60 real minutes
+    /// from `instant` so midnight rollovers and DST gaps never produce a nonexistent minute.
+    public func targetDue(for task: TaskItem, now: LocalDateTime, instant: Date) -> (dueDate: String?, dueTime: String?)
+    {
+        let today = now.date
+        switch self {
+        case .inOneHour:
+            let target = snoozeTarget(minutes: 60, from: instant)
+            return (target.date.description, target.timeOfDay.description)
+        case .today:
+            return (today.description, task.dueTime)
+        case .tomorrow:
+            return (today.adding(days: 1).description, task.dueTime)
+        case .weekend:
+            let day = today.isWeekend ? today : today.adding(days: 6 - today.isoWeekday)
+            return (day.description, task.dueTime)
+        case .nextWeek:
+            return (today.weekStart.adding(days: 7).description, task.dueTime)
+        case .none:
+            return (nil, nil)
+        }
     }
 }
 

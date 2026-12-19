@@ -234,6 +234,29 @@ struct ViewModelTests {
         #expect(await h.center.badge == 0)
     }
 
+    @Test func rescheduleFromTodayAndTasksUpdatesStripAndBadge() async throws {
+        let h = try await make(seed: .sample)
+        await h.store.settle()
+        #expect(await h.center.badge == 3)
+
+        // Rescheduling sample's overdue custom-reminder task ("Send the invoice") clears its strip row and badge.
+        let invoice = try #require(h.today.tasks.first { $0.title == "Send the invoice" })
+        #expect(TaskLists.sentReminders(h.tasks.all).contains { $0.task.id == invoice.id })
+        await h.today.reschedule(invoice, .tomorrow)
+        await h.store.settle()
+        #expect(!TaskLists.sentReminders(h.tasks.all).contains { $0.task.id == invoice.id })
+        #expect(h.tasks.task(id: invoice.id)?.dueDate == "2026-11-12")
+        #expect(await h.center.badge == 2)
+
+        // Rescheduling from TasksViewModel works identically.
+        let bank = try #require(h.tasks.all.first { $0.title == "Call the bank" })
+        await h.tasks.reschedule(bank, .nextWeek)
+        await h.store.settle()
+        #expect(!TaskLists.sentReminders(h.tasks.all).contains { $0.task.id == bank.id })
+        #expect(h.tasks.task(id: bank.id)?.dueDate == "2026-11-16")
+        #expect(await h.center.badge == 1)
+    }
+
     // MARK: Tasks
 
     @Test func scopesGroupsAndCounts() async throws {

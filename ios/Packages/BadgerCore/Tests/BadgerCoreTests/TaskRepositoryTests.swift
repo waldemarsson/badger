@@ -147,6 +147,79 @@ struct TaskRepositoryTests {
         expectError("Reminder not found") { try env.tasks.dismissReminder(id: 999) }
     }
 
+    @Test func rescheduleMovesDueReconcilesRelativeAndDismissesSentCustom() throws {
+        let env = try Env(now: "2026-11-09T09:00")
+        let task = try env.tasks.create(
+            TaskInput(title: "Invoice", dueDate: "2026-11-09", dueTime: "09:30", repeatRule: "weekly", weekdays: [1]),
+            reminders: [.offset(0), .at("2026-11-09T09:40"), .at("2026-11-20T09:00")])
+        env.setNow("2026-11-09T10:00")
+        try env.tasks.fireDueReminders()
+        let relative = try #require(task.reminders.first { $0.offsetMinutes == 0 })
+        try env.tasks.snoozeReminder(id: relative.id, until: local("2026-11-09T12:00"))
+
+        // Move to Tomorrow: keeps dueTime & repeat rule, re-arms relative (clearing SnoozedUntil),
+        // dismisses sent custom reminder, keeps pending future custom reminder.
+        let moved = try env.tasks.reschedule(id: task.id, .tomorrow)
+        #expect(moved.dueDate == "2026-11-10")
+        #expect(moved.dueTime == "09:30")
+        #expect(moved.repeatRule == "weekly" && moved.weekdays == [1])
+        let movedRelative = try #require(moved.reminders.first { $0.offsetMinutes == 0 })
+        let sentCustom = try #require(moved.reminders.first { $0.at == "2026-11-09T09:40:00.000" })
+        let futureCustom = try #require(moved.reminders.first { $0.at == "2026-11-20T09:00:00.000" })
+        #expect(movedRelative.state == .pending && movedRelative.snoozedUntil == nil)
+        #expect(movedRelative.fireAt == "2026-11-10T09:30:00.000")
+        #expect(sentCustom.state == .dismissed)
+        #expect(futureCustom.state == .pending)
+
+        // +1 hour sets dueTime too, Today keeps dueTime, Weekend & Next week land on Sat/Mon.
+        let oneHour = try env.tasks.reschedule(id: task.id, .inOneHour)
+        #expect(oneHour.dueDate == "2026-11-09" && oneHour.dueTime == "11:00")
+        let weekend = try env.tasks.reschedule(id: task.id, .weekend)
+        #expect(weekend.dueDate == "2026-11-14" && weekend.dueTime == "11:00")
+        let nextWeek = try env.tasks.reschedule(id: task.id, .nextWeek)
+        #expect(nextWeek.dueDate == "2026-11-16" && nextWeek.dueTime == "11:00")
+        let today = try env.tasks.reschedule(id: task.id, .today)
+        #expect(today.dueDate == "2026-11-09" && today.dueTime == "11:00")
+
+        // Moving to a past due silently dismisses relative reminders.
+        let past = try env.tasks.reschedule(id: task.id, dueDate: "2026-11-08", dueTime: "09:00")
+        #expect(past.reminders.first { $0.offsetMinutes == 0 }?.state == .dismissed)
+
+        // No date clears due date, due time, and repeat metadata.
+        let cleared = try env.tasks.reschedule(id: task.id, .none)
+        #expect(cleared.dueDate == nil && cleared.dueTime == nil)
+        #expect(cleared.repeatRule == "none" && cleared.weekdays.isEmpty && cleared.monthDay == nil)
+
+        // Validation & not-found errors.
+        expectError("A due time needs a due date") {
+            try env.tasks.reschedule(id: task.id, dueDate: nil, dueTime: "09:00")
+        }
+        expectError("Invalid due date") {
+            try env.tasks.reschedule(id: task.id, dueDate: "2026-02-30", dueTime: nil)
+        }
+        expectError("Task not found") {
+            try env.tasks.reschedule(id: 999, .tomorrow)
+        }
+
+        // Done tasks are returned unchanged.
+        let done = try env.tasks.complete(id: task.id).task
+        let untouched = try env.tasks.reschedule(id: done.id, .tomorrow)
+        #expect(untouched.done && untouched.dueDate == nil)
+    }
+
+    @Test func rescheduleOneHourAcrossMidnightAndDstGap() throws {
+        // Midnight rollover.
+        let env = try Env(now: "2026-11-09T23:30")
+        let task = try env.tasks.create(TaskInput(title: "Late", dueDate: "2026-11-09", dueTime: "22:00"))
+        let rolled = try env.tasks.reschedule(id: task.id, .inOneHour)
+        #expect(rolled.dueDate == "2026-11-10" && rolled.dueTime == "00:30")
+
+        // DST spring-forward gap in Pacific/Auckland (2026-09-27 02:00 -> 03:00).
+        env.setNow("2026-09-27T01:30")
+        let dst = try env.tasks.reschedule(id: task.id, .inOneHour)
+        #expect(dst.dueDate == "2026-09-27" && dst.dueTime == "03:30")
+    }
+
     @Test func completingAOneOffTaskAndUndoingIt() throws {
         let env = try Env()
         let task = try env.tasks.create(TaskInput(title: "x", dueDate: "2026-11-09"), reminders: [.offset(0)])

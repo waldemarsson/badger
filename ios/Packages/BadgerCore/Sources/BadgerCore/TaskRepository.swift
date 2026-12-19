@@ -125,6 +125,37 @@ public struct TaskRepository: Sendable {
         }
     }
 
+    /// Atomically moves an open task's due date/time, clears repeat fields when the date is cleared,
+    /// reconciles relative reminders (re-arming future ones, clearing `SnoozedUntil`, dismissing past
+    /// ones), and dismisses sent custom reminders while leaving pending future custom reminders intact.
+    /// Already-done tasks are returned unchanged.
+    @discardableResult
+    public func reschedule(id: Int64, dueDate: String?, dueTime: String?) throws -> TaskItem {
+        let now = clock.localNow()
+        let (cleanedDate, cleanedTime) = try Self.cleanDue(dueDate, dueTime)
+        return try writer.write { db in
+            let current = try load(id, db)
+            if current.done { return current }
+            return try applyReschedule(
+                id: id, currentUpdatedAt: current.updatedAt, dueDate: cleanedDate, dueTime: cleanedTime, now: now, db)
+        }
+    }
+
+    /// Reschedules an open task using a quick-reschedule preset against the current clock.
+    @discardableResult
+    public func reschedule(id: Int64, _ choice: RescheduleChoice) throws -> TaskItem {
+        let instant = clock.now()
+        let now = LocalDateTime(instant)
+        return try writer.write { db in
+            let current = try load(id, db)
+            if current.done { return current }
+            let target = choice.targetDue(for: current, now: now, instant: instant)
+            let (cleanedDate, cleanedTime) = try Self.cleanDue(target.dueDate, target.dueTime)
+            return try applyReschedule(
+                id: id, currentUpdatedAt: current.updatedAt, dueDate: cleanedDate, dueTime: cleanedTime, now: now, db)
+        }
+    }
+
     /// Done: a one-off task becomes done (its reminders are kept but suppressed); a repeating one
     /// moves its due to the next occurrence after max(due, now) and stays open, relative reminders
     /// re-arming; a sent custom reminder is dismissed. Returns the snapshot Undo restores; an
@@ -537,6 +568,34 @@ public struct TaskRepository: Sendable {
                 sql: "UPDATE task_reminders SET State = ?, SnoozedUntil = NULL, FiredFor = ? WHERE id = ?",
                 arguments: [state.rawValue, key, reminder["id"] as Int64])
         }
+    }
+
+    private func applyReschedule(
+        id: Int64, currentUpdatedAt: String, dueDate: String?, dueTime: String?, now: LocalDateTime, _ db: Database
+    ) throws -> TaskItem {
+        let stamp = stampAfter(currentUpdatedAt)
+        if dueDate == nil {
+            try db.execute(
+                sql: """
+                    UPDATE tasks SET DueDate = NULL, DueTime = NULL, Repeat = ?, Weekdays = ?,
+                        MonthDay = ?, UpdatedAt = ?
+                    WHERE id = ?
+                    """,
+                arguments: [
+                    RepeatRule.name(nil), RepeatRule.weekdaysColumn(nil), RepeatRule.monthDayColumn(nil), stamp, id,
+                ])
+        } else {
+            try db.execute(
+                sql: "UPDATE tasks SET DueDate = ?, DueTime = ?, UpdatedAt = ? WHERE id = ?",
+                arguments: [dueDate, dueTime, stamp, id])
+        }
+        try reconcile(id, now: now, db)
+        try db.execute(
+            sql: """
+                UPDATE task_reminders SET State = 'dismissed', SnoozedUntil = NULL
+                WHERE TaskId = ? AND At IS NOT NULL AND State = 'sent'
+                """, arguments: [id])
+        return try load(id, db)
     }
 
     private func insertReminder(_ taskId: Int64, _ reminder: (Int?, String?), stamp: String, _ db: Database) throws {

@@ -42,8 +42,10 @@ struct TodayView: View {
     @ViewBuilder private var reminderStrip: some View {
         let sent = TaskLists.sentReminders(tasks.all)
         if !sent.isEmpty {
-            ReminderStrip(sent: sent, now: today.now, snooze: today.snooze, dismiss: today.dismiss)
-                .flatRow(top: Spacing.sm, bottom: Spacing.sm, separator: false)
+            ReminderStrip(
+                sent: sent, now: today.now, snooze: today.snooze, reschedule: today.reschedule, dismiss: today.dismiss
+            )
+            .flatRow(top: Spacing.sm, bottom: Spacing.sm, separator: false)
         }
     }
 
@@ -57,14 +59,38 @@ struct TodayView: View {
                     .flatRow()
             }
             ForEach(today.tasks) { task in
+                let pastDue = TaskLists.isPastDue(task, now: today.now)
                 TaskRow(
                     task: task, now: today.now, noteTitle: today.linkedNoteTitle(task),
-                    openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } }
+                    openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } },
+                    reschedule: { choice in Task { await today.reschedule(task, choice) } }
                 ) {
                     Task { await today.complete(task) }
                 }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if !task.done {
+                        Button {
+                            Task { await today.reschedule(task, .tomorrow) }
+                        } label: {
+                            Label("Tomorrow", systemImage: "sunrise")
+                        }
+                        .tint(Color.theme.accent)
+                    }
+                }
+                .contextMenu {
+                    if !task.done {
+                        Menu("Reschedule", systemImage: "calendar") {
+                            RescheduleMenuContent(
+                                choices: RescheduleChoice.rowChoices(for: task, now: today.now), now: today.now
+                            ) { choice in
+                                Task { await today.reschedule(task, choice) }
+                            }
+                        }
+                    }
+                }
                 .flatRow(top: 0, bottom: 0)
-                .listRowInsets(EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: Spacing.rowX))
+                .listRowInsets(
+                    EdgeInsets(top: 0, leading: Spacing.md, bottom: 0, trailing: pastDue ? Spacing.sm : Spacing.rowX))
             }
         } header: {
             SectionHeader(

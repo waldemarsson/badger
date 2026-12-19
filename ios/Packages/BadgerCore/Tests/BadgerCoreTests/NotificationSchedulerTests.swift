@@ -134,6 +134,47 @@ struct NotificationSchedulerTests {
         #expect(await center.badge == 1)
     }
 
+    @Test func badgePausesWhileOverdueTaskIsSnoozedAndRestoresOnExpiryOrDismiss() async throws {
+        let (env, center, scheduler) = try make(now: "2026-11-09T09:00")
+        let overdue = try env.tasks.create(
+            TaskInput(title: "Late invoice", dueDate: "2026-11-08", dueTime: "09:00"),
+            reminders: [.offset(0), .at("2026-11-09T11:00")])
+        let atDue = try #require(overdue.reminders.first { $0.offsetMinutes == 0 })
+        let extra = try #require(overdue.reminders.first { $0.at != nil })
+        try await scheduler.reschedule()
+        #expect(await center.badge == 1)
+
+        // Snoozing drops the badge while the task stays overdue.
+        try await scheduler.handle(.snooze60, taskSyncId: overdue.syncId, reminderSyncId: atDue.syncId)
+        #expect(await center.badge == 0)
+        #expect(try env.tasks.task(id: overdue.id).dueDate == "2026-11-08")
+
+        // When the snooze expires (<= now), the badge returns immediately.
+        env.setNow("2026-11-09T10:00")
+        try await scheduler.reschedule()
+        #expect(await center.badge == 1)
+
+        // Snoozing again clears it until the second reminder fires.
+        try env.tasks.snoozeReminder(id: atDue.id, until: local("2026-11-09T12:00"))
+        try await scheduler.reschedule()
+        #expect(await center.badge == 0)
+
+        env.setNow("2026-11-09T11:00")
+        try env.tasks.fireDueReminders()
+        try await scheduler.reschedule()
+        #expect(await center.badge == 1)
+
+        // Dismissing the second reminder pauses the badge again while the first snooze is still future.
+        try env.tasks.dismissReminder(id: extra.id)
+        try await scheduler.reschedule()
+        #expect(await center.badge == 0)
+
+        // Dismissing the snoozed reminder restores the overdue badge.
+        try env.tasks.dismissReminder(id: atDue.id)
+        try await scheduler.reschedule()
+        #expect(await center.badge == 1)
+    }
+
     @Test func doneActionCompletesTheTask() async throws {
         let (env, center, scheduler) = try make()
         let task = try env.tasks.create(TaskInput(title: "x", dueDate: "2026-11-10"), reminders: [.offset(0)])

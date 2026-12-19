@@ -169,4 +169,56 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             app.terminate()
         }
     }
+
+    /// SWF-105 evidence: Quick Add FAB on Today/Tasks/Notes, Quick Add Task modal with NLP preview,
+    /// inline NLP preview on Tasks, expanded Completed alignment, and FAB shifted above UndoToast.
+    func testQuickAddAndCompletedAlignmentInLightAndDark() {
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            shot(app, "ac4-\(appearance)-today-fab")
+
+            app.buttons["quickAdd.button"].tap()
+            let newTask = app.buttons["quickAdd.newTask"]
+            XCTAssertTrue(appears(newTask))
+            newTask.tap()
+            let title = app.textFields["quickAdd.task.title"]
+            XCTAssertTrue(appears(title))
+            title.typeText("Standup tomorrow at 9")
+            XCTAssertTrue(appears(element(app, "quickAdd.task.preview")))
+            shot(app, "ac4-\(appearance)-quick-add-modal")
+            app.buttons["quickAdd.task.cancel"].tap()
+            XCTAssertTrue(waitForAbsence(title))
+
+            open(app, tab: "notes")
+            XCTAssertTrue(appears(app.buttons["quickAdd.button"]))
+            shot(app, "ac4-\(appearance)-notes-fab")
+
+            open(app, tab: "tasks")
+            XCTAssertTrue(appears(app.buttons["quickAdd.button"]))
+            shot(app, "ac4-\(appearance)-tasks-fab")
+
+            let add = app.textFields["tasks.addField"]
+            add.tap()
+            add.typeText("Call Martin on Sunday")
+            XCTAssertTrue(appears(element(app, "tasks.addHint")))
+            shot(app, "ac3-\(appearance)-tasks-nlp-preview")
+            app.typeText("\n")
+            let dentist = app.buttons["task.complete.Book dentist"]
+            scroll(app, to: dentist)
+            if appearance == "light" {
+                dentist.tap()
+                XCTAssertTrue(appears(app.buttons["undo.button"]))
+                shot(app, "ac4-light-undo-toast-fab")
+            }
+
+            let completed = app.buttons["tasks.completed"]
+            scroll(app, to: completed)
+            completed.tap()
+            XCTAssertTrue(appears(app.buttons["task.reopen.Renew passport"]))
+            scroll(app, to: app.buttons["task.reopen.Renew passport"])
+            shot(app, "ac1-\(appearance)-tasks-completed-aligned")
+            app.terminate()
+        }
+    }
 }

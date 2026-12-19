@@ -18,20 +18,17 @@ pub enum RecordType {
     TaskReminder,
     #[serde(rename = "BadgerHandover")]
     Handover,
-    #[serde(rename = "BadgerScratchpad")]
-    Scratchpad,
     #[serde(rename = "BadgerSettings")]
     Settings,
 }
 
 impl RecordType {
-    pub const ALL: [RecordType; 7] = [
+    pub const ALL: [RecordType; 6] = [
         RecordType::Folder,
         RecordType::Note,
         RecordType::Task,
         RecordType::TaskReminder,
         RecordType::Handover,
-        RecordType::Scratchpad,
         RecordType::Settings,
     ];
 
@@ -43,7 +40,6 @@ impl RecordType {
             RecordType::Task => "BadgerTask",
             RecordType::TaskReminder => "BadgerTaskReminder",
             RecordType::Handover => "BadgerHandover",
-            RecordType::Scratchpad => "BadgerScratchpad",
             RecordType::Settings => "BadgerSettings",
         }
     }
@@ -53,7 +49,7 @@ impl RecordType {
     }
 }
 
-/// `recordName` of the scratchpad and settings records.
+/// `recordName` of the settings record.
 pub const SINGLETON: &str = "singleton";
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

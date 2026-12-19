@@ -225,7 +225,6 @@ async fn refresh(app: &AppHandle, pool: &Pool<Sqlite>, outcome: &PassOutcome) {
     }
     for (changed, event) in [
         (outcome.handovers, "handovers-changed"),
-        (outcome.scratchpad, "scratchpad-changed"),
         (outcome.settings, "settings-changed"),
     ] {
         if changed {

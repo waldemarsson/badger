@@ -3,6 +3,7 @@ import Foundation
 
 public enum CodecError: Error, Equatable, CustomStringConvertible {
     case unknownRecordType(String)
+    case recordTypeMismatch(expected: RecordType, actual: String)
     case missingField(RecordType, String)
     case wrongFieldType(RecordType, String)
     case unreadableAsset(RecordType, String)
@@ -10,6 +11,8 @@ public enum CodecError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unknownRecordType(let type): return "Unknown record type \(type)"
+        case .recordTypeMismatch(let expected, let actual):
+            return "Cannot encode \(expected.rawValue) onto \(actual)"
         case .missingField(let type, let field): return "\(type.rawValue) is missing \(field)"
         case .wrongFieldType(let type, let field): return "\(type.rawValue).\(field) has the wrong type"
         case .unreadableAsset(let type, let name): return "\(type.rawValue) \(name): body asset could not be read"
@@ -34,6 +37,9 @@ public struct RecordCodec: Sendable {
 
     /// Writes `record`'s fields onto `base` (a cached server record keeps its change tag) or a new record.
     public func encode(_ record: SyncRecord, onto base: CKRecord? = nil) throws -> CKRecord {
+        if let base, base.recordType != record.type.rawValue {
+            throw CodecError.recordTypeMismatch(expected: record.type, actual: base.recordType)
+        }
         let ckRecord = base ?? CKRecord(recordType: record.type.rawValue, recordID: recordID(record.ref))
         for spec in record.type.fields where spec.kind != .asset {
             guard let value = record.fields[spec.name] else {

@@ -18,8 +18,8 @@ struct RecordCodecTests {
     }
 
     @Test func singletonsAndHandoversUseTheirNames() throws {
-        let scratchpad = Samples.record(.scratchpad, name: BadgerCloudKit.singletonName)
-        #expect(try codec.encode(scratchpad).recordID.recordName == "singleton")
+        let settings = Samples.record(.settings, name: BadgerCloudKit.singletonName)
+        #expect(try codec.encode(settings).recordID.recordName == "singleton")
         let handover = Samples.record(.handover, name: "2026-12-08")
         #expect(try codec.encode(handover).recordID.recordName == "2026-12-08")
     }
@@ -56,6 +56,20 @@ struct RecordCodecTests {
     @Test func unknownRecordTypeThrows() {
         let ckRecord = CKRecord(recordType: "Stranger", recordID: CKRecord.ID(recordName: "x"))
         #expect(throws: CodecError.unknownRecordType("Stranger")) { try codec.decode(ckRecord) }
+        let legacy = CKRecord(recordType: "BadgerScratchpad", recordID: CKRecord.ID(recordName: "singleton"))
+        #expect(throws: CodecError.unknownRecordType("BadgerScratchpad")) { try codec.decode(legacy) }
+    }
+
+    @Test func encodingOntoMismatchedRecordTypeThrows() {
+        let base = CKRecord(
+            recordType: "BadgerScratchpad",
+            recordID: CKRecord.ID(recordName: BadgerCloudKit.singletonName, zoneID: codec.zoneID))
+        let settings = Samples.record(.settings, name: BadgerCloudKit.singletonName)
+        #expect(
+            throws: CodecError.recordTypeMismatch(expected: .settings, actual: "BadgerScratchpad")
+        ) {
+            try codec.encode(settings, onto: base)
+        }
     }
 
     @Test func encodingOntoACachedRecordKeepsItsIdentity() throws {
@@ -67,9 +81,9 @@ struct RecordCodecTests {
         #expect(ckRecord["title"] as? String == "Edited")
     }
 
-    @Test(arguments: [RecordType.note, .scratchpad])
-    func largeBodySpillsIntoAnAsset(type: RecordType) throws {
-        var record = Samples.record(type)
+    @Test func onlyNotesSpillBodyIntoAnAsset() throws {
+        #expect(RecordType.allCases.filter(\.spillsBody) == [.note])
+        var record = Samples.record(.note)
         let body = String(repeating: "ä", count: 300_000)  // 600 KB of UTF-8, 300 K characters
         record.fields["body"] = .string(body)
         let ckRecord = try codec.encode(record)

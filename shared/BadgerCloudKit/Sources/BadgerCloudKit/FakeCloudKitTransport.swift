@@ -30,7 +30,7 @@ public actor FakeCloudKitServer {
         }
     }
 
-    var records: [RecordRef: Stored] = [:]
+    var records: [String: Stored] = [:]
     /// Change log; a client's cursor is an index into it.
     var log: [Change] = []
     public private(set) var subscriptions: [String: StoredSubscription] = [:]
@@ -50,7 +50,7 @@ public actor FakeCloudKitServer {
     }
 
     public func remove(_ ref: RecordRef) {
-        records[ref] = nil
+        records[ref.name] = nil
         log.append(.delete(ref))
     }
 
@@ -75,7 +75,7 @@ public actor FakeCloudKitServer {
     func store(_ record: SyncRecord) -> Int {
         let tag = nextTag
         nextTag += 1
-        records[record.ref] = Stored(record: record, tag: tag)
+        records[record.name] = Stored(record: record, tag: tag)
         log.append(.save(record.ref))
         return tag
     }
@@ -96,7 +96,7 @@ public actor FakeCloudKitTransport: CloudKitTransport {
     public let batchSize: Int
     public var status: AccountStatus = .available
     /// Change tags this client has seen, like the live transport's cache of server records.
-    private var knownTags: [RecordRef: Int] = [:]
+    private var knownTags: [String: Int] = [:]
     private var subscriptionEnsured = false
     private var subscriptionTask: Task<Void, Error>?
     private(set) var subscriptionCoalescedCount = 0
@@ -163,21 +163,22 @@ public actor FakeCloudKitTransport: CloudKitTransport {
         let batch = pending.prefix(batchSize)
         cursor += batch.count
         response.moreComing = pending.count > batch.count
-        var latest: [RecordRef: FakeCloudKitServer.Change] = [:]
-        var order: [RecordRef] = []
+        var latest: [String: FakeCloudKitServer.Change] = [:]
+        var order: [String] = []
         for change in batch {
-            if latest[change.ref] == nil { order.append(change.ref) }
-            latest[change.ref] = change
+            let name = change.ref.name
+            if latest[name] == nil { order.append(name) }
+            latest[name] = change
         }
-        for ref in order {
-            switch latest[ref] {
-            case .save:
-                if let stored = await server.records[ref] {
-                    knownTags[ref] = stored.tag
+        for name in order {
+            switch latest[name] {
+            case .save(let ref):
+                if let stored = await server.records[name], stored.record.type == ref.type {
+                    knownTags[name] = stored.tag
                     response.fetched.append(stored.record)
                 }
-            case .delete:
-                knownTags[ref] = nil
+            case .delete(let ref):
+                knownTags[name] = nil
                 response.deleted.append(ref)
             case nil:
                 break
@@ -185,18 +186,27 @@ public actor FakeCloudKitTransport: CloudKitTransport {
         }
 
         for record in request.saves {
-            let current = await server.records[record.ref]
-            if let current, current.tag != knownTags[record.ref] || current.record.isNewer(than: record) {
-                knownTags[record.ref] = current.tag
+            let current = await server.records[record.name]
+            if let current, current.record.type != record.type {
+                response.failed.append(
+                    FailedRecord(
+                        ref: record.ref,
+                        message:
+                            "invalid attempt to update record from type '\(current.record.type.rawValue)' to '\(record.type.rawValue)'"
+                    ))
+                continue
+            }
+            if let current, current.tag != knownTags[record.name] || current.record.isNewer(than: record) {
+                knownTags[record.name] = current.tag
                 response.conflicts.append(current.record)
                 continue
             }
-            knownTags[record.ref] = await server.store(record)
+            knownTags[record.name] = await server.store(record)
             response.saved.append(record.ref)
         }
         for ref in request.deletes {
             await server.remove(ref)
-            knownTags[ref] = nil
+            knownTags[ref.name] = nil
         }
 
         response.stateSerialization = try Self.encodeState(cursor)

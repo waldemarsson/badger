@@ -246,7 +246,7 @@ struct SyncedTable {
     columns: &'static [&'static str],
 }
 
-const SYNCED_TABLES: [SyncedTable; 6] = [
+const SYNCED_TABLES: [SyncedTable; 5] = [
     SyncedTable {
         table: "folders",
         record_type: "BadgerFolder",
@@ -311,13 +311,6 @@ const SYNCED_TABLES: [SyncedTable; 6] = [
         has_sync_id: false,
         key: "{row}.Date",
         columns: &["Body", "DismissedAt", "CreatedAt", "UpdatedAt"],
-    },
-    SyncedTable {
-        table: "scratchpad",
-        record_type: "BadgerScratchpad",
-        has_sync_id: false,
-        key: "'singleton'",
-        columns: &["Body", "UpdatedAt", "Kind"],
     },
 ];
 
@@ -410,6 +403,19 @@ pub async fn migrate_cloud_sync(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> 
         .bind(APPLYING_REMOTE_KEY)
         .execute(&mut *tx)
         .await?;
+
+    // Clean up legacy BadgerScratchpad sync artifacts without touching local scratchpad data
+    // or emitting a CloudKit delete for `singleton` (which BadgerSettings owns).
+    sqlx::raw_sql(
+        "DROP TRIGGER IF EXISTS scratchpad_sync_insert;
+         DROP TRIGGER IF EXISTS scratchpad_sync_update;
+         DROP TRIGGER IF EXISTS scratchpad_sync_delete;
+         DELETE FROM sync_outbox WHERE RecordType = 'BadgerScratchpad';
+         DELETE FROM sync_tombstones WHERE RecordType = 'BadgerScratchpad';
+         DELETE FROM sync_pending_inbound WHERE RecordType = 'BadgerScratchpad';",
+    )
+    .execute(&mut *tx)
+    .await?;
 
     let now = chrono::Utc::now()
         .format("%Y-%m-%dT%H:%M:%S%.3fZ")
@@ -1391,14 +1397,7 @@ mod tests {
             note,
             super::utc_from_local("2026-01-10T09:30:00.000", &chrono::Local, &fallback)
         );
-        for table in [
-            "folders",
-            "notes",
-            "tasks",
-            "task_reminders",
-            "handovers",
-            "scratchpad",
-        ] {
+        for table in ["folders", "notes", "tasks", "task_reminders", "handovers"] {
             let stamps: Vec<Option<String>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT UpdatedAtUtc FROM {table}"
             )))
@@ -1610,14 +1609,7 @@ mod tests {
         )
         .await;
         let mut stamps = String::from("DELETE FROM sync_outbox;");
-        for table in [
-            "folders",
-            "notes",
-            "tasks",
-            "task_reminders",
-            "handovers",
-            "scratchpad",
-        ] {
+        for table in ["folders", "notes", "tasks", "task_reminders", "handovers"] {
             stamps.push_str(&format!("UPDATE {table} SET UpdatedAtUtc = '{OLD_UTC}';"));
         }
         exec(pool, &stamps).await;
@@ -1648,7 +1640,6 @@ mod tests {
                 "BadgerFolder",
                 "BadgerHandover",
                 "BadgerNote",
-                "BadgerScratchpad",
                 "BadgerTask",
                 "BadgerTaskReminder"
             ]
@@ -1656,9 +1647,7 @@ mod tests {
         assert!(queued
             .iter()
             .any(|q| q == &("BadgerHandover".into(), "2026-12-08".into())));
-        assert!(queued
-            .iter()
-            .any(|q| q == &("BadgerScratchpad".into(), "singleton".into())));
+        assert!(!queued.iter().any(|q| q.0 == "BadgerScratchpad"));
         let note_id: String = sqlx::query_scalar("SELECT SyncId FROM notes")
             .fetch_one(&pool)
             .await
@@ -1709,15 +1698,79 @@ mod tests {
         )
         .await;
         assert_ne!(utc_of(&pool, "task_reminders", 1).await, OLD_UTC);
-        exec(&pool, "UPDATE scratchpad SET Kind = 'json'").await;
         exec(&pool, "UPDATE handovers SET DismissedAt = 'd'").await;
-        let stamps: Vec<String> = sqlx::query_scalar(
-            "SELECT UpdatedAtUtc FROM scratchpad UNION ALL SELECT UpdatedAtUtc FROM handovers",
+        let stamp: String = sqlx::query_scalar("SELECT UpdatedAtUtc FROM handovers")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_ne!(stamp, OLD_UTC);
+    }
+
+    #[tokio::test]
+    async fn test_migrate_cloud_sync_cleans_up_legacy_scratchpad_sync_artifacts() {
+        let pool = crate::test_db().await;
+        exec(
+            &pool,
+            "INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, 'keep me', 'u');
+             CREATE TRIGGER scratchpad_sync_insert AFTER INSERT ON scratchpad BEGIN SELECT 1; END;
+             CREATE TRIGGER scratchpad_sync_update AFTER UPDATE ON scratchpad BEGIN SELECT 1; END;
+             CREATE TRIGGER scratchpad_sync_delete AFTER DELETE ON scratchpad BEGIN SELECT 1; END;
+             INSERT INTO sync_outbox (RecordType, SyncId, Rev) VALUES ('BadgerScratchpad', 'singleton', 3);
+             INSERT INTO sync_tombstones (RecordType, SyncId, DeletedAtUtc) VALUES ('BadgerScratchpad', 'singleton', '2026-01-01T00:00:00.000Z');
+             INSERT INTO sync_pending_inbound (RecordType, SyncId, PayloadJson, UpdatedAtUtc) VALUES ('BadgerScratchpad', 'singleton', '{}', '2026-01-01T00:00:00.000Z');
+             INSERT INTO sync_outbox (RecordType, SyncId, Rev) VALUES ('BadgerSettings', 'singleton', 1);",
         )
-        .fetch_all(&pool)
+        .await;
+
+        super::migrate_cloud_sync(&pool).await.unwrap();
+
+        let triggers = object_names(&pool, "trigger").await;
+        for name in [
+            "scratchpad_sync_insert",
+            "scratchpad_sync_update",
+            "scratchpad_sync_delete",
+        ] {
+            assert!(!triggers.contains(&name.to_string()), "{name} still exists");
+        }
+        for table in ["sync_outbox", "sync_tombstones", "sync_pending_inbound"] {
+            let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT COUNT(*) FROM {table} WHERE RecordType = 'BadgerScratchpad'"
+            )))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(count, 0, "{table} still has BadgerScratchpad");
+        }
+        let settings_outbox: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_outbox WHERE RecordType = 'BadgerSettings' AND SyncId = 'singleton'",
+        )
+        .fetch_one(&pool)
         .await
         .unwrap();
-        assert!(stamps.iter().all(|s| s != OLD_UTC), "{stamps:?}");
+        assert_eq!(settings_outbox, 1, "BadgerSettings outbox preserved");
+        let body: String = sqlx::query_scalar("SELECT Body FROM scratchpad WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(body, "keep me", "local scratchpad data preserved");
+
+        // Editing, clearing, or deleting the local scratchpad must not queue anything.
+        exec(&pool, "UPDATE scratchpad SET Body = 'edited' WHERE id = 1").await;
+        exec(&pool, "UPDATE scratchpad SET Body = '' WHERE id = 1").await;
+        exec(&pool, "DELETE FROM scratchpad WHERE id = 1").await;
+        let pad_queued: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_outbox WHERE RecordType = 'BadgerScratchpad'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let pad_tombstones: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_tombstones WHERE RecordType = 'BadgerScratchpad'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((pad_queued, pad_tombstones), (0, 0));
     }
 
     #[tokio::test]

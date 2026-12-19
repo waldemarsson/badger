@@ -44,7 +44,7 @@ A task is open or done, with an optional due date and time and up to ten reminde
 
 When a reminder goes off you get a native macOS notification, or an in-app toast with *Done* and *Snooze* while the app is in front. Overdue tasks are counted on the nav tab and the dock badge, and reminders that came due while the app was closed show up on the next launch.
 
-Optionally, turn on iCloud Sync in Settings › Preferences: tasks, reminders, notes, handovers, the scratchpad and your appearance and hours target stay the same on this Mac and Badger for iPhone, through your private iCloud. It needs a signed release build; local builds can't use it.
+Optionally, turn on iCloud Sync in Settings › Preferences: tasks, reminders, notes, handovers and your appearance and hours target stay the same on this Mac and Badger for iPhone, through your private iCloud. It needs a signed release build; local builds can't use it.
 
 | Light | Dark |
 | --- | --- |

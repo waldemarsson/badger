@@ -110,6 +110,26 @@ struct FakeTransportTests {
         #expect(await server.allRecords == [phoneEdit])
     }
 
+    @Test func savingDifferentRecordTypeToExistingRecordNameFails() async throws {
+        let server = FakeCloudKitServer()
+        let mac = FakeCloudKitTransport(server: server)
+        let settings = Samples.record(.settings, name: BadgerCloudKit.singletonName)
+        let first = try await mac.sync(SyncRequest(saves: [settings]))
+        #expect(first.saved == [settings.ref])
+        #expect(first.failed.isEmpty)
+
+        let collidingNote = Samples.record(.note, name: BadgerCloudKit.singletonName)
+        let second = try await mac.sync(
+            SyncRequest(stateSerialization: first.stateSerialization, saves: [collidingNote]))
+        #expect(second.saved.isEmpty)
+        #expect(second.conflicts.isEmpty)
+        #expect(second.failed.count == 1)
+        #expect(second.failed[0].ref == collidingNote.ref)
+        #expect(second.failed[0].message.contains("BadgerSettings"))
+        #expect(second.failed[0].message.contains("BadgerNote"))
+        #expect(await server.allRecords == [settings])
+    }
+
     @Test func unavailableAccountThrows() async {
         let transport = FakeCloudKitTransport()
         await transport.setStatus(.noAccount)

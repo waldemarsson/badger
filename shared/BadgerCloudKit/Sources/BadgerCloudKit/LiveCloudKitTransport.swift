@@ -200,19 +200,10 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             }
         case .fetchedRecordZoneChanges(let changes):
             for modification in changes.modifications {
-                let record = modification.record
-                cache[record.recordID] = record
-                do {
-                    response.fetched.append(try codec.decode(record))
-                } catch {
-                    if let ref = ref(record.recordID, type: record.recordType) {
-                        response.failed.append(FailedRecord(ref: ref, message: "\(error)"))
-                    }
-                }
+                handleFetchedModification(modification.record)
             }
             for deletion in changes.deletions {
-                cache[deletion.recordID] = nil
-                if let ref = ref(deletion.recordID, type: deletion.recordType) { response.deleted.append(ref) }
+                handleFetchedDeletion(recordID: deletion.recordID, recordType: deletion.recordType)
             }
         case .sentDatabaseChanges(let sent):
             handleSentDatabaseChanges(sent)
@@ -221,6 +212,57 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         default:
             break
         }
+    }
+
+    func handleFetchedModification(_ record: CKRecord) {
+        guard let ref = ref(record.recordID, type: record.recordType) else { return }
+        cache[record.recordID] = record
+        do {
+            response.fetched.append(try codec.decode(record))
+        } catch {
+            response.failed.append(FailedRecord(ref: ref, message: "\(error)"))
+        }
+    }
+
+    func handleFetchedDeletion(recordID: CKRecord.ID, recordType: CKRecord.RecordType) {
+        guard let ref = ref(recordID, type: recordType) else { return }
+        if let cached = cache[recordID], cached.recordType != recordType { return }
+        cache[recordID] = nil
+        response.deleted.append(ref)
+    }
+
+    func cachedRecord(for id: CKRecord.ID) -> CKRecord? {
+        cache[id]
+    }
+
+    func seedCache(_ record: CKRecord) {
+        cache[record.recordID] = record
+    }
+
+    func currentResponse() -> SyncResponse {
+        response
+    }
+
+    func matchingCachedRecord(for record: SyncRecord, id: CKRecord.ID) -> CKRecord? {
+        guard let cached = cache[id], cached.recordType == record.type.rawValue else { return nil }
+        return cached
+    }
+
+    func setOutgoing(_ record: SyncRecord) {
+        outgoing[codec.recordID(record.ref)] = record
+    }
+
+    func encodedOutgoing(for ref: RecordRef) -> CKRecord? {
+        outgoingRecord(codec.recordID(ref))
+    }
+
+    func olderServerConflict(for record: SyncRecord) -> CKRecord? {
+        let id = codec.recordID(record.ref)
+        guard let server = matchingCachedRecord(for: record, id: id),
+            let serverStamp = server["updatedAtUtc"] as? String,
+            serverStamp > (record.updatedAtUtc ?? "")
+        else { return nil }
+        return server
     }
 
     private func handleSentDatabaseChanges(_ sent: CKSyncEngine.Event.SentDatabaseChanges) {
@@ -237,9 +279,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     /// Compares the stamps directly, so a server copy whose asset isn't here still counts.
     private func rejectOlderSaves(_ syncEngine: CKSyncEngine) {
         for (id, record) in outgoing {
-            guard let server = cache[id], let serverStamp = server["updatedAtUtc"] as? String,
-                serverStamp > (record.updatedAtUtc ?? "")
-            else { continue }
+            guard let server = olderServerConflict(for: record) else { continue }
             syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
             outgoing[id] = nil
             reportConflict(server)
@@ -343,7 +383,9 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     }
 
     private func outgoingRecord(_ id: CKRecord.ID) -> CKRecord? {
-        guard let record = outgoing[id], let encoded = try? codec.encode(record, onto: cache[id]) else { return nil }
+        guard let record = outgoing[id],
+            let encoded = try? codec.encode(record, onto: matchingCachedRecord(for: record, id: id))
+        else { return nil }
         if let url = (encoded["bodyAsset"] as? CKAsset)?.fileURL { spilledFiles.append(url) }
         return encoded
     }

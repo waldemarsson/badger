@@ -10,7 +10,6 @@ public struct SyncOutcome: Equatable, Sendable {
     public var settings = false
     public var folders = false
     public var notes = false
-    public var scratchpad = false
     /// Inbound records applied, and local records sent.
     public var applied = 0
     public var sent = 0
@@ -25,7 +24,6 @@ public struct SyncOutcome: Equatable, Sendable {
         case .settings: settings = true
         case .folder: folders = true
         case .note: notes = true
-        case .scratchpad: scratchpad = true
         }
     }
 }
@@ -186,7 +184,7 @@ public actor SyncCoordinator {
     }
 
     /// Marks every local row as changed (first sync, or after a zone reset). Untouched settings
-    /// and an untouched scratchpad stay out: never written means nothing to send.
+    /// stay out: never written means nothing to send.
     static func queueEverything(_ db: Database) throws {
         try db.execute(
             sql: """
@@ -196,7 +194,6 @@ public actor SyncCoordinator {
                     UNION ALL SELECT 'BadgerTask', SyncId, 1 FROM tasks WHERE SyncId IS NOT NULL
                     UNION ALL SELECT 'BadgerTaskReminder', SyncId, 1 FROM task_reminders WHERE SyncId IS NOT NULL
                     UNION ALL SELECT 'BadgerHandover', Date, 1 FROM handovers
-                    UNION ALL SELECT 'BadgerScratchpad', 'singleton', 1 FROM scratchpad WHERE id = 1
                     UNION ALL SELECT 'BadgerSettings', 'singleton', 1 FROM sync_meta
                         WHERE Key = 'settings_updated_at_utc'
                 ON CONFLICT (RecordType, SyncId) DO NOTHING

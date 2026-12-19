@@ -165,6 +165,11 @@ export function updateTask(id: number, input: TaskInput): Promise<Task> {
 	return call('update_task', { id, input });
 }
 
+/** Moves the due date/time atomically, reconciles relative reminders, and dismisses sent custom ones. */
+export function rescheduleTask(id: number, dueDate: string | null, dueTime: string | null): Promise<Task> {
+	return call('reschedule_task', { id, dueDate, dueTime });
+}
+
 export function reopenTask(id: number): Promise<Task> {
 	return call('reopen_task', { id });
 }

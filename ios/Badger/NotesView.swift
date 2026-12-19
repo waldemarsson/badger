@@ -21,12 +21,19 @@ struct NotesView: View {
             Group {
                 if notes.isEmpty {
                     emptyState
+                        .accessibilityIdentifier("screen.notes")
+                        .safeAreaInset(edge: .bottom) {
+                            TabBottomOverlay()
+                        }
                 } else {
                     tree
+                        .accessibilityIdentifier("screen.notes")
+                        .safeAreaInset(edge: .bottom) {
+                            TabBottomOverlay()
+                        }
                 }
             }
             .background(Color.theme.bg)
-            .accessibilityIdentifier("screen.notes")
             .navigationTitle("Notes")
             .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
@@ -35,7 +42,7 @@ struct NotesView: View {
                         EditButton().accessibilityIdentifier("notes.edit")
                     }
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         Task { await createFolder(in: nil) }
                     } label: {
@@ -43,13 +50,6 @@ struct NotesView: View {
                     }
                     .accessibilityLabel("New folder")
                     .accessibilityIdentifier("notes.newFolder")
-                    Button {
-                        Task { await createNote(in: nil) }
-                    } label: {
-                        Image(systemName: "plus").minimumHitTarget()
-                    }
-                    .accessibilityLabel("New note")
-                    .accessibilityIdentifier("notes.newNote")
                 }
             }
             .navigationDestination(for: NoteRoute.self) { route in

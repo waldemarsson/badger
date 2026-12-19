@@ -120,50 +120,44 @@ struct UndoToast: View {
 
     let pending: PendingUndo?
     let undo: () async -> Void
-    @State private var visible: PendingUndo?
+    @State private var dismissedExpires: Date?
 
     var body: some View {
-        Group {
-            if let visible {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill")
+        if let visible = pending.flatMap({ $0.expires == dismissedExpires ? nil : $0 }) {
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color.theme.toastAction)
+                    .accessibilityHidden(true)
+                Text(visible.message)
+                    .font(.theme.subhead)
+                    .foregroundStyle(Color.theme.onToast)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("undo.message")
+                Spacer(minLength: 0)
+                Button {
+                    dismissedExpires = visible.expires
+                    Task { await undo() }
+                } label: {
+                    Label("Undo", systemImage: "arrow.uturn.backward")
+                        .font(.theme.subhead.weight(.semibold))
                         .foregroundStyle(Color.theme.toastAction)
-                        .accessibilityHidden(true)
-                    Text(visible.message)
-                        .font(.theme.subhead)
-                        .foregroundStyle(Color.theme.onToast)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("undo.message")
-                    Spacer(minLength: 0)
-                    Button {
-                        self.visible = nil
-                        Task { await undo() }
-                    } label: {
-                        Label("Undo", systemImage: "arrow.uturn.backward")
-                            .font(.theme.subhead.weight(.semibold))
-                            .foregroundStyle(Color.theme.toastAction)
-                            .minimumHitTarget()
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("undo.button")
+                        .minimumHitTarget()
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, 8)
-                .background(Color.theme.toast, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-                .padding(.horizontal, Spacing.md)
-                // 12 pt above the docked tab bar.
-                .padding(.bottom, 12)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("undo.toast")
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("undo.button")
             }
-        }
-        // Real time, not the store's clock: a `-badger-now` launch never moves that clock.
-        .task(id: pending?.expires) {
-            visible = pending
-            guard pending != nil else { return }
-            try? await Task.sleep(for: .seconds(Self.visibleFor))
-            if !Task.isCancelled { visible = nil }
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
+            .background(Color.theme.toast, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+            .padding(.horizontal, Spacing.md)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("undo.toast")
+            // Real time, not the store's clock: a `-badger-now` launch never moves that clock.
+            .task(id: visible.expires) {
+                try? await Task.sleep(for: .seconds(Self.visibleFor))
+                if !Task.isCancelled { dismissedExpires = visible.expires }
+            }
         }
     }
 }

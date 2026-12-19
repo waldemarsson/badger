@@ -9,9 +9,6 @@ struct TodayView: View {
     let tasks: TasksViewModel
     let sync: () async -> Void
     let showAllTasks: () -> Void
-    @State private var adding = false
-    @State private var newTitle = ""
-    @FocusState private var addFocused: Bool
     @Environment(AppNavigator.self) private var nav
     /// What `Save as note` did with the shown handover (for that handover's date only).
     @State private var savedHandover: (date: String, result: Result<Note, BadgerError>)?
@@ -36,7 +33,7 @@ struct TodayView: View {
             .toolbarTitleDisplayMode(.inlineLarge)
             .refreshable { await sync() }
             .safeAreaInset(edge: .bottom) {
-                UndoToast(pending: today.pendingUndo, undo: today.undo)
+                TabBottomOverlay(pendingUndo: today.pendingUndo, undo: today.undo)
             }
         }
     }
@@ -51,16 +48,7 @@ struct TodayView: View {
 
     private var attentionSection: some View {
         Section {
-            if adding {
-                TextField("New task due today", text: $newTitle)
-                    .font(.theme.body)
-                    .focused($addFocused)
-                    .submitLabel(.done)
-                    .onSubmit(add)
-                    .accessibilityIdentifier("today.addField")
-                    .flatRow()
-            }
-            if today.tasks.isEmpty && !adding {
+            if today.tasks.isEmpty {
                 Label("All caught up", systemImage: "checkmark.seal")
                     .font(.theme.body)
                     .foregroundStyle(Color.theme.ink2)
@@ -82,13 +70,6 @@ struct TodayView: View {
                 title: "Needs attention", tone: today.tasks.isEmpty ? .success : .danger,
                 count: today.tasks.isEmpty ? nil : today.tasks.count
             ) {
-                IconButton(
-                    systemImage: adding ? "xmark" : "plus", label: adding ? "Cancel new task" : "Add a task due today"
-                ) {
-                    adding.toggle()
-                    addFocused = adding
-                }
-                .accessibilityIdentifier("today.add")
                 Button(action: showAllTasks) {
                     HStack(spacing: 2) {
                         Text("All")
@@ -103,16 +84,6 @@ struct TodayView: View {
                 .accessibilityIdentifier("today.allTasks")
             }
         }
-    }
-
-    private func add() {
-        let input = TaskInput(title: newTitle, dueDate: today.now.date.description)
-        // An invalid title still goes through `create`, which shows why.
-        if tasks.problem(with: input) == nil {
-            newTitle = ""
-            adding = false
-        }
-        Task { await tasks.create(input) }
     }
 
     @ViewBuilder private var handoverSection: some View {

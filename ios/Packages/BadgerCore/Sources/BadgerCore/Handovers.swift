@@ -178,4 +178,24 @@ public struct HandoverRepository: Sendable {
     }
 }
 
+extension HandoverRepository {
+    /// The note title a handover is saved under.
+    public static func noteTitle(date: String) -> String { "Handover \(date)" }
+
+    /// Copies the handover for `date` into a root Markdown note titled `Handover YYYY-MM-DD`
+    /// (`handovers.rs` on the Mac). The handover stays; the title must be free.
+    @discardableResult
+    public func saveAsNote(date: String) throws -> Note {
+        let date = try Self.checkDate(date)
+        let now = clock.localNow().description
+        return try database.writer.write { db in
+            guard
+                let body = try String.fetchOne(db, sql: "SELECT Body FROM handovers WHERE Date = ?", arguments: [date])
+            else { throw BadgerError("Handover not found") }
+            let id = try NoteRepository.insertTitled(Self.noteTitle(date: date), body, .markdown, nil, now, db)
+            return try NoteRepository.fetch(id, db)
+        }
+    }
+}
+
 private let selectHandovers = "SELECT Date, Body, DismissedAt, CreatedAt, UpdatedAt FROM handovers"

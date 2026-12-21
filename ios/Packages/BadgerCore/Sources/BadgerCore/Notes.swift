@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// A note's (or the scratchpad's) editor mode. JSON notes are title-only in search and links.
+/// A note's editor mode. JSON notes are title-only in search and links.
 public enum NoteKind: String, Sendable, CaseIterable {
     case markdown, json
 }

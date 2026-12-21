@@ -12,7 +12,6 @@ public struct AppServices: Sendable {
     public let settings: SettingsRepository
     public let notes: NoteRepository
     public let folders: FolderRepository
-    public let scratchpad: ScratchpadRepository
     public let notifications: NotificationScheduler?
     public let sync: SyncCoordinator?
 
@@ -31,7 +30,6 @@ public struct AppServices: Sendable {
         let notes = NoteRepository(database: database, clock: clock)
         self.notes = notes
         folders = FolderRepository(database: database)
-        scratchpad = ScratchpadRepository(database: database, clock: clock)
         notifications = center.map {
             NotificationScheduler(tasks: tasks, notes: notes, center: $0, clock: clock)
         }
@@ -60,7 +58,6 @@ public final class AppStore {
     public private(set) var settings: SettingsViewModel?
     public private(set) var notes: NotesViewModel?
     public private(set) var search: SearchViewModel?
-    public private(set) var scratchpad: ScratchpadViewModel?
     /// The open note, kept current by `refresh()`; see `openNote(id:)`.
     public private(set) var editor: NoteEditorViewModel?
     /// A task waiting to be opened from a notification tap or Debug launch argument.
@@ -130,7 +127,6 @@ public final class AppStore {
             settings = SettingsViewModel(services: services, store: self)
             notes = NotesViewModel(services: services, store: self)
             search = SearchViewModel(services: services)
-            scratchpad = ScratchpadViewModel(services: services, store: self)
             editor = nil
             reloadScreens()
             phase = .ready
@@ -149,7 +145,6 @@ public final class AppStore {
             settings = nil
             notes = nil
             search = nil
-            scratchpad = nil
             editor = nil
             phase = .failed(diagnostics: "\(error)")
         }
@@ -173,7 +168,6 @@ public final class AppStore {
         settings?.reload()
         notes?.reload()
         search?.reload()
-        scratchpad?.reload()
         editor?.reload()
         return true
     }
@@ -215,10 +209,9 @@ public final class AppStore {
         self.editor = nil
     }
 
-    /// Saves pending note and scratchpad edits now (the app is leaving the foreground).
+    /// Saves pending note edits now (the app is leaving the foreground).
     public func flushEdits() async {
         await editor?.flush()
-        await scratchpad?.flush()
     }
 
     /// Requests opening the task with `syncId` (from a notification tap). Unknown or deleted tasks

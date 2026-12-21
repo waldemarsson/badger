@@ -129,7 +129,6 @@ final class SmokeUITests: LocalUITestCase {
     func testNotesJourney() {
         let app = launchSample()
         open(app, tab: "notes")
-        XCTAssertFalse(app.buttons["toolbar.scratchpad"].exists, "Scratchpad still on Notes")
 
         let reading = row(app, "notes.note.Reading list")
         let clients = row(app, "notes.folder.Clients")
@@ -320,9 +319,9 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(lint.label.contains("Invalid JSON: line"), lint.label)
     }
 
-    /// Handover Save as note (and its duplicate error); no Scratchpad button on any tab;
+    /// Handover Save as note (and its duplicate error); Quick Add on every tab;
     /// the task row's linked note; Search (AC3): tag chips, note hits, task rows, empty state.
-    func testSearchAndScratchpadJourney() {
+    func testSearchAndHandoverJourney() {
         let app = launchSample()
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
 
@@ -337,7 +336,6 @@ final class SmokeUITests: LocalUITestCase {
 
         for name in ["today", "tasks", "notes", "settings", "search"] {
             open(app, tab: name)
-            XCTAssertFalse(app.buttons["toolbar.scratchpad"].exists, "Scratchpad still on \(name)")
             XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB missing on \(name)")
         }
 

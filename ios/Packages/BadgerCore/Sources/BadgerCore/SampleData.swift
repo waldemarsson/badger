@@ -44,7 +44,7 @@ public enum SampleData {
     }
 
     /// Stage 3: a folder tree, pinned and unpinned Markdown notes that link and tag each other, a
-    /// JSON note, `Review pull request` linking a note, and scratchpad text. Stage 2 data above is
+    /// JSON note, and `Review pull request` linking a note. Stage 2 data above is
     /// untouched (the smoke tests count on it).
     static func seedNotes(_ database: BadgerDatabase, clock: any BadgerClock) throws {
         let notes = NoteRepository(database: database, clock: clock)
@@ -98,8 +98,6 @@ public enum SampleData {
                 sql: "UPDATE tasks SET NoteSyncId = ? WHERE Title = 'Review pull request'", arguments: [redesign.syncId]
             )
         }
-        try ScratchpadRepository(database: database, clock: clock).setBody(
-            "Call Northwind back about the invoice\n- [ ] Ask about the 2.0 rollout")
     }
 
     /// The last Monday–Friday before `date`, so the sample handover is the incoming one.

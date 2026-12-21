@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// How long typing must pause before a note or the scratchpad saves itself.
+/// How long typing must pause before a note saves itself.
 public let autosaveDelay: Duration = .milliseconds(800)
 
 /// One pending save that restarts on every edit; `flush()` runs it now.
@@ -404,116 +404,5 @@ public final class SearchViewModel {
 
     private static func terms(_ query: String) -> [String] {
         query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-    }
-}
-
-/// The scratchpad: one local text, saved after a pause or on `flush()`, that can become a note.
-@MainActor @Observable
-public final class ScratchpadViewModel {
-    /// The pad's text; setting it schedules a save.
-    public var text = "" {
-        didSet {
-            guard text != oldValue else { return }
-            autosave.schedule { [weak self] in await self?.flush() }
-        }
-    }
-    public private(set) var kind: NoteKind = .markdown
-    public var errorMessage: String?
-
-    let autosave = Debouncer(delay: autosaveDelay)
-    private var savedText = ""
-    private let services: AppServices
-    private weak var store: AppStore?
-
-    init(services: AppServices, store: AppStore) {
-        self.services = services
-        self.store = store
-    }
-
-    public var isDirty: Bool { text != savedText }
-
-    public var jsonError: JsonFormatter.SyntaxError? {
-        kind == .json ? JsonFormatter.lint(text) : nil
-    }
-
-    /// Reloads from the store; unsaved edits are kept.
-    func reload() {
-        guard let pad = try? services.scratchpad.get() else { return }
-        kind = pad.kind
-        if !isDirty, pad.body != savedText {
-            savedText = pad.body
-            text = pad.body
-            autosave.cancel()
-        }
-    }
-
-    public func flush() async {
-        autosave.cancel()
-        guard isDirty else { return }
-        let body = text
-        await write {
-            try self.services.scratchpad.setBody(body)
-            self.savedText = body
-        }
-    }
-
-    public func format() { applyReformat(minify: false) }
-
-    public func minify() { applyReformat(minify: true) }
-
-    public func setKind(_ kind: NoteKind) async {
-        autosave.cancel()
-        let body = text
-        await write {
-            self.kind = try self.services.scratchpad.setKind(kind, body: body).kind
-            self.savedText = body
-        }
-    }
-
-    public func clear() async {
-        autosave.cancel()
-        await write {
-            try self.services.scratchpad.clear()
-            self.savedText = ""
-            self.text = ""
-            self.autosave.cancel()
-        }
-    }
-
-    /// Turns the text into a root note titled `title` and empties the pad; on any error (a taken
-    /// or invalid title, JSON over 5 MB) the pad is left as it is.
-    @discardableResult
-    public func saveAsNote(title: String) async -> Note? {
-        autosave.cancel()
-        var note: Note?
-        await write {
-            note = try self.services.scratchpad.saveAsNote(title: title, body: self.text)
-            self.savedText = ""
-            self.text = ""
-            self.autosave.cancel()
-        }
-        if note == nil, isDirty { autosave.schedule { [weak self] in await self?.flush() } }
-        return note
-    }
-
-    private func applyReformat(minify: Bool) {
-        switch reformat(text, minify: minify) {
-        case .success(let output):
-            errorMessage = nil
-            text = output
-        case .failure(let error):
-            errorMessage = error.message
-        }
-    }
-
-    private func write(_ change: () throws -> Void) async {
-        do {
-            try change()
-            errorMessage = nil
-        } catch {
-            errorMessage = message(error)
-            return
-        }
-        await store?.changed()
     }
 }

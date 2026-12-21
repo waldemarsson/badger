@@ -339,46 +339,7 @@ struct NotesRepositoryTests {
         #expect(try env.notes.resolve(title: "missing") == nil)
     }
 
-    // MARK: Scratchpad and handovers
-
-    @Test func untouchedScratchpadIsEmptyMarkdownAndWritesNothing() throws {
-        let env = try Env()
-        #expect(try env.scratchpad.get() == Scratchpad())
-        #expect(try env.scalar("SELECT COUNT(*) FROM scratchpad") == 0)
-        #expect(try env.outbox().isEmpty)
-        let pad = try env.scratchpad.setBody("hello")
-        #expect(pad.body == "hello" && pad.updatedAt == "2026-11-09T10:00:00.000")
-        #expect(try env.outbox().isEmpty)
-    }
-
-    @Test func scratchpadKindAndClearKeepTheModeAndJSONLimit() throws {
-        let env = try Env()
-        let pad = try env.scratchpad.setKind(.json, body: "{\"a\": 1}")
-        #expect(pad == Scratchpad(body: "{\"a\": 1}", updatedAt: "2026-11-09T10:00:00.000", kind: .json))
-        expectError(NoteRepository.jsonTooLarge) {
-            try env.scratchpad.setBody(String(repeating: "x", count: NoteRepository.maxJSONBytes + 1))
-        }
-        #expect(try env.scratchpad.clear() == Scratchpad(body: "", updatedAt: "2026-11-09T10:00:00.000", kind: .json))
-        try env.scratchpad.setKind(.markdown)
-        let big = String(repeating: "x", count: NoteRepository.maxJSONBytes + 1)
-        try env.scratchpad.setBody(big)
-        expectError(NoteRepository.jsonTooLarge) { try env.scratchpad.setKind(.json) }
-        #expect(try env.scratchpad.get().kind == .markdown)
-    }
-
-    @Test func savingTheScratchpadAsANoteIsAtomic() throws {
-        let env = try Env()
-        try env.scratchpad.setKind(.json, body: "[1]")
-        try env.notes.createTitled("Taken")
-        for (title, message) in [("taken", "A note named \"taken\" already exists"), ("", "Title is required")] {
-            expectError(message) { try env.scratchpad.saveAsNote(title: title, body: "[1, 2]") }
-            #expect(try env.scratchpad.get().body == "[1]")
-            #expect(try env.scratchpad.get().kind == .json)
-        }
-        let note = try env.scratchpad.saveAsNote(title: "Saved", body: "[1, 2]")
-        #expect((note.title, note.body, note.kind, note.folderId) == ("Saved", "[1, 2]", .json, nil))
-        #expect(try env.scratchpad.get() == Scratchpad(body: "", updatedAt: "2026-11-09T10:00:00.000", kind: .json))
-    }
+    // MARK: Handovers
 
     @Test func savingAHandoverAsANoteKeepsTheHandover() throws {
         let env = try Env()

@@ -39,7 +39,6 @@ struct SyncNotesTests {
         let folder = try h.env.folders.create(name: "Clients")
         let note = try h.env.notes.createTitled("Plan", folderId: folder.id, body: "Body #tag")
         try h.env.notes.setPinned(id: note.id, true)
-        try h.env.scratchpad.setBody("local only")
         let outcome = try await h.sync.syncOnce()
         #expect(outcome.sent == 2)
         let remoteNote = try #require(await h.remote(.note, note.syncId))
@@ -48,7 +47,6 @@ struct SyncNotesTests {
         #expect(remoteNote.int("pinned") == 1)
         #expect(remoteNote.string("kind") == "markdown")
         #expect(await h.remote(.folder, folder.syncId)?.string("name") == "Clients")
-        #expect(await serverHasNoScratchpad(h.server))
         #expect(try h.env.outbox().isEmpty)
 
         // Another device edits the note: applied, re-indexed, flagged.
@@ -61,12 +59,7 @@ struct SyncNotesTests {
         #expect(try h.env.notes.note(id: note.id).body == "Now about #migration")
         #expect(try h.env.notes.search("#migration").map(\.id) == [note.id])
         #expect(try h.env.notes.tagSuggestions() == ["migration"])
-        #expect(try h.env.scratchpad.get().body == "local only")
         #expect(try h.env.outbox().isEmpty)
-    }
-
-    private func serverHasNoScratchpad(_ server: FakeCloudKitServer) async -> Bool {
-        await server.allRecords.allSatisfy { $0.name != BadgerCloudKit.singletonName || $0.type == .settings }
     }
 
     @Test func notesWaitForTheirFolderAndFoldersForTheirParent() async throws {
@@ -199,18 +192,6 @@ struct SyncNotesTests {
         }
         #expect(try other.notes.note(syncId: note.syncId)?.body == body)
         #expect(try other.notes.search("ipsum").count == 1)
-    }
-
-    @Test func scratchpadIsNeverSentEvenWhenWrittenOrAfterAZoneReset() async throws {
-        let h = try SyncHarness()
-        try h.env.tasks.create(TaskInput(title: "Task"))
-        try await h.sync.syncOnce()
-        #expect(await serverHasNoScratchpad(h.server))
-        try h.env.scratchpad.setBody("now written")
-        await h.transport.resetZoneOnNextFetch()
-        try await h.sync.syncOnce()
-        #expect(await serverHasNoScratchpad(h.server))
-        #expect(try h.env.scratchpad.get().body == "now written")
     }
 
     @Test func remoteNoteDeleteUnlinksTasksQuietly() async throws {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lossless JSON Format / Minify / lint for JSON notes and the scratchpad, ported from
+/// Lossless JSON Format / Minify / lint for JSON notes, ported from
 /// `src/lib/json-format.ts`. A token-based RFC 8259 validator copies every string, key and number
 /// as written, so big integers (`> 2^53`), number spelling (`1.0`, `1e5`), escapes and duplicate
 /// keys survive. Positions count UTF-16 units, like the Mac editor.

@@ -4,7 +4,7 @@ import Testing
 
 @testable import BadgerCore
 
-/// Notes, note editor, search and scratchpad view models. Now is Wednesday 2026-11-11 10:00.
+/// Notes, note editor and search view models. Now is Wednesday 2026-11-11 10:00.
 @MainActor
 struct NoteViewModelTests {
     private func make(seed: LaunchConfig.Seed? = nil) async throws -> AppStore {
@@ -25,7 +25,7 @@ struct NoteViewModelTests {
 
     // MARK: Sample data
 
-    @Test func sampleSeedAddsNotesFoldersALinkedTaskAndScratchpad() async throws {
+    @Test func sampleSeedAddsNotesFoldersAndALinkedTask() async throws {
         let store = try await make(seed: .sample)
         let notes = try #require(store.notes)
         #expect(
@@ -63,7 +63,6 @@ struct NoteViewModelTests {
         #expect(search.tags.contains("northwind/checkout"))
         search.query = "#northwind"
         #expect(Set(search.hits.map(\.note.title)) == ["Checkout redesign notes", "Northwind contacts"])
-        #expect(store.scratchpad?.text.hasPrefix("Call Northwind back") == true)
     }
 
     @Test func storeOpenFailureClearsTheNotesScreens() async throws {
@@ -71,7 +70,7 @@ struct NoteViewModelTests {
             clock: FixedClock(instant("2026-11-11T10:00")),
             openDatabase: { throw StoreError.cannotOpen(path: "badger.db", reason: "test") })
         await store.bootstrap()
-        #expect(store.notes == nil && store.search == nil && store.scratchpad == nil && store.editor == nil)
+        #expect(store.notes == nil && store.search == nil && store.editor == nil)
     }
 
     // MARK: Notes tree
@@ -279,55 +278,6 @@ struct NoteViewModelTests {
 
         search.query = "#billing/later"
         #expect(search.hits.map(\.note.title) == ["Ideas"])
-    }
-
-    // MARK: Scratchpad
-
-    @Test func scratchpadAutosavesClearsAndKeepsItsKind() async throws {
-        let store = try await make()
-        let services = try services(store)
-        let pad = try #require(store.scratchpad)
-        #expect(pad.text.isEmpty && pad.kind == .markdown)
-        pad.autosave.delay = .milliseconds(1)
-        pad.text = "jot"
-        await pad.autosave.pending?.value
-        #expect(try services.scratchpad.get().body == "jot")
-
-        pad.autosave.delay = .seconds(60)
-        pad.text = #"{"b":[1,2]}"#
-        await pad.setKind(.json)
-        #expect(pad.kind == .json && !pad.isDirty)
-        pad.format()
-        #expect(pad.text == "{\n  \"b\": [\n    1,\n    2\n  ]\n}")
-        pad.minify()
-        pad.text = "{"
-        #expect(pad.jsonError?.message == "Invalid JSON: line 1, col 2")
-        pad.minify()
-        #expect(pad.errorMessage == "Invalid JSON: line 1, col 2")
-
-        await pad.clear()
-        #expect(pad.text.isEmpty && pad.kind == .json && pad.autosave.pending == nil)
-        #expect(
-            try services.scratchpad.get() == Scratchpad(body: "", updatedAt: "2026-11-11T10:00:00.000", kind: .json))
-    }
-
-    @Test func scratchpadSaveAsNoteClearsOnlyOnSuccess() async throws {
-        let store = try await make()
-        let services = try services(store)
-        try services.notes.createTitled("Taken")
-        let pad = try #require(store.scratchpad)
-        pad.autosave.delay = .seconds(60)
-        pad.text = "keep me"
-
-        #expect(await pad.saveAsNote(title: "taken") == nil)
-        #expect(pad.errorMessage == "A note named \"taken\" already exists")
-        #expect(pad.text == "keep me" && pad.isDirty && pad.autosave.pending != nil)
-
-        let note = try #require(await pad.saveAsNote(title: "Kept"))
-        #expect(note.body == "keep me" && note.folderId == nil && note.kind == .markdown)
-        #expect(pad.text.isEmpty && !pad.isDirty)
-        #expect(try services.scratchpad.get().body == "")
-        #expect(store.notes?.notes.map(\.title).sorted() == ["Kept", "Taken"])
     }
 
     @Test func treeRenameKindSwitchAndCopyBody() async throws {

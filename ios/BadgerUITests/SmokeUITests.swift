@@ -34,7 +34,7 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(element(app, "screen.settings")), "Open Settings did not switch tabs")
         let status = app.staticTexts["settings.syncStatus"]
         scroll(app, to: status)
-        XCTAssertEqual(status.label, "Offline")
+        XCTAssertEqual(status.label, "Status, Offline")
         XCTAssertTrue(app.staticTexts["settings.syncOffline"].exists, "no offline note")
         XCTAssertFalse(app.buttons["settings.copySyncError"].exists, "offline shown as an error")
     }

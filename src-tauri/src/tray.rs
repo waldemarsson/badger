@@ -1,4 +1,4 @@
-//! Menu-bar (tray) item: the app icon alone (no title), with a native menu showing today's
+//! Menu-bar (tray) item: an icon alone (no title), with a native menu showing today's
 //! logged hours, the tasks needing attention (overdue, due today, or with a sent reminder,
 //! like Today's Tasks card) and quick actions.
 //!
@@ -14,10 +14,15 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::main_window;
 use crate::recurrence::local_now;
 use crate::AppError;
 
 const TRAY_ID: &str = "badger-tray";
+/// Black + alpha, drawn at 18 pt: macOS tints it for light and dark menu bars and the open
+/// menu (source: `icons/tray-icon.svg`).
+#[cfg(any(target_os = "macos", test))]
+const TEMPLATE_ICON: tauri::image::Image<'_> = tauri::include_image!("icons/tray-icon.png");
 /// Frontend action request: `"new-task"`, `"log-time"` (menu bar) or `"goto"`, `"scratchpad"`,
 /// `"handover"` (floating palette, see `palette_window.rs`).
 pub const ACTION_EVENT: &str = "app-action";
@@ -208,24 +213,9 @@ fn build_menu(app: &AppHandle, model: &TrayModel, today: &str) -> tauri::Result<
     Ok(menu)
 }
 
-/// Shows, unminimizes and focuses the main window.
-pub fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        for (step, result) in [
-            ("show", window.show()),
-            ("unminimize", window.unminimize()),
-            ("focus", window.set_focus()),
-        ] {
-            if let Err(e) = result {
-                tracing::debug!("Tray: window {} failed: {}", step, e);
-            }
-        }
-    }
-}
-
 /// Shows the window and asks the frontend to perform `action`.
 pub fn request_action(app: &AppHandle, action: impl Into<String>, href: Option<String>) {
-    show_main_window(app);
+    main_window::show(app);
     let payload = ActionPayload {
         action: action.into(),
         href,
@@ -239,7 +229,7 @@ fn on_menu_event(app: &AppHandle, id: &str) {
     match id {
         ID_NEW_TASK => request_action(app, "new-task", None),
         ID_LOG_TIME => request_action(app, "log-time", None),
-        ID_OPEN => show_main_window(app),
+        ID_OPEN => main_window::show(app),
         ID_ALL_TASKS => crate::task_scheduler::open_tasks(app, None),
         ID_QUIT => app.exit(0), // goes through RunEvent::ExitRequested → flush guard
         _ => {
@@ -261,6 +251,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| on_menu_event(app, event.id().as_ref()));
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon(TEMPLATE_ICON).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -327,6 +322,20 @@ mod tests {
             due_date: due_date.map(String::from),
             due_time: due_time.map(String::from),
         }
+    }
+
+    /// macOS draws a template image from its alpha alone, so colour would be lost.
+    #[test]
+    fn menu_bar_icon_is_a_retina_template_image() {
+        let icon = TEMPLATE_ICON;
+        assert_eq!((icon.width(), icon.height()), (36, 36));
+        let pixels = icon.rgba().chunks_exact(4);
+        assert!(pixels.clone().all(|p| p[..3] == [0, 0, 0]), "not black");
+        assert!(pixels.clone().any(|p| p[3] == 255), "no solid glyph");
+        assert!(
+            pixels.clone().any(|p| p[3] == 0),
+            "no transparent background"
+        );
     }
 
     #[test]

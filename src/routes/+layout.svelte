@@ -87,12 +87,12 @@
       .catch(() => {});
     if (floating) return watchSemanticStatus(); // the palette's note search uses it
 
-    // Quit/close guard: save what pages have pending, then let Rust exit.
+    // Quit/close guard: save what pages have pending, then tell Rust (which may be exiting).
     let unlisten: (() => void) | null = null;
     let disposed = false;
-    listen(FLUSH_REQUEST_EVENT, async () => {
+    listen<number>(FLUSH_REQUEST_EVENT, async ({ payload: id }) => {
       await runFlushHandlers();
-      await invoke('flush_done').catch(() => {});
+      await invoke('flush_done', { id }).catch(() => {});
     })
       .then((stop) => (disposed ? stop() : (unlisten = stop)))
       .catch(() => {});

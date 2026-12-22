@@ -10,6 +10,7 @@ pub mod frontmatter;
 pub mod global_shortcut;
 pub mod js_runner;
 pub mod logger;
+pub mod main_window;
 pub mod note_links;
 pub mod palette_window;
 pub mod recurrence;
@@ -189,6 +190,10 @@ pub fn run() {
                 pool_for_tasks.clone(),
             ));
             tauri::async_runtime::spawn(task_scheduler::run(app.handle().clone(), pool_for_tasks));
+
+            // ── Close to menu bar ────────────────────────────────────────────
+            #[cfg(target_os = "macos")]
+            main_window::observe_full_screen_exit(app.handle());
 
             // ── Quit/close flush guard ───────────────────────────────────────
             // ⌘Q must reach RunEvent::ExitRequested so unsaved notes get flushed.
@@ -486,7 +491,10 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| flush_guard::on_run_event(app, &event));
+        .run(|app, event| {
+            flush_guard::on_run_event(app, &event);
+            main_window::on_run_event(app, &event);
+        });
 }
 #[cfg(test)]
 mod tests {

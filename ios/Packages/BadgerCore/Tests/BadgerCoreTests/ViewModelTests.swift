@@ -5,10 +5,14 @@ import os
 
 @testable import BadgerCore
 
-/// A transport whose every call waits until the test releases it, oldest first.
+/// Holds every `sync` call until released, and records how many calls came and overlapped.
 actor GatedTransport: CloudKitTransport {
     let inner: FakeCloudKitTransport
     private var gates: [CheckedContinuation<Void, Never>] = []
+    private var isOpen = false
+    private var inside = 0
+    private(set) var calls = 0
+    private(set) var maxInside = 0
 
     init(inner: FakeCloudKitTransport) {
         self.inner = inner
@@ -20,12 +24,22 @@ actor GatedTransport: CloudKitTransport {
         if !gates.isEmpty { gates.removeFirst().resume() }
     }
 
+    /// Releases everyone and lets later calls straight through.
+    func open() {
+        isOpen = true
+        while !gates.isEmpty { releaseOldest() }
+    }
+
     func accountStatus() async -> AccountStatus { .available }
 
     func ensureSubscription() async throws { try await inner.ensureSubscription() }
 
     func sync(_ request: SyncRequest) async throws -> SyncResponse {
-        await withCheckedContinuation { gates.append($0) }
+        calls += 1
+        inside += 1
+        maxInside = max(maxInside, inside)
+        defer { inside -= 1 }
+        if !isOpen { await withCheckedContinuation { gates.append($0) } }
         return try await inner.sync(request)
     }
 }
@@ -449,11 +463,13 @@ struct ViewModelTests {
         let first = Task { await store.syncNow() }
         while await gate.waiting < 1 { await Task.yield() }
         let second = Task { await store.syncNow() }
-        while await gate.waiting < 2 { await Task.yield() }
+        let sync = try #require(store.services?.sync)
+        while await sync.callers < 2 { await Task.yield() }
         #expect(settings.syncStatus.syncing)
 
         await gate.releaseOldest()
         await first.value
+        while await gate.waiting < 1 { await Task.yield() }
         #expect(settings.syncStatus.syncing)
         #expect(settings.syncLabel == "Syncing…")
 
@@ -461,6 +477,158 @@ struct ViewModelTests {
         await second.value
         #expect(!settings.syncStatus.syncing)
         #expect(settings.syncLabel == "Synced")
+    }
+
+    // MARK: Silent push
+
+    @Test func aPushReportsNewDataOnlyWhenInboundChangesWereApplied() async throws {
+        let h = try await make(seed: nil)
+        try h.services.settings.setCloudSyncEnabled(true)
+        #expect(await h.store.handlePush() == .noData)
+
+        let due = macTask("from-mac", title: "From Mac", utc: "2026-11-10T00:00:00.000Z", dueDate: "2026-11-10")
+        await h.server.put(due)
+        await h.server.put(macReminder("from-mac-r", task: "from-mac", utc: "2026-11-10T00:00:00.000Z"))
+        #expect(await h.store.handlePush() == .newData)
+        // Screens, reminders and badge are already refreshed when iOS gets the result.
+        #expect(h.tasks.all.map(\.title) == ["From Mac"])
+        #expect(await h.center.badge == 1)
+        #expect(await h.store.handlePush() == .noData)
+
+        await h.server.remove(RecordRef(type: .task, name: "from-mac"))
+        #expect(await h.store.handlePush() == .newData)
+        #expect(h.tasks.all.isEmpty)
+    }
+
+    @Test func aPushReportsNoDataWhenSyncIsOff() async throws {
+        let h = try await make()
+        await h.server.put(macTask("from-mac", title: "From Mac", utc: "2026-11-10T00:00:00.000Z"))
+        #expect(await h.store.handlePush() == .noData)
+        #expect(h.tasks.all.isEmpty)
+    }
+
+    @Test func aPushReportsFailedWhenThePassThrows() async throws {
+        let h = try await make()
+        try h.services.settings.setCloudSyncEnabled(true)
+        await h.transport.setStatus(.temporarilyUnavailable)
+        #expect(await h.store.handlePush() == .failed)
+    }
+
+    @Test func aPushReportsFailedWhenTheStoreCannotOpen() async throws {
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")),
+            openDatabase: { throw StoreError.cannotOpen(path: "badger.db", reason: "test") },
+            transport: FakeCloudKitTransport())
+        await store.bootstrap()
+        #expect(await store.handlePush() == .failed)
+    }
+
+    @Test func aPushDuringAPassReportsTheFollowUpItJoins() async throws {
+        let database = try BadgerDatabase.inMemory()
+        try SettingsRepository(database: database).setCloudSyncEnabled(true)
+        let server = FakeCloudKitServer()
+        let gate = GatedTransport(inner: FakeCloudKitTransport(server: server))
+        let store = AppStore(
+            clock: FixedClock(instant("2026-11-11T10:00")), openDatabase: { database }, transport: gate)
+        await store.bootstrap()
+        let sync = try #require(store.services?.sync)
+
+        let foreground = Task { await store.syncNow() }
+        while await gate.waiting < 1 { await Task.yield() }
+        let push = Task { await store.handlePush() }
+        while await sync.callers < 2 { await Task.yield() }
+        await gate.releaseOldest()
+        await foreground.value
+        // Arrives after the first pass fetched, so only the follow-up can bring it.
+        while await gate.waiting < 1 { await Task.yield() }
+        await server.put(macTask("from-mac", title: "From Mac", utc: "2026-11-10T00:00:00.000Z"))
+        await gate.open()
+        #expect(await push.value == .newData)
+        #expect(await gate.calls == 2)
+    }
+
+    // MARK: Sync triggers
+
+    private func opened(_ gate: GatedTransport, clock: FixedClock) async throws -> AppStore {
+        let database = try BadgerDatabase.inMemory()
+        try SettingsRepository(database: database).setCloudSyncEnabled(true)
+        let store = AppStore(
+            clock: clock, openDatabase: { database }, notificationCenter: FakeNotificationCenter(),
+            transport: gate)
+        await gate.open()
+        await store.bootstrap()
+        return store
+    }
+
+    @Test func aTickWithoutASyncStillFiresADueReminder() async throws {
+        let clock = FixedClock(instant("2026-11-11T10:00"))
+        let gate = GatedTransport(inner: FakeCloudKitTransport())
+        let store = try await opened(gate, clock: clock)
+        let services = try #require(store.services)
+        try services.settings.setCloudSyncEnabled(false)
+        let task = try services.tasks.create(
+            TaskInput(title: "Soon", dueDate: "2026-11-11", dueTime: "10:01"), reminders: [.offset(0)])
+
+        clock.advance(by: 60)
+        await store.tick()
+        #expect(try services.tasks.task(id: task.id).reminders.map(\.state) == [.sent])
+        #expect(await gate.calls == 0)
+    }
+
+    @Test func aTickCallsICloudOnlyEveryFiveMinutesWhenIdle() async throws {
+        let clock = FixedClock(instant("2026-11-11T10:00"))
+        let gate = GatedTransport(inner: FakeCloudKitTransport())
+        let store = try await opened(gate, clock: clock)
+        await store.tick()
+        #expect(await gate.calls == 1)
+
+        for _ in 0..<9 {
+            clock.advance(by: 30)
+            await store.tick()
+        }
+        #expect(await gate.calls == 1)
+        clock.advance(by: 30)
+        await store.tick()
+        #expect(await gate.calls == 2)
+    }
+
+    @Test func aCompletionIsSentOnTheFirstTickAfterItsUndoWindow() async throws {
+        let clock = FixedClock(instant("2026-11-11T10:00"))
+        let server = FakeCloudKitServer()
+        let gate = GatedTransport(inner: FakeCloudKitTransport(server: server))
+        let store = try await opened(gate, clock: clock)
+        let tasks = try #require(store.tasks)
+        #expect(await tasks.create(TaskInput(title: "Ship")))
+        await store.settle()
+        let task = try #require(tasks.all.first)
+        await tasks.complete(task)
+        await store.settle()
+        let done = { await server.allRecords.first { $0.name == task.syncId }?.fields["done"] }
+        #expect(await done() == .int(0))
+
+        clock.advance(by: 30)
+        await store.tick()
+        #expect(await done() == .int(1))
+        let calls = await gate.calls
+        clock.advance(by: 30)
+        await store.tick()
+        #expect(await gate.calls == calls)
+    }
+
+    @Test func explicitSyncsAndLocalWritesDoNotWaitForTheTick() async throws {
+        let clock = FixedClock(instant("2026-11-11T10:00"))
+        let gate = GatedTransport(inner: FakeCloudKitTransport())
+        let store = try await opened(gate, clock: clock)
+        await store.syncNow()
+        // Launch, foreground and pull to refresh call the store; "Sync now" goes through Settings.
+        await store.syncNow()
+        #expect(await gate.calls == 2)
+        await store.settings?.syncNow()
+        #expect(await gate.calls == 3)
+        #expect(await store.tasks?.create(TaskInput(title: "Local")) == true)
+        await store.settle()
+        // Fetch, then send.
+        #expect(await gate.calls == 5)
     }
 
     @Test func cloudSyncSubscriptionRegistersOnceAndPersistsWhenDisabled() async throws {

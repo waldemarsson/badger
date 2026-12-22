@@ -41,8 +41,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
         await openStore()
-        await store.syncNow()
-        return .newData
+        return switch await store.handlePush() {
+        case .newData: .newData
+        case .noData: .noData
+        case .failed: .failed
+        }
     }
 
     /// Reminders still show while Badger is open; refresh asynchronously so a stalled

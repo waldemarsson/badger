@@ -37,6 +37,11 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertEqual(status.label, "Status, Offline")
         XCTAssertTrue(app.staticTexts["settings.syncOffline"].exists, "no offline note")
         XCTAssertFalse(app.buttons["settings.copySyncError"].exists, "offline shown as an error")
+
+        app.switches["settings.syncToggle"].switches.firstMatch.tap()
+        open(app, tab: "today")
+        XCTAssertTrue(appears(element(app, "screen.today")), "Today did not open")
+        XCTAssertFalse(indicator.exists, "sync icon still shown after turning sync off")
     }
 
     /// Today (reminders strip, complete + Undo, quick add, handover checkboxes, history, dismiss,

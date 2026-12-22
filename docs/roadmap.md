@@ -19,30 +19,29 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 ## Wave 2: Sync safety + quick wins
 
-4. **Note conflict copies** · Both · Plan: sync keeps whichever copy of a record was saved last, so editing the same note on two devices before they sync silently loses one body. Keep the losing body as a "conflicted copy" note instead. The change goes in `BadgerCloudKit`, plus the merge logic on the Mac and iOS sides.
-5. **Visible sync status** · Both · Plan: last synced time, pending changes, and an offline or error hint outside Settings.
-6. **macOS: close-to-menu-bar + monochrome template icon** · macOS · Plan: the menu-bar item already exists (`src-tauri/src/tray.rs`); this covers only closing the window to hide it, so reminders and the global ⌘K stay alive, and a monochrome template icon for the tray. ⌘Q still flushes and quits.
-7. **iOS: leading complete-swipe + haptics** · iOS · Chores: on Tasks and Today; haptics on complete and reschedule.
-8. **iOS: push-driven background sync, relax the 30 s polling** · iOS · Plan: handle silent pushes from the existing `CKDatabaseSubscription`, and loosen the polling loop in `RootView.swift`. Prerequisite for widgets.
+4. **Visible sync status** · Both · Plan: last synced time, pending changes, and an offline or error hint outside Settings.
+5. **macOS: close-to-menu-bar + monochrome template icon** · macOS · Plan: the menu-bar item already exists (`src-tauri/src/tray.rs`); this covers only closing the window to hide it, so reminders and the global ⌘K stay alive, and a monochrome template icon for the tray. ⌘Q still flushes and quits.
+6. **iOS: leading complete-swipe + haptics** · iOS · Chores: on Tasks and Today; haptics on complete and reschedule.
+7. **iOS: push-driven background sync, relax the 30 s polling** · iOS · Plan: handle silent pushes from the existing `CKDatabaseSubscription`, and loosen the polling loop in `RootView.swift`. Prerequisite for widgets.
 
 ## Wave 3: Quick capture (top iOS priority)
 
-9. **iOS: App Group shared store + App Intents** · iOS · Plan: move the GRDB store into an App Group container (with a safe migration for existing installs). Add "Add task" (with `TimePhrases` NLP), "Complete task" and "New note" intents for Shortcuts, Siri, Control Center and the Action button. This also silences the `appintentsmetadataprocessor` build warnings.
-10. **iOS: Home Screen + Lock Screen widgets** · iOS · Plan: an interactive Needs attention widget (tap to complete through the intents from #9), a Lock Screen overdue count and a quick-add launcher. Uses `Theme.swift` tokens.
-11. **iOS: Share extension** · iOS · Plan: a link or selected text from Safari, Mail or Slack becomes a new task or note. Reuses the App Group from #9.
+8. **iOS: App Group shared store + App Intents** · iOS · Plan: move the GRDB store into an App Group container (with a safe migration for existing installs). Add "Add task" (with `TimePhrases` NLP), "Complete task" and "New note" intents for Shortcuts, Siri, Control Center and the Action button. This also silences the `appintentsmetadataprocessor` build warnings.
+9. **iOS: Home Screen + Lock Screen widgets** · iOS · Plan: an interactive Needs attention widget (tap to complete through the intents from #8), a Lock Screen overdue count and a quick-add launcher. Uses `Theme.swift` tokens.
+10. **iOS: Share extension** · iOS · Plan: a link or selected text from Safari, Mail or Slack becomes a new task or note. Reuses the App Group from #8.
 
 ## Wave 4: iOS notes polish (second iOS priority)
 
-12. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · Plan: port the evaluator to `BadgerCore`, checked against the shared fixtures.
-13. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan
-14. **iOS: create or link a task from a note** · iOS · Chores
-15. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan: opt-in local notifications, left out of SWF-107 on purpose.
+11. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · Plan: port the evaluator to `BadgerCore`, checked against the shared fixtures.
+12. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan
+13. **iOS: create or link a task from a note** · iOS · Chores
+14. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan: opt-in local notifications, left out of SWF-107 on purpose.
 
 ## Wave 5: macOS QoL
 
-16. **Export notes to a plain `.md` folder** · macOS · Plan: Obsidian-compatible, keeping folders and frontmatter.
-17. **Keyboard-first task triage on `/tasks`** · macOS · Plan: `j`/`k` navigation, a reschedule popover, complete and edit shortcuts.
-18. **JSONC in JSON notes and fenced blocks** · macOS · Plan: comments (and trailing commas) in JSON notes; today they show as lint errors and Format refuses them. Needs a new dependency, so it needs the owner's OK. Findings from a spike on the current dependencies:
+15. **Export notes to a plain `.md` folder** · macOS · Plan: Obsidian-compatible, keeping folders and frontmatter.
+16. **Keyboard-first task triage on `/tasks`** · macOS · Plan: `j`/`k` navigation, a reschedule popover, complete and edit shortcuts.
+17. **JSONC in JSON notes and fenced blocks** · macOS · Plan: comments (and trailing commas) in JSON notes; today they show as lint errors and Format refuses them. Needs a new dependency, so it needs the owner's OK. Findings from a spike on the current dependencies:
     - `@lezer/json` has no comment syntax: `//`, `/* */` and trailing commas parse as error nodes, so lint, Format and Minify (which refuse error nodes) reject them.
     - `@codemirror/language-data` has no `jsonc` entry and maps `json5` to plain JSON, so neither gives comment support.
     - `@codemirror/legacy-modes` (a transitive dependency) has a `json` stream mode that tokenizes `//` and `/* */` comments correctly. Highlighting is therefore possible through `StreamLanguage` (a new direct dependency), but a stream mode gives no syntax tree, so there would be no tree-based lint, folding or Format.
@@ -50,28 +49,27 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 ## Wave 6: Maintenance and future-proofing
 
-19. **Shared test fixtures for `TimePhrases`, `Recurrence` and `calc`** · Both · Chores
-20. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan
-21. **Trash for notes and tasks** · Both · Plan: deletes are permanent today; there is no trash or history table. A synced soft-delete with restore, emptied after N days.
-22. **Split the largest files + prune retired migrations** · macOS · Chores: `notes.rs`, `backup.rs`, `db.rs`, `notes/+page.svelte`, `settings/+page.svelte`.
-23. **Major dependency upgrades** · macOS · Chores: Tailwind 4 + `tailwind-merge` 3, TypeScript 7, `ort` 2.0 once stable. One PR each.
+18. **Shared test fixtures for `TimePhrases`, `Recurrence` and `calc`** · Both · Chores
+19. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan
+20. **Trash for notes and tasks** · Both · Plan: deletes are permanent today; there is no trash or history table. A synced soft-delete with restore, emptied after N days.
+21. **Split the largest files + prune retired migrations** · macOS · Chores: `notes.rs`, `backup.rs`, `db.rs`, `notes/+page.svelte`, `settings/+page.svelte`.
+22. **Major dependency upgrades** · macOS · Chores: Tailwind 4 + `tailwind-merge` 3, TypeScript 7, `ort` 2.0 once stable. One PR each.
 
 ## Wave 7: Later
 
-24. **Markdown image attachments** · Both · Plan: local storage, paste or drop in the editor, `CKAsset` sync, backups, iOS reader cards.
+23. **Markdown image attachments** · Both · Plan: local storage, paste or drop in the editor, `CKAsset` sync, backups, iOS reader cards.
 
 ## Dependencies
 
 When a wave's issues are filed, the **hard** dependencies become `--blocked-by` relations. **Soft** ones are ordering preferences only.
 
-- **Hard:** #8 push-driven sync → #10 widgets. Widgets need sync to refresh them in the background.
-- **Hard:** #9 App Group store + App Intents → #10 widgets (a widget tap runs an intent) and → #11 Share extension (writes into the App Group store).
-- **Hard:** #19 shared fixtures → #12 iOS `calc` blocks, unless #12 ships the `calc` fixtures itself.
-- **Hard:** #3 Mac PR checks (SWF-121) → #23 major dependency upgrades. The upgrades need the checks on PRs to be safe.
-- **Soft:** #10 → #11. Both add an Xcode target, so serialize them to avoid `project.pbxproj` conflicts.
-- **Soft:** #4 conflict copies → #5 sync status, so the status can show conflicts. Also #4 → #21 trash, since both change merge and delete logic in `BadgerCloudKit`.
-- **Soft:** #4 and #21 → #24 images. `CKAsset` sync should build on the settled conflict and delete rules. #24 must also update #16's `.md` export to include images.
-- **Soft:** #22 file split touches `notes.rs`, `db.rs` and `notes/+page.svelte`. Run it when no Mac feature PR (#4, #16, #18, #20) is open.
+- **Hard:** #7 push-driven sync → #9 widgets. Widgets need sync to refresh them in the background.
+- **Hard:** #8 App Group store + App Intents → #9 widgets (a widget tap runs an intent) and → #10 Share extension (writes into the App Group store).
+- **Hard:** #18 shared fixtures → #11 iOS `calc` blocks, unless #11 ships the `calc` fixtures itself.
+- **Hard:** #3 Mac PR checks (SWF-121) → #22 major dependency upgrades. The upgrades need the checks on PRs to be safe.
+- **Soft:** #9 → #10. Both add an Xcode target, so serialize them to avoid `project.pbxproj` conflicts.
+- **Soft:** #20 → #23 images. `CKAsset` sync should build on the settled delete rules. #23 must also update #15's `.md` export to include images.
+- **Soft:** #21 file split touches `notes.rs`, `db.rs` and `notes/+page.svelte`. Run it when no Mac feature PR (#15, #17, #19) is open.
 - **Soft:** #3 (SWF-121) before any Wave 2 Mac or sync work, so those PRs run the checks.
 
 ## Dropped
@@ -82,6 +80,7 @@ Not planned; don't propose these again.
 - Read-only sync of customers, projects and issues
 - Live timer
 - iPad layout
+- Note conflict copies (last-write-wins sync is sufficient)
 
 ## Done
 

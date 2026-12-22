@@ -400,6 +400,40 @@ fn cancel_flag_stops_a_run() {
 }
 
 #[test]
+fn native_work_between_jobs_respects_timeout_and_stop() {
+    // Each job spends its time in native C (JSON.stringify), where QuickJS's own bytecode
+    // interrupt poll rarely fires. The job loop must check deadline and Stop between jobs.
+    let code = "const a = Array.from({ length: 50000 }, (_, i) => i); \
+        for (let i = 0; i < 400; i++) { await 0; JSON.stringify(a); }";
+    let start = Instant::now();
+    let o = run_with(code, &short());
+    let e = err(&o);
+    assert_eq!(e.kind, ErrorKind::Timeout, "{e:?}");
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "timed out too slowly: {:?}",
+        start.elapsed()
+    );
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        flag.store(true, Ordering::SeqCst);
+    });
+    let start = Instant::now();
+    let o = run(code, &opts(), cancel, |_| Ok(None));
+    let _ = stopper.join();
+    let e = err(&o);
+    assert_eq!(e.kind, ErrorKind::Stopped, "{e:?}");
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "stopped too slowly: {:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn an_interrupt_before_the_script_starts_is_reported_as_such() {
     // Stop pressed (or the deadline passed) while the prelude is still being set up.
     let o = run("1", &opts(), Arc::new(AtomicBool::new(true)), |_| Ok(None));

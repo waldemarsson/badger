@@ -48,7 +48,8 @@ sha2 = "0.11"
 # Optional encryption of automatic backups (X25519 recipients; files decrypt with the age CLI).
 age = { version = "0.12", default-features = false }
 # Playground: sandboxed JavaScript (QuickJS). A fresh runtime per run, no host access
-# beyond console output and read-only note(); >= 0.14.0 for the bundled quickjs-ng fixes.
+# beyond console output and read-only note(); >= 0.15.0 for the bundled quickjs-ng
+# OOM and use-after-free fixes.
 rquickjs = "0.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]

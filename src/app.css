@@ -835,6 +835,11 @@
 
   /* Right-click menu (ContextMenu.svelte); above the reminder toasts (z-55), so a menu opened
      beside them (Add reminder in the task panel) is never covered. */
+  /* iCloud Sync details, under its nav bar icon. */
+  .sync-popover {
+    @apply absolute right-0 top-full z-40 mt-2 w-72 origin-top-right space-y-3 rounded-xl bg-white p-4 text-left text-sm shadow-lg ring-1 ring-slate-200 focus:outline-none dark:bg-neutral-900 dark:shadow-black/40 dark:ring-neutral-700;
+  }
+
   .ctx-menu {
     @apply fixed z-[56] min-w-[11rem] max-w-[16rem] rounded-xl bg-white p-1 text-sm shadow-lg ring-1 ring-slate-200 focus:outline-none dark:bg-neutral-900 dark:shadow-black/40 dark:ring-neutral-700;
   }

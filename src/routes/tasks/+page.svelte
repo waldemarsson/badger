@@ -324,7 +324,7 @@
 			</div>
 		</div>
 
-		{#if cloudSync.status && cloudSyncState(cloudSync.status) === 'error'}
+		{#if cloudSync.status && cloudSyncState(cloudSync.status) === 'attention'}
 			<!-- Only a problem shows here; the normal sync state lives in Settings. -->
 			<p class="flex items-center gap-2 pl-1 text-xs text-slate-500 dark:text-neutral-400" role="status" transition:fade={{ duration: 150 }}>
 				<span class="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 dark:bg-red-400" aria-hidden="true"></span>

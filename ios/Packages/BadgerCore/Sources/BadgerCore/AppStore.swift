@@ -248,7 +248,9 @@ public final class AppStore {
 }
 
 /// A completion that can still be undone.
-public struct PendingUndo: Equatable, Sendable {
+public struct PendingUndo: Identifiable, Equatable, Sendable {
+    /// Distinct per completion so a second completion at the same timestamp (or fixed clock) still shows the toast.
+    public var id = UUID()
     public var taskId: Int64
     /// What the toast says: `Completed “X”` or the repeating task's next due.
     public var message: String

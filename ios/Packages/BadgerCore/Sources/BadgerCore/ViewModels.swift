@@ -48,6 +48,10 @@ public final class TodayViewModel {
     public private(set) var pendingUndo: PendingUndo?
     /// Linked note titles by `SyncId`, for the row's note pill (`linkedNoteTitle(_:)`).
     public private(set) var noteTitlesBySyncId: [String: String] = [:]
+    /// Incremented once per successful completion on Today, to drive its success haptic.
+    public private(set) var completionFeedback = 0
+    /// Incremented once per successful reschedule on Today, to drive its impact haptic.
+    public private(set) var rescheduleFeedback = 0
     public var errorMessage: String?
 
     private let services: AppServices
@@ -84,7 +88,11 @@ public final class TodayViewModel {
     }
 
     public func complete(_ task: TaskItem) async {
-        await run { self.pendingUndo = try completeWithUndo(task, services: self.services) }
+        await run {
+            let undo = try completeWithUndo(task, services: self.services)
+            self.pendingUndo = undo
+            if undo != nil { self.completionFeedback += 1 }
+        }
     }
 
     /// Puts the last completed task back while the Undo window is open.
@@ -102,7 +110,10 @@ public final class TodayViewModel {
     }
 
     public func reschedule(_ task: TaskItem, _ choice: RescheduleChoice) async {
-        await run { try self.services.tasks.reschedule(id: task.id, choice) }
+        await run {
+            let updated = try self.services.tasks.reschedule(id: task.id, choice)
+            if !updated.done { self.rescheduleFeedback += 1 }
+        }
     }
 
     public func dismiss(_ reminder: ReminderItem) async {
@@ -189,6 +200,10 @@ public final class TasksViewModel {
     public private(set) var pendingUndo: PendingUndo?
     /// Linked note titles by `SyncId`, for the row's note pill (`linkedNoteTitle(_:)`).
     public private(set) var noteTitlesBySyncId: [String: String] = [:]
+    /// Incremented once per successful completion on Tasks, to drive its success haptic.
+    public private(set) var completionFeedback = 0
+    /// Incremented once per successful reschedule on Tasks, to drive its impact haptic.
+    public private(set) var rescheduleFeedback = 0
     public var errorMessage: String?
 
     private let services: AppServices
@@ -273,8 +288,13 @@ public final class TasksViewModel {
         await run { try self.services.tasks.update(id: task.id, input) }
     }
 
-    public func complete(_ task: TaskItem) async {
-        await run { self.pendingUndo = try completeWithUndo(task, services: self.services) }
+    /// Pass `feedback: false` from screens that share `TasksViewModel` without haptics (Search).
+    public func complete(_ task: TaskItem, feedback: Bool = true) async {
+        await run {
+            let undo = try completeWithUndo(task, services: self.services)
+            self.pendingUndo = undo
+            if feedback, undo != nil { self.completionFeedback += 1 }
+        }
     }
 
     public func undo() async {
@@ -318,7 +338,10 @@ public final class TasksViewModel {
     }
 
     public func reschedule(_ task: TaskItem, _ choice: RescheduleChoice) async {
-        await run { try self.services.tasks.reschedule(id: task.id, choice) }
+        await run {
+            let updated = try self.services.tasks.reschedule(id: task.id, choice)
+            if !updated.done { self.rescheduleFeedback += 1 }
+        }
     }
 
     public func dismiss(_ reminder: ReminderItem) async {

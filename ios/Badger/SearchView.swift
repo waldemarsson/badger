@@ -74,7 +74,7 @@ struct SearchView: View {
                         task: task, now: tasks.now, noteTitle: tasks.linkedNoteTitle(task),
                         openNote: task.noteSyncId.map { id in { nav.showNote(syncId: id, store: store) } }
                     ) {
-                        Task { await tasks.complete(task) }
+                        Task { await tasks.complete(task, feedback: false) }
                     }
                     .onTapGesture { nav.openTask(id: task.id) }
                     .accessibilityAction(named: "Edit") { nav.openTask(id: task.id) }

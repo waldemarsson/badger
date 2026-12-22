@@ -36,6 +36,8 @@ struct TodayView: View {
             .overlay(alignment: .bottom) {
                 TabBottomOverlay(pendingUndo: today.pendingUndo, undo: today.undo)
             }
+            .sensoryFeedback(.success, trigger: today.completionFeedback)
+            .sensoryFeedback(.impact(weight: .light), trigger: today.rescheduleFeedback)
         }
     }
 
@@ -66,6 +68,16 @@ struct TodayView: View {
                     reschedule: { choice in Task { await today.reschedule(task, choice) } }
                 ) {
                     Task { await today.complete(task) }
+                }
+                .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    if !task.done {
+                        Button {
+                            Task { await today.complete(task) }
+                        } label: {
+                            Label("Complete", systemImage: "checkmark")
+                        }
+                        .tint(Color.theme.success)
+                    }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     if !task.done {

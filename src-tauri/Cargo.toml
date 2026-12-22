@@ -49,7 +49,7 @@ sha2 = "0.11"
 age = { version = "0.12", default-features = false }
 # Playground: sandboxed JavaScript (QuickJS). A fresh runtime per run, no host access
 # beyond console output and read-only note(); >= 0.14.0 for the bundled quickjs-ng fixes.
-rquickjs = "0.14"
+rquickjs = "0.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The floating palette as a non-activating panel (the menu bar stays on the app in front).

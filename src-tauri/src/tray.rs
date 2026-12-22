@@ -14,6 +14,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::main_window;
 use crate::recurrence::local_now;
 use crate::AppError;
 
@@ -208,24 +209,9 @@ fn build_menu(app: &AppHandle, model: &TrayModel, today: &str) -> tauri::Result<
     Ok(menu)
 }
 
-/// Shows, unminimizes and focuses the main window.
-pub fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        for (step, result) in [
-            ("show", window.show()),
-            ("unminimize", window.unminimize()),
-            ("focus", window.set_focus()),
-        ] {
-            if let Err(e) = result {
-                tracing::debug!("Tray: window {} failed: {}", step, e);
-            }
-        }
-    }
-}
-
 /// Shows the window and asks the frontend to perform `action`.
 pub fn request_action(app: &AppHandle, action: impl Into<String>, href: Option<String>) {
-    show_main_window(app);
+    main_window::show(app);
     let payload = ActionPayload {
         action: action.into(),
         href,
@@ -239,7 +225,7 @@ fn on_menu_event(app: &AppHandle, id: &str) {
     match id {
         ID_NEW_TASK => request_action(app, "new-task", None),
         ID_LOG_TIME => request_action(app, "log-time", None),
-        ID_OPEN => show_main_window(app),
+        ID_OPEN => main_window::show(app),
         ID_ALL_TASKS => crate::task_scheduler::open_tasks(app, None),
         ID_QUIT => app.exit(0), // goes through RunEvent::ExitRequested → flush guard
         _ => {

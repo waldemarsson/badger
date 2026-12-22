@@ -41,6 +41,17 @@ final class SmokeUITests: LocalUITestCase {
         app.buttons["undo.button"].tap()
         XCTAssertTrue(appears(app.buttons["task.complete.Send the invoice"]), "Undo failed")
 
+        // Leading swipe reveals Complete, completes with Undo toast, and Undo restores the row.
+        let invoiceRow = element(app, "task.row.Send the invoice")
+        revealLeadingSwipe(invoiceRow)
+        let swipeComplete = app.buttons["Complete"]
+        XCTAssertTrue(appears(swipeComplete), "leading Complete swipe action did not appear on Today")
+        swipeComplete.tap()
+        XCTAssertTrue(appears(app.buttons["undo.button"]), "no Undo toast after swipe complete on Today")
+        XCTAssertEqual(app.staticTexts["undo.message"].label, "Completed “Send the invoice”")
+        app.buttons["undo.button"].tap()
+        XCTAssertTrue(appears(app.buttons["task.complete.Send the invoice"]), "Undo after swipe complete failed")
+
         // Global Quick Add FAB → New Task modal with Today default, date-only validation, and NLP phrase.
         app.buttons["quickAdd.button"].tap()
         let newTaskItem = app.buttons["quickAdd.newTask"]
@@ -501,6 +512,18 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(reviewReminder.exists, "sent reminder glyph missing")
         XCTAssertEqual(reviewReminder.label, "Reminder sent")
 
+        // Repeating task completed by leading swipe shows the "next due" toast and stays visible in the list.
+        let standupRow = element(app, "task.row.Standup notes")
+        scroll(app, to: standupRow)
+        revealLeadingSwipe(standupRow)
+        let swipeComplete = app.buttons["Complete"]
+        XCTAssertTrue(appears(swipeComplete), "leading Complete swipe action did not appear on Tasks")
+        swipeComplete.tap()
+        XCTAssertTrue(appears(app.staticTexts["undo.message"]), "no next-due toast after swipe complete on Tasks")
+        XCTAssertEqual(app.staticTexts["undo.message"].label, "“Standup notes” is next due Thu 12 Nov")
+        XCTAssertTrue(standupRow.exists, "repeating task disappeared from Tasks list after swipe complete")
+        app.buttons["undo.button"].tap()
+
         // Complete with Undo, then expand Completed and check horizontal alignment against ongoing rows.
         let ongoingCheckbox = app.buttons["task.complete.Water the plants"]
         scroll(app, to: ongoingCheckbox)
@@ -515,6 +538,8 @@ final class SmokeUITests: LocalUITestCase {
         let reopen = app.buttons["task.reopen.Renew passport"]
         scroll(app, to: reopen)
         XCTAssertEqual(reopen.frame.minX, ongoingMinX, accuracy: 1, "completed task checkbox not aligned")
+        revealLeadingSwipe(element(app, "task.row.Renew passport"))
+        XCTAssertFalse(app.buttons["Complete"].exists, "completed row should not have a leading Complete action")
         reopen.tap()
         XCTAssertTrue(waitForAbsence(reopen), "reopen failed")
         XCTAssertTrue(waitFor(completed, label: "Completed (1)"), "reopened task still in Completed")
@@ -555,6 +580,12 @@ final class SmokeUITests: LocalUITestCase {
         let button = app.buttons[item].firstMatch
         XCTAssertTrue(appears(button), "no \(item) in the context menu")
         button.tap()
+    }
+
+    /// A short right drag on a list row to reveal its leading swipe action without triggering full swipe.
+    private func revealLeadingSwipe(_ row: XCUIElement) {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)))
     }
 
     private func wait(for element: XCUIElement, contains text: String) -> Bool {

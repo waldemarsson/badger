@@ -262,4 +262,30 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             snoozedApp.terminate()
         }
     }
+
+    /// SWF-126 evidence: leading Complete swipe action revealed on Today and Tasks in Light and Dark.
+    func testCompleteSwipeInLightAndDark() {
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            let todayRow = element(app, "task.row.Send the invoice")
+            todayRow.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                .press(
+                    forDuration: 0.05,
+                    thenDragTo: todayRow.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)))
+            XCTAssertTrue(appears(app.buttons["Complete"]), "leading Complete action missing on Today")
+            shot(app, "ac1-\(appearance)-today-complete-swipe")
+
+            open(app, tab: "tasks")
+            let tasksRow = element(app, "task.row.Standup notes")
+            scroll(app, to: tasksRow)
+            tasksRow.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+                .press(
+                    forDuration: 0.05,
+                    thenDragTo: tasksRow.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)))
+            XCTAssertTrue(appears(app.buttons["Complete"]), "leading Complete action missing on Tasks")
+            shot(app, "ac1-\(appearance)-tasks-complete-swipe")
+            app.terminate()
+        }
+    }
 }

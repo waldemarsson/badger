@@ -9,12 +9,13 @@
 //! Nothing here may panic: release builds abort on panic, and the engine callbacks run
 //! inside C frames. Every fallible step returns a `Result` and is mapped to a [`RunError`].
 //!
-//! A run happens in three phases so that pending jobs can be run through
-//! `Runtime::execute_pending_job`, which (unlike `Promise::finish`) hands back the exception
-//! of a job that threw: (1) inside `Context::with`, install the prelude and evaluate the
-//! script; (2) outside it, run jobs until the queue is empty; (3) inside it again, read the
-//! eval promise, format the last value and collect what went wrong. JS values that cross
-//! phases are `Persistent` and all of them are dropped before the runtime.
+//! A run happens in three phases so that pending jobs can be drained through
+//! `Ctx::drain_jobs`, which stops at each failing job and returns its exception as a
+//! `JobError`: (1) inside `Context::with`, install the prelude and evaluate the script;
+//! (2) drain jobs in a loop until the queue is empty, sampling memory between failures;
+//! (3) inside `Context::with`, read the eval promise, format the last value and collect
+//! what went wrong. JS values that cross phases are `Persistent` and all of them are
+//! dropped before the runtime.
 use rquickjs::context::EvalOptions;
 use rquickjs::promise::PromiseState;
 use rquickjs::{Context, Ctx, Exception, Function, Object, Persistent, Promise, Runtime, Value};
@@ -353,18 +354,23 @@ where
                 fired.set(Some(Interrupt::Timeout));
                 break;
             }
-            match rt.execute_pending_job() {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(job) => {
+            let drain = ctx.with(|ctx| match ctx.drain_jobs() {
+                Ok(()) => Ok(()),
+                Err(job_err) => {
+                    let exception = job_err
+                        .into_value(&ctx)
+                        .unwrap_or_else(|_| Value::new_undefined(ctx.clone()));
+                    Err(Persistent::save(&ctx, exception))
+                }
+            });
+            match drain {
+                Ok(()) => break,
+                Err(exception) => {
                     note_memory(rt);
                     if fired.get().is_some() {
                         break;
                     }
-                    job.0.with(|ctx| {
-                        let exception = ctx.catch();
-                        job_errors.push(Persistent::save(&ctx, exception));
-                    });
+                    job_errors.push(exception);
                 }
             }
         }

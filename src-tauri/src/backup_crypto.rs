@@ -29,6 +29,9 @@ pub fn is_encrypted(bytes: &[u8]) -> bool {
     bytes.starts_with(AGE_MAGIC)
 }
 
+// Keep classic X25519 (`age1…`) keys for compatibility with existing backups and the
+// `age` CLI until a deliberate migration to `age::pq` (`age1pq1…`) keys.
+#[allow(deprecated)]
 pub fn generate_key() -> GeneratedKey {
     let identity = age::x25519::Identity::generate();
     GeneratedKey {
@@ -38,6 +41,7 @@ pub fn generate_key() -> GeneratedKey {
 }
 
 /// Parses an `age1…` public key, ignoring surrounding whitespace.
+#[allow(deprecated)]
 pub fn parse_public_key(input: &str) -> Result<age::x25519::Recipient, AppError> {
     age::x25519::Recipient::from_str(input.trim())
         .map_err(|_| AppError::Custom(INVALID_PUBLIC_KEY.to_string()))

@@ -100,6 +100,14 @@ The editor is CodeMirror 6 (`@codemirror/*` packages only: no `codemirror` meta-
 
 Fenced code is highlighted per language via `@codemirror/language-data` (each language is a lazy chunk, loaded on first use; unknown languages stay plain), with code colors scoped to code so they never restyle markdown. Typing `/` at a line start or after whitespace (not in words, URLs or code) opens a snippet menu (`@codemirror/autocomplete`): table, code block, task list, callout and today's date; the pure rules are in `src/lib/slash-menu.ts`. The `#` and `[[` link menus are two more sources in the same `autocompletion` config (`override`, so no word completion).
 
+#### Notes guide
+
+The `?` button in the note header and ⇧⌘H toggle a panel of worked examples beside the editor (`src/lib/components/NotesGuide.svelte`, Notes page only). It starts closed, survives note switches, and never takes focus when opened or clicked. The section for what the cursor is in is opened with the panel and labelled "cursor is here"; the label follows the cursor, the open section changes only on a click. JSON notes list only Code and JSON and Shortcuts; JSON notes and the read view have no Insert. It pushes the editor aside, and overlays it when the editor would be narrower than 30rem. Esc closes it unless something else used the key, so anything on the page that handles Esc must `preventDefault` it.
+
+The examples are one DOM-free list, `src/lib/guide.ts`, meant to be reused by other help surfaces; calc results in it come from `evaluateBlocks`, never typed by hand. `src/lib/guide-insert.ts` (tested in `tests/guide.test.mjs`) maps the cursor to a section and plans an insert: always one added span (one undo step), never a replacement. Calc lines join the calc block under the cursor or get a new one, with the definitions they need and no others; other blocks go on their own lines, after any table, code block or quote the cursor is in.
+
+Link examples insert `[[` or `#` and open the menu through `openPicker` (`src/lib/editor/links.ts`). A typed bare `#` opens nothing (headings), so a picker-inserted `#` is remembered in `tagPickerField` (`src/lib/tag-picker.ts`) while the cursor stays in that tag; "issue or task" limits its rows to those.
+
 #### JSON notes
 
 A note (and the scratchpad) has a `Kind`, `markdown` or `json`, stored on the row and switched from the editor header toggle or the note context menu ("Switch to JSON" / "Switch to Markdown"; `set_note_kind` and `set_scratchpad_kind`). Switching never rewrites the body, and new notes are markdown. JSON mode swaps the editor's extensions through a CodeMirror `Compartment` (`src/lib/editor/json-mode.ts`, applied to cached per-note states too): `@codemirror/lang-json` highlighting, folding, bracket matching and closing, and a lint gutter, with no live preview, `#`/`[[` completion or slash menu. The read view and Copy as HTML are markdown-only, so ⌘E does nothing on a JSON note.

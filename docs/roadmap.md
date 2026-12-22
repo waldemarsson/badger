@@ -1,6 +1,6 @@
 # Roadmap
 
-Planned work in seven waves, in priority order. Wave 1 items link to their issues; later waves have no issues yet and are filed when a wave starts.
+Planned work in seven waves, in priority order. Waves 1–6 link to their issues; Wave 7 has no issue yet.
 
 ## Owner decisions
 
@@ -19,57 +19,54 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 ## Wave 2: Sync safety + quick wins
 
-4. **Visible sync status** · Both · Plan: last synced time, pending changes, and an offline or error hint outside Settings.
-5. **macOS: close-to-menu-bar + monochrome template icon** · macOS · Plan: the menu-bar item already exists (`src-tauri/src/tray.rs`); this covers only closing the window to hide it, so reminders and the global ⌘K stay alive, and a monochrome template icon for the tray. ⌘Q still flushes and quits.
-6. **iOS: leading complete-swipe + haptics** · iOS · Chores: on Tasks and Today; haptics on complete and reschedule.
-7. **iOS: push-driven background sync, relax the 30 s polling** · iOS · Plan: handle silent pushes from the existing `CKDatabaseSubscription`, and loosen the polling loop in `RootView.swift`. Prerequisite for widgets.
+4. **Visible sync status** · Both · Plan · SWF-124: last synced time, pending changes, and an offline or error hint outside Settings.
+5. **macOS: close-to-menu-bar + monochrome template icon** · macOS · Plan · SWF-125: the menu-bar item already exists (`src-tauri/src/tray.rs`); this covers only closing the window to hide it, so reminders and the global ⌘K stay alive, and a monochrome template icon for the tray. ⌘Q still flushes and quits.
+6. **iOS: leading complete-swipe + haptics** · iOS · Chores · SWF-126: on Tasks and Today; haptics on complete and reschedule.
+7. **iOS: push-driven background sync, relax the 30 s polling** · iOS · Plan · SWF-127: handle silent pushes from the existing `CKDatabaseSubscription`, and loosen the polling loop in `RootView.swift`. Prerequisite for widgets.
 
-## Wave 3: Quick capture (top iOS priority)
+## Wave 3: Quick capture (top iOS priority) · SWF-131
 
-8. **iOS: App Group shared store + App Intents** · iOS · Plan: move the GRDB store into an App Group container (with a safe migration for existing installs). Add "Add task" (with `TimePhrases` NLP), "Complete task" and "New note" intents for Shortcuts, Siri, Control Center and the Action button. This also silences the `appintentsmetadataprocessor` build warnings.
-9. **iOS: Home Screen + Lock Screen widgets** · iOS · Plan: an interactive Needs attention widget (tap to complete through the intents from #8), a Lock Screen overdue count and a quick-add launcher. Uses `Theme.swift` tokens.
-10. **iOS: Share extension** · iOS · Plan: a link or selected text from Safari, Mail or Slack becomes a new task or note. Reuses the App Group from #8.
+8. **iOS: App Group shared store + App Intents** · iOS · Plan · SWF-132: move the GRDB store into an App Group container (with a safe migration for existing installs). Add "Add task" (with `TimePhrases` NLP), "Complete task" and "New note" intents for Shortcuts, Siri, Control Center and the Action button. This also silences the `appintentsmetadataprocessor` build warnings.
+9. **iOS: Home Screen + Lock Screen widgets** · iOS · Plan · SWF-143: an interactive Needs attention widget (tap to complete through the intents from #8), a Lock Screen overdue count and a quick-add launcher. Uses `Theme.swift` tokens.
 
-## Wave 4: iOS notes polish (second iOS priority)
+## Wave 4: iOS notes polish (second iOS priority) · SWF-128
 
-11. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · Plan: port the evaluator to `BadgerCore`, checked against the shared fixtures.
-12. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan
-13. **iOS: create or link a task from a note** · iOS · Chores
-14. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan: opt-in local notifications, left out of SWF-107 on purpose.
+10. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · Plan · SWF-144: port the evaluator to `BadgerCore`, checked against the shared fixtures.
+11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133
+12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134
+13. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan · SWF-135: opt-in local notifications, left out of SWF-107 on purpose.
 
-## Wave 5: macOS QoL
+## Wave 5: macOS QoL · SWF-130
 
-15. **Export notes to a plain `.md` folder** · macOS · Plan: Obsidian-compatible, keeping folders and frontmatter.
-16. **Keyboard-first task triage on `/tasks`** · macOS · Plan: `j`/`k` navigation, a reschedule popover, complete and edit shortcuts.
-17. **JSONC in JSON notes and fenced blocks** · macOS · Plan: comments (and trailing commas) in JSON notes; today they show as lint errors and Format refuses them. Needs a new dependency, so it needs the owner's OK. Findings from a spike on the current dependencies:
+14. **Keyboard-first task triage on `/tasks`** · macOS · Plan · SWF-136: `j`/`k` navigation, a reschedule popover, complete and edit shortcuts.
+15. **JSONC in JSON notes and fenced blocks** · macOS · Plan · SWF-137: comments (and trailing commas) in JSON notes; today they show as lint errors and Format refuses them. Needs a new dependency, so it needs the owner's OK. Findings from a spike on the current dependencies:
     - `@lezer/json` has no comment syntax: `//`, `/* */` and trailing commas parse as error nodes, so lint, Format and Minify (which refuse error nodes) reject them.
     - `@codemirror/language-data` has no `jsonc` entry and maps `json5` to plain JSON, so neither gives comment support.
     - `@codemirror/legacy-modes` (a transitive dependency) has a `json` stream mode that tokenizes `//` and `/* */` comments correctly. Highlighting is therefore possible through `StreamLanguage` (a new direct dependency), but a stream mode gives no syntax tree, so there would be no tree-based lint, folding or Format.
     - Lossless JSONC formatting needs a JSONC parser (a new dependency, for example `jsonc-parser`), because custom parsers are ruled out. ```` ```jsonc ```` and ```` ```json5 ```` blocks in markdown notes are not formatted either, for the same reason.
 
-## Wave 6: Maintenance and future-proofing
+## Wave 6: Maintenance and future-proofing · SWF-129
 
-18. **Shared test fixtures for `TimePhrases`, `Recurrence` and `calc`** · Both · Chores
-19. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan
-20. **Trash for notes and tasks** · Both · Plan: deletes are permanent today; there is no trash or history table. A synced soft-delete with restore, emptied after N days.
-21. **Split the largest files + prune retired migrations** · macOS · Chores: `notes.rs`, `backup.rs`, `db.rs`, `notes/+page.svelte`, `settings/+page.svelte`.
-22. **Major dependency upgrades** · macOS · Chores: Tailwind 4 + `tailwind-merge` 3, TypeScript 7, `ort` 2.0 once stable. One PR each.
+16. **Shared test fixtures for `TimePhrases`, `Recurrence` and `calc`** · Both · Chores · SWF-138
+17. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan · SWF-139
+18. **Trash for notes and tasks** · Both · Plan · SWF-140: deletes are permanent today; there is no trash or history table. A synced soft-delete with restore, emptied after N days.
+19. **Split the largest files + prune retired migrations** · macOS · Chores · SWF-141: `notes.rs`, `backup.rs`, `db.rs`, `notes/+page.svelte`, `settings/+page.svelte`.
+20. **Major dependency upgrades** · macOS · Chores · SWF-142: Tailwind 4 + `tailwind-merge` 3, TypeScript 7, `ort` 2.0 once stable. One PR each.
 
 ## Wave 7: Later
 
-23. **Markdown image attachments** · Both · Plan: local storage, paste or drop in the editor, `CKAsset` sync, backups, iOS reader cards.
+21. **Markdown image attachments** · Both · Plan: local storage, paste or drop in the editor, `CKAsset` sync, backups, iOS reader cards.
 
 ## Dependencies
 
 When a wave's issues are filed, the **hard** dependencies become `--blocked-by` relations. **Soft** ones are ordering preferences only.
 
-- **Hard:** #7 push-driven sync → #9 widgets. Widgets need sync to refresh them in the background.
-- **Hard:** #8 App Group store + App Intents → #9 widgets (a widget tap runs an intent) and → #10 Share extension (writes into the App Group store).
-- **Hard:** #18 shared fixtures → #11 iOS `calc` blocks, unless #11 ships the `calc` fixtures itself.
-- **Hard:** #3 Mac PR checks (SWF-121) → #22 major dependency upgrades. The upgrades need the checks on PRs to be safe.
-- **Soft:** #9 → #10. Both add an Xcode target, so serialize them to avoid `project.pbxproj` conflicts.
-- **Soft:** #20 → #23 images. `CKAsset` sync should build on the settled delete rules. #23 must also update #15's `.md` export to include images.
-- **Soft:** #21 file split touches `notes.rs`, `db.rs` and `notes/+page.svelte`. Run it when no Mac feature PR (#15, #17, #19) is open.
+- **Hard:** #7 push-driven sync (SWF-127) → #9 widgets (SWF-143). Widgets need sync to refresh them in the background.
+- **Hard:** #8 App Group store + App Intents (SWF-132) → #9 widgets (SWF-143; a widget tap runs an intent).
+- **Hard:** #16 shared fixtures (SWF-138) → #10 iOS `calc` blocks (SWF-144), unless #10 ships the `calc` fixtures itself.
+- **Hard:** #3 Mac PR checks (SWF-121) → #20 major dependency upgrades (SWF-142). The upgrades need the checks on PRs to be safe.
+- **Soft:** #18 (SWF-140) → #21 images. `CKAsset` sync should build on the settled delete rules.
+- **Soft:** #19 file split (SWF-141) touches `notes.rs`, `db.rs` and `notes/+page.svelte`. Run it when no Mac feature PR (#15, #17) is open.
 - **Soft:** #3 (SWF-121) before any Wave 2 Mac or sync work, so those PRs run the checks.
 
 ## Dropped
@@ -81,6 +78,8 @@ Not planned; don't propose these again.
 - Live timer
 - iPad layout
 - Note conflict copies (last-write-wins sync is sufficient)
+- iOS Share extension
+- Export notes to a plain `.md` folder
 
 ## Done
 

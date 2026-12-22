@@ -573,4 +573,81 @@ struct ViewModelTests {
         h.store.requestOpenTask(title: "Open me")
         #expect(h.store.consumePendingTaskId() == task.id)
     }
+
+    // MARK: Haptic feedback signals
+
+    @Test func hapticSignalsFirePerScreenForSuccessfulCompleteAndRescheduleOnly() async throws {
+        let h = try await make(seed: .sample)
+        #expect(h.today.completionFeedback == 0 && h.today.rescheduleFeedback == 0)
+        #expect(h.tasks.completionFeedback == 0 && h.tasks.rescheduleFeedback == 0)
+
+        // Today complete increments only Today's completion signal.
+        let invoice = try #require(h.today.tasks.first { $0.title == "Send the invoice" })
+        await h.today.complete(invoice)
+        #expect(h.today.completionFeedback == 1)
+        #expect(h.today.rescheduleFeedback == 0)
+        #expect(h.tasks.completionFeedback == 0 && h.tasks.rescheduleFeedback == 0)
+
+        // Undo on Today fires no haptic.
+        await h.today.undo()
+        #expect(h.today.completionFeedback == 1 && h.today.rescheduleFeedback == 0)
+
+        // Today reschedule increments only Today's reschedule signal.
+        let restoredInvoice = try #require(h.today.tasks.first { $0.title == "Send the invoice" })
+        await h.today.reschedule(restoredInvoice, .tomorrow)
+        #expect(h.today.completionFeedback == 1 && h.today.rescheduleFeedback == 1)
+        #expect(h.tasks.completionFeedback == 0 && h.tasks.rescheduleFeedback == 0)
+
+        // Tasks complete (including repeating) and reschedule increment only Tasks' signals.
+        let standup = try #require(h.tasks.all.first { $0.title == "Standup notes" })
+        await h.tasks.complete(standup)
+        #expect(h.tasks.completionFeedback == 1 && h.tasks.rescheduleFeedback == 0)
+        #expect(h.today.completionFeedback == 1 && h.today.rescheduleFeedback == 1)
+
+        let dentist = try #require(h.tasks.all.first { $0.title == "Book dentist" })
+        await h.tasks.reschedule(dentist, .nextWeek)
+        #expect(h.tasks.completionFeedback == 1 && h.tasks.rescheduleFeedback == 1)
+        #expect(h.today.completionFeedback == 1 && h.today.rescheduleFeedback == 1)
+
+        // Search shares TasksViewModel.complete with feedback: false and stays silent.
+        let offsite = try #require(h.tasks.all.first { $0.title == "Plan the offsite" })
+        await h.tasks.complete(offsite, feedback: false)
+        #expect(h.tasks.task(id: offsite.id)?.done == true)
+        #expect(h.tasks.completionFeedback == 1 && h.today.completionFeedback == 1)
+    }
+
+    @Test func hapticSignalsStaySilentOnFailuresAndNonTriggeringActions() async throws {
+        let h = try await make(seed: .sample)
+        let bank = try #require(h.today.tasks.first { $0.title == "Call the bank" })
+        let bankReminder = try #require(bank.reminders.first)
+
+        // Snooze, dismiss, refresh, sync, undo and reopen stay silent.
+        await h.today.snooze(bankReminder, .oneHour)
+        let review = try #require(h.tasks.all.first { $0.title == "Review pull request" })
+        let sentReviewReminder = try #require(review.reminders.first { $0.state == .sent })
+        await h.tasks.dismiss(sentReviewReminder)
+        await h.store.refresh()
+        await h.store.syncNow()
+
+        let doneTask = try #require(h.tasks.completed.thisWeek.first { $0.title == "Renew passport" })
+        // Completing or rescheduling an already-done task is a no-op and stays silent.
+        await h.tasks.complete(doneTask)
+        await h.tasks.reschedule(doneTask, .tomorrow)
+        await h.tasks.reopen(doneTask)
+
+        // Lock-screen notification actions go through AppStore and stay silent.
+        await h.store.handle(.done, taskSyncId: review.syncId, reminderSyncId: sentReviewReminder.syncId)
+
+        // Failed writes (deleted task) stay silent on both view models.
+        let ghost = try #require(h.tasks.all.first { $0.title == "Book dentist" })
+        await h.tasks.delete(ghost)
+        await h.today.complete(ghost)
+        await h.today.reschedule(ghost, .tomorrow)
+        await h.tasks.complete(ghost)
+        await h.tasks.reschedule(ghost, .tomorrow)
+        #expect(h.today.errorMessage != nil && h.tasks.errorMessage != nil)
+
+        #expect(h.today.completionFeedback == 0 && h.today.rescheduleFeedback == 0)
+        #expect(h.tasks.completionFeedback == 0 && h.tasks.rescheduleFeedback == 0)
+    }
 }

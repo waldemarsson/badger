@@ -9,12 +9,13 @@
 //! Nothing here may panic: release builds abort on panic, and the engine callbacks run
 //! inside C frames. Every fallible step returns a `Result` and is mapped to a [`RunError`].
 //!
-//! A run happens in three phases so that pending jobs can be run through
-//! `Runtime::execute_pending_job`, which (unlike `Promise::finish`) hands back the exception
-//! of a job that threw: (1) inside `Context::with`, install the prelude and evaluate the
-//! script; (2) outside it, run jobs until the queue is empty; (3) inside it again, read the
-//! eval promise, format the last value and collect what went wrong. JS values that cross
-//! phases are `Persistent` and all of them are dropped before the runtime.
+//! A run happens in three phases so that pending jobs can be stepped one at a time via
+//! `JS_ExecutePendingJob` (unlike `Ctx::drain_jobs`, which drains the whole queue without
+//! yielding to check Stop or the deadline between jobs): (1) inside `Context::with`, install
+//! the prelude and evaluate the script; (2) step one job per loop iteration until the queue
+//! is empty, checking Stop, the deadline and memory between jobs; (3) inside `Context::with`,
+//! read the eval promise, format the last value and collect what went wrong. JS values that
+//! cross phases are `Persistent` and all of them are dropped before the runtime.
 use rquickjs::context::EvalOptions;
 use rquickjs::promise::PromiseState;
 use rquickjs::{Context, Ctx, Exception, Function, Object, Persistent, Promise, Runtime, Value};
@@ -353,18 +354,31 @@ where
                 fired.set(Some(Interrupt::Timeout));
                 break;
             }
-            match rt.execute_pending_job() {
+            // `rquickjs` 0.15 removed single-job stepping (`Ctx::drain_jobs` drains the
+            // whole queue without returning between jobs), so call `JS_ExecutePendingJob`
+            // directly to re-check Stop and the deadline after every job.
+            let step = ctx.with(|ctx| {
+                let mut job_ctx = std::ptr::null_mut();
+                // SAFETY: the runtime lock is held inside `with`, and `ctx` keeps the runtime alive.
+                let ran = unsafe {
+                    let raw = rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+                    rquickjs::qjs::JS_ExecutePendingJob(raw, &mut job_ctx)
+                };
+                match ran {
+                    0 => Ok(false),
+                    n if n > 0 => Ok(true),
+                    _ => Err(Persistent::save(&ctx, ctx.catch())),
+                }
+            });
+            match step {
                 Ok(true) => {}
                 Ok(false) => break,
-                Err(job) => {
+                Err(exception) => {
                     note_memory(rt);
                     if fired.get().is_some() {
                         break;
                     }
-                    job.0.with(|ctx| {
-                        let exception = ctx.catch();
-                        job_errors.push(Persistent::save(&ctx, exception));
-                    });
+                    job_errors.push(exception);
                 }
             }
         }
@@ -427,14 +441,6 @@ where
     let eval = match ctx.eval_with_options::<Promise, _>(code, options) {
         Ok(promise) => Ok(Persistent::save(ctx, promise)),
         Err(rquickjs::Error::Exception) => Err(Persistent::save(ctx, ctx.catch())),
-        Err(rquickjs::Error::InvalidString(_)) => {
-            return Err(RunError {
-                kind: ErrorKind::Syntax,
-                message: "SyntaxError: the script contains a NUL character".to_string(),
-                line: None,
-                col: None,
-            })
-        }
         Err(e) => {
             return Err(RunError {
                 kind: ErrorKind::User,

@@ -48,8 +48,9 @@ sha2 = "0.11"
 # Optional encryption of automatic backups (X25519 recipients; files decrypt with the age CLI).
 age = { version = "0.13", default-features = false, features = ["legacy"] }
 # Playground: sandboxed JavaScript (QuickJS). A fresh runtime per run, no host access
-# beyond console output and read-only note(); >= 0.14.0 for the bundled quickjs-ng fixes.
-rquickjs = "0.14"
+# beyond console output and read-only note(); >= 0.15.0 for the bundled quickjs-ng
+# OOM and use-after-free fixes.
+rquickjs = "0.15"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The floating palette as a non-activating panel (the menu bar stays on the app in front).

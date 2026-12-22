@@ -139,10 +139,10 @@ struct UndoToast: View {
 
     let pending: PendingUndo?
     let undo: () async -> Void
-    @State private var dismissedExpires: Date?
+    @State private var dismissedId: UUID?
 
     var body: some View {
-        if let visible = pending.flatMap({ $0.expires == dismissedExpires ? nil : $0 }) {
+        if let visible = pending.flatMap({ $0.id == dismissedId ? nil : $0 }) {
             HStack(spacing: 10) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Color.theme.toastAction)
@@ -154,7 +154,7 @@ struct UndoToast: View {
                     .accessibilityIdentifier("undo.message")
                 Spacer(minLength: 0)
                 Button {
-                    dismissedExpires = visible.expires
+                    dismissedId = visible.id
                     Task { await undo() }
                 } label: {
                     Label("Undo", systemImage: "arrow.uturn.backward")
@@ -173,9 +173,9 @@ struct UndoToast: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("undo.toast")
             // Real time, not the store's clock: a `-badger-now` launch never moves that clock.
-            .task(id: visible.expires) {
+            .task(id: visible.id) {
                 try? await Task.sleep(for: .seconds(Self.visibleFor))
-                if !Task.isCancelled { dismissedExpires = visible.expires }
+                if !Task.isCancelled { dismissedId = visible.id }
             }
         }
     }

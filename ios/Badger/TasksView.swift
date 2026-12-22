@@ -52,6 +52,8 @@ struct TasksView: View {
             .overlay(alignment: .bottom) {
                 TabBottomOverlay(pendingUndo: tasks.pendingUndo, undo: tasks.undo)
             }
+            .sensoryFeedback(.success, trigger: tasks.completionFeedback)
+            .sensoryFeedback(.impact(weight: .light), trigger: tasks.rescheduleFeedback)
             .onChange(of: newTitle) { _, _ in quickAddError = nil }
         }
     }
@@ -71,6 +73,16 @@ struct TasksView: View {
             reschedule: task.done ? nil : { choice in Task { await tasks.reschedule(task, choice) } }, toggle: toggle
         )
         .onTapGesture { nav.openTask(id: task.id) }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if !task.done {
+                Button {
+                    Task { await tasks.complete(task) }
+                } label: {
+                    Label("Complete", systemImage: "checkmark")
+                }
+                .tint(Color.theme.success)
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if !task.done {
                 Button {

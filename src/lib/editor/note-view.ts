@@ -2,12 +2,16 @@
 // (unsaved edits, undo history) and scroll position while the view lives. A note's kind
 // picks its mode (markdown or JSON) through a compartment, re-synced on every open like
 // the editable flag, so cached states follow a switch.
+import { isolateHistory } from '@codemirror/commands';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { syncFocus } from '#lib/editor/focus.js';
 import { formatDocument } from '#lib/editor/json-mode.js';
-import { emptyLinkData, linkDataField, setLinkData, type LinkData, type LinkFollowScope } from '#lib/editor/links.js';
+import { emptyLinkData, linkDataField, openPicker, setLinkData, type LinkData, type LinkFollowScope } from '#lib/editor/links.js';
 import { createNoteState, noteExtensions, noteModes } from '#lib/editor/setup.js';
+import { planInsert, sectionAt } from '#lib/guide-insert.js';
+import type { GuideInsert, GuideSectionId } from '#lib/guide.js';
 import type { JsonFormatMode } from '#lib/json-format.js';
 import type { LinkFollow } from '#lib/note-links.js';
 import type { NoteKind } from '#lib/types.js';
@@ -27,14 +31,18 @@ export class NoteView {
 	private kind: NoteKind = 'markdown';
 	private readonly modeConf = new Compartment();
 	private readonly modes: Record<NoteKind, Extension>;
+	/** The cursor, the text or the shown note changed (`section()` may differ). */
+	private readonly oncursor: () => void;
 
 	constructor(
 		parent: HTMLElement,
 		onchange: (id: number, body: string) => void,
 		onfollow: (link: LinkFollow) => void,
 		followScope: LinkFollowScope = 'all',
-		onformat: (error: string | null) => void = () => {}
+		onformat: (error: string | null) => void = () => {},
+		oncursor: () => void = () => {}
 	) {
+		this.oncursor = oncursor;
 		this.modes = noteModes(onfollow);
 		this.extensions = noteExtensions(
 			(body) => {
@@ -42,7 +50,12 @@ export class NoteView {
 			},
 			followScope,
 			onformat
-		).concat(this.editableConf.of(editableExtension(true)));
+		).concat(
+			this.editableConf.of(editableExtension(true)),
+			EditorView.updateListener.of((update) => {
+				if (update.docChanged || update.selectionSet || syntaxTree(update.state) !== syntaxTree(update.startState)) oncursor();
+			})
+		);
 		this.view = new EditorView({ parent, state: this.createState('', 'markdown') });
 	}
 
@@ -68,6 +81,7 @@ export class NoteView {
 		this.syncLinks();
 		this.syncEditable();
 		this.syncMode();
+		this.oncursor();
 		const top = this.scrolls.get(id) ?? 0;
 		requestAnimationFrame(() => {
 			if (this.currentId === id) this.view.scrollDOM.scrollTop = top;
@@ -106,6 +120,33 @@ export class NoteView {
 	setKind(kind: NoteKind): void {
 		this.kind = kind;
 		this.syncMode();
+		this.oncursor();
+	}
+
+	/** The notes guide section for what the cursor is in. */
+	section(): GuideSectionId {
+		if (this.kind === 'json') return 'code';
+		const { state } = this.view;
+		return sectionAt(state.doc, this.tree(), state.selection.main.head);
+	}
+
+	/**
+	 * Puts a notes guide example in at the cursor (one undo step), focuses the editor and
+	 * opens the picker for a link example. Does nothing in JSON or read-only.
+	 */
+	insertExample(example: GuideInsert): void {
+		const { state } = this.view;
+		if (this.kind === 'json' || state.readOnly) return;
+		const plan = planInsert(state.doc, this.tree(), state.selection.main.head, example);
+		this.view.dispatch({
+			changes: { from: plan.from, insert: plan.insert },
+			selection: { anchor: plan.cursor },
+			annotations: isolateHistory.of('full'),
+			userEvent: 'input.guide',
+			scrollIntoView: true
+		});
+		this.view.focus();
+		if (plan.picker) openPicker(this.view, plan.picker);
 	}
 
 	/**
@@ -127,12 +168,19 @@ export class NoteView {
 		this.kind = 'markdown';
 		this.view.setState(this.createState('', 'markdown'));
 		this.syncEditable();
+		this.oncursor();
 	}
 
 	/** Turns typing on or off for whatever note is shown (now and after a switch). */
 	setEditable(editable: boolean): void {
 		this.editable = editable;
 		this.syncEditable();
+	}
+
+	/** The whole note's syntax tree, as far as a short parse gets. */
+	private tree() {
+		const { state } = this.view;
+		return ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
 	}
 
 	/** A cached or fresh state may hold another editable setting. */

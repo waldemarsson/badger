@@ -17,6 +17,7 @@ import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import { linkCompletionSources, linkKindBadge } from '#lib/editor/links.js';
 import { tagPreselect, tagTrigger, wikilinkTrigger } from '#lib/note-links.js';
 import { applySlashItem, isCodeAt, slashItemsAt, slashTrigger } from '#lib/slash-menu.js';
+import { tagPickerField } from '#lib/tag-picker.js';
 
 function slashSource(context: CompletionContext): CompletionResult | null {
 	const { state, pos } = context;
@@ -57,7 +58,8 @@ const preselect = ViewPlugin.define((view) => ({
 		const before = line.text.slice(0, head - line.from);
 		const trigger = slashTrigger(before);
 		const tag = trigger ? null : tagTrigger(before);
-		if (!trigger && !tag && !wikilinkTrigger(before)) return;
+		// A picker started on a bare `#` preselects too.
+		if (!trigger && !tag && !wikilinkTrigger(before) && !state.field(tagPickerField, false)) return;
 		// Tag completion labels are the full `#tag`.
 		const want = trigger
 			? trigger.query

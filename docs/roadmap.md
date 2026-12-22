@@ -19,7 +19,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 ## Wave 2: Sync safety + quick wins
 
-4. **Visible sync status** · Both · Plan · SWF-124: last synced time, pending changes, and an offline or error hint outside Settings.
+4. **Visible sync status** · Both · Plan · SWF-124: done, see Done.
 5. **macOS: close-to-menu-bar + monochrome template icon** · macOS · Plan · SWF-125: the menu-bar item already exists (`src-tauri/src/tray.rs`); this covers only closing the window to hide it, so reminders and the global ⌘K stay alive, and a monochrome template icon for the tray. ⌘Q still flushes and quits.
 6. **iOS: leading complete-swipe + haptics** · iOS · Chores · SWF-126: on Tasks and Today; haptics on complete and reschedule.
 7. **iOS: push-driven background sync, relax the 30 s polling** · iOS · Plan · SWF-127: handle silent pushes from the existing `CKDatabaseSubscription`, and loosen the polling loop in `RootView.swift`. Prerequisite for widgets.
@@ -83,6 +83,7 @@ Not planned; don't propose these again.
 
 ## Done
 
+- Visible sync status — while iCloud Sync is on, a cloud icon in the Mac nav bar and in the iPhone's Today, Tasks and Notes toolbars shows synced, changes waiting, offline or needs attention, with the last sync, the waiting count and Sync now one click or tap away; see `docs/architecture.md`, iCloud Sync. Not verified: a real offline round trip, which needs signed builds and an iCloud account
 - Menu bar and global shortcut — a menu-bar item whose menu shows today's logged hours and the tasks needing attention (click opens one) and New Task…, Log Time…, Open Badger and Quit Badger; plus an optional system-wide shortcut (Settings › Preferences) that opens a floating ⌘K over the current app without bringing up the main window; `tauri-plugin-global-shortcut` and (macOS-only) `tauri-nspanel` are new dependencies and `tauri` gained the `tray-icon` and `macos-private-api` features. Not verified on macOS yet (built and unit-tested on Linux only); the tray uses the colour app icon, as there is no monochrome template icon yet; see `docs/architecture.md`, Menu bar and global shortcut
 - Note frontmatter — Obsidian-style YAML frontmatter at the top of a markdown note is recognised everywhere (muted source in the editor, a muted block in the read view, dropped from Copy as HTML, the list excerpt and embeddings); `tags:` values are real tags (indexed, renamed with customers and projects) and `aliases:` values resolve wikilinks and backlinks; no new dependencies; see `docs/architecture.md`, Frontmatter
 - Note formulas — a ```` ```calc ```` block in a markdown note evaluates `name = expr` lines, `sum` and percentages, with results shown beside each line in the editor and as rows in the read view; results are display-only (never saved into the note), no units or currency conversion, no new dependencies; see `docs/architecture.md`, Calculations

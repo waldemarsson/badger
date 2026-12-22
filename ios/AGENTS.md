@@ -44,4 +44,5 @@ Parsed by `LaunchConfig` in `BadgerCore`, applied by `ios/Badger/AppLaunchConfig
 - **Appearance:** the iOS 27.2 simulator applies `XCUIDevice.appearance` and `simctl ui appearance` only after a reboot, so screenshot tests force a scheme with `-badger-appearance`.
 - `Info.plist` and `Badger.entitlements` sit in the synchronized `Badger` folder and are listed in its membership exceptions; a new non-resource file there needs the same, or the build fails with "Multiple commands produce".
 - `aps-environment` is `development` in git; Xcode rewrites it to `production` when archiving for distribution. Don't change it by hand.
+- With `-badger-ui-test` (animations off) a popover presents only once per launch; it reopens normally with animations on.
 - Builds print three `appintentsmetadataprocessor` "Metadata extraction skipped" warnings: Xcode noise for an app without App Intents, not a project warning.

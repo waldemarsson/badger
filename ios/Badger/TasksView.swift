@@ -47,6 +47,7 @@ struct TasksView: View {
             .navigationTitle("Tasks")
             .navigationSubtitle(eyebrow)
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar { SyncStatusToolbarItem(settings: store.settings) }
             .refreshable { await sync() }
             .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
             .overlay(alignment: .bottom) {

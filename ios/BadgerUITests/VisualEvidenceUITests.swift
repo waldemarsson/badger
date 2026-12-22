@@ -263,6 +263,58 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         }
     }
 
+    /// SWF-124 evidence: the sync icon and popover in each state, Settings, and sync off.
+    func testSyncStatusInLightAndDark() {
+        for appearance in ["light", "dark"] {
+            for state in ["synced", "offline", "attention", "first"] {
+                let app = launchSample(extraArguments: [
+                    "-badger-appearance", appearance, "-badger-sync-state", state,
+                ])
+                XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+                let indicator = app.buttons["sync.indicator"]
+                XCTAssertTrue(appears(indicator))
+                shot(app, "sync-\(appearance)-\(state)-today")
+                indicator.tap()
+                XCTAssertTrue(appears(app.staticTexts["sync.title"]))
+                shot(app, "sync-\(appearance)-\(state)-popover")
+                if state == "offline" || state == "attention" {
+                    app.buttons["sync.openSettings"].tap()
+                    XCTAssertTrue(appears(element(app, "screen.settings")))
+                    scroll(app, to: app.buttons["settings.syncNow"])
+                    shot(app, "sync-\(appearance)-\(state)-settings")
+                }
+                app.terminate()
+            }
+
+            // The real clock, so the icon changes once the changes have waited 10 s.
+            let app = launch(extraArguments: [
+                "-badger-seed-sample", "-badger-appearance", appearance, "-badger-sync-state", "waiting",
+            ])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            let indicator = app.buttons["sync.indicator"]
+            XCTAssertTrue(appears(indicator))
+            XCTAssertTrue(
+                waitFor(indicator, label: "iCloud Sync: Changes waiting, 3 changes waiting"), indicator.label)
+            shot(app, "sync-\(appearance)-waiting-today")
+            open(app, tab: "tasks")
+            XCTAssertTrue(appears(indicator))
+            shot(app, "sync-\(appearance)-waiting-tasks")
+            open(app, tab: "notes")
+            XCTAssertTrue(appears(indicator))
+            shot(app, "sync-\(appearance)-waiting-notes")
+            indicator.tap()
+            XCTAssertTrue(appears(app.staticTexts["sync.title"]))
+            shot(app, "sync-\(appearance)-waiting-popover")
+            app.terminate()
+        }
+
+        let off = launchSample()
+        XCTAssertTrue(element(off, "screen.today").waitForExistence(timeout: 30))
+        XCTAssertFalse(off.buttons["sync.indicator"].exists)
+        shot(off, "sync-off-today")
+        off.terminate()
+    }
+
     /// SWF-126 evidence: leading Complete swipe action revealed on Today and Tasks in Light and Dark.
     func testCompleteSwipeInLightAndDark() {
         for appearance in ["light", "dark"] {

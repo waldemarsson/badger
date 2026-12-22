@@ -2,12 +2,49 @@ import XCTest
 
 /// PR smoke journeys (in `BadgerCI`). Each test is one cold launch; logic is covered in `BadgerCore`.
 final class SmokeUITests: LocalUITestCase {
+    /// The sync icon on Today, Tasks and Notes while iCloud Sync is on (a faked offline state): its
+    /// name and tap target, the popover, and Open Settings.
+    func testSyncStatusJourney() {
+        let app = launchSample(extraArguments: ["-badger-sync-state", "offline"])
+        XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
+        let indicator = app.buttons["sync.indicator"]
+        XCTAssertTrue(appears(indicator), "no sync icon on Today")
+        XCTAssertEqual(indicator.label, "iCloud Sync: Offline, 3 changes waiting")
+        XCTAssertGreaterThanOrEqual(indicator.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(indicator.frame.height, 44)
+
+        open(app, tab: "tasks")
+        XCTAssertTrue(appears(indicator), "no sync icon on Tasks")
+        open(app, tab: "notes")
+        XCTAssertTrue(appears(indicator), "no sync icon on Notes")
+        XCTAssertTrue(app.buttons["notes.edit"].exists, "Edit button gone from Notes")
+        XCTAssertTrue(app.buttons["notes.newFolder"].exists, "New folder button gone from Notes")
+
+        indicator.tap()
+        let title = app.staticTexts["sync.title"]
+        XCTAssertTrue(appears(title), "no popover")
+        XCTAssertEqual(title.label, "Offline")
+        XCTAssertEqual(app.staticTexts["sync.lastSynced"].label, "Last synced 5 min ago")
+        XCTAssertEqual(app.staticTexts["sync.pending"].label, "3 changes waiting")
+        XCTAssertTrue(app.staticTexts["sync.offlineNote"].exists)
+        XCTAssertTrue(app.buttons["sync.syncNow"].isEnabled)
+
+        app.buttons["sync.openSettings"].tap()
+        XCTAssertTrue(appears(element(app, "screen.settings")), "Open Settings did not switch tabs")
+        let status = app.staticTexts["settings.syncStatus"]
+        scroll(app, to: status)
+        XCTAssertEqual(status.label, "Offline")
+        XCTAssertTrue(app.staticTexts["settings.syncOffline"].exists, "no offline note")
+        XCTAssertFalse(app.buttons["settings.copySyncError"].exists, "offline shown as an error")
+    }
+
     /// Today (reminders strip, complete + Undo, quick add, handover checkboxes, history, dismiss,
     /// autosaved handover, no gear or Hours section), then Settings tab (theme, daily target
     /// validation & persistence, iCloud Sync off, notification status).
     func testTodayAndSettingsJourney() {
         let app = launchSample()
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
+        XCTAssertFalse(app.buttons["sync.indicator"].exists, "sync icon shown while iCloud Sync is off")
         XCTAssertFalse(app.buttons["today.settings"].exists, "Settings gear still on Today")
         XCTAssertFalse(app.buttons["today.add"].exists, "Duplicate + still on Today")
         XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")

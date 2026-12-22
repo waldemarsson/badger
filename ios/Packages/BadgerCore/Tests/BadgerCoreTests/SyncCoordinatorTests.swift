@@ -10,6 +10,7 @@ actor ScriptedTransport: CloudKitTransport {
     let inner: FakeCloudKitTransport
     private var beforeFirstSend: (@Sendable () async -> Void)?
     private var resetOnNextFetch = false
+    private var nextFailure: TransportError?
     private(set) var sendRequests: [SyncRequest] = []
 
     init(inner: FakeCloudKitTransport) {
@@ -24,11 +25,19 @@ actor ScriptedTransport: CloudKitTransport {
         resetOnNextFetch = true
     }
 
+    func failNext(_ error: TransportError) {
+        nextFailure = error
+    }
+
     func accountStatus() async -> AccountStatus { await inner.accountStatus() }
 
     func ensureSubscription() async throws { try await inner.ensureSubscription() }
 
     func sync(_ request: SyncRequest) async throws -> SyncResponse {
+        if let error = nextFailure {
+            nextFailure = nil
+            throw error
+        }
         if !request.saves.isEmpty || !request.deletes.isEmpty {
             sendRequests.append(request)
             if let action = beforeFirstSend {

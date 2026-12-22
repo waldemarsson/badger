@@ -1,4 +1,4 @@
-//! Menu-bar (tray) item: the app icon alone (no title), with a native menu showing today's
+//! Menu-bar (tray) item: an icon alone (no title), with a native menu showing today's
 //! logged hours, the tasks needing attention (overdue, due today, or with a sent reminder,
 //! like Today's Tasks card) and quick actions.
 //!
@@ -19,6 +19,10 @@ use crate::recurrence::local_now;
 use crate::AppError;
 
 const TRAY_ID: &str = "badger-tray";
+/// Black + alpha, drawn at 18 pt: macOS tints it for light and dark menu bars and the open
+/// menu (source: `icons/tray-icon.svg`).
+#[cfg(any(target_os = "macos", test))]
+const TEMPLATE_ICON: tauri::image::Image<'_> = tauri::include_image!("icons/tray-icon.png");
 /// Frontend action request: `"new-task"`, `"log-time"` (menu bar) or `"goto"`, `"scratchpad"`,
 /// `"handover"` (floating palette, see `palette_window.rs`).
 pub const ACTION_EVENT: &str = "app-action";
@@ -247,6 +251,11 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| on_menu_event(app, event.id().as_ref()));
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon(TEMPLATE_ICON).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -313,6 +322,20 @@ mod tests {
             due_date: due_date.map(String::from),
             due_time: due_time.map(String::from),
         }
+    }
+
+    /// macOS draws a template image from its alpha alone, so colour would be lost.
+    #[test]
+    fn menu_bar_icon_is_a_retina_template_image() {
+        let icon = TEMPLATE_ICON;
+        assert_eq!((icon.width(), icon.height()), (36, 36));
+        let pixels = icon.rgba().chunks_exact(4);
+        assert!(pixels.clone().all(|p| p[..3] == [0, 0, 0]), "not black");
+        assert!(pixels.clone().any(|p| p[3] == 255), "no solid glyph");
+        assert!(
+            pixels.clone().any(|p| p[3] == 0),
+            "no transparent background"
+        );
     }
 
     #[test]

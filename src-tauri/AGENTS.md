@@ -2,7 +2,7 @@
 
 ## Gates — all must pass locally before handing off
 
-Mac CI (`release.yml`) runs only on `v*` tags, not on PRs or pushes:
+Mac CI (`mac.yml` via `mac-gates.yml`) runs these on PRs and pushes to `main`, and `release.yml` reuses them on `v*` tags; still run them locally before handing off:
 
 ```bash
 cargo test                          # Rust unit tests (in-memory SQLite)

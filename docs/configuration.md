@@ -37,6 +37,10 @@ In development, `.badger-dev/` lives at the repo root. The database file is crea
 | `ios/Badger.xcodeproj` | iOS app project and shared `Badger` scheme; test plans in `ios/TestPlans/` (see `docs/ios-setup.md`) |
 | `.swift-format` | Swift formatting and lint rules for `ios/` |
 | `.github/workflows/ios.yml` | iOS CI on pull requests and pushes to `main` that touch iOS paths |
+| `.github/workflows/mac.yml` | Mac CI on pull requests and pushes to `main` that touch Mac, frontend, or root build paths (calls `mac-gates.yml` and runs warning-only `cargo deny` / `npm audit`) |
+| `.github/workflows/mac-gates.yml` | Reusable Mac gates workflow called by both `mac.yml` and `release.yml` |
+| `.github/dependabot.yml` | Weekly grouped Dependabot updates for npm, cargo, and GitHub Actions (Tauri minor/major bumps stay manual) |
+| `deny.toml` | `cargo-deny` configuration targeting `aarch64-apple-darwin` and allowing the dependency tree's licences |
 
 ## Build and runtime settings that matter
 
@@ -133,6 +137,6 @@ In-app updates use `tauri-plugin-updater` (Rust-only: no JS package, no capabili
 - The private key and its password live with the maintainer (generated with `npm run tauri signer generate -- -w ~/.tauri/badger.key`, backed up in a password manager) and in the GitHub Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Never commit them. Losing either strands every install: they only accept updates signed by this key.
 - The public key (`badger.key.pub`, minisign) is `plugins.updater.pubkey`. Rotating it needs one release signed with the old key that ships the new public key.
 
-`release.yml` runs a `gates` job (the AGENTS.md gates, the release script tests, and a check that `pubkey` is not the `REPLACE_…` placeholder) before `release-macos`. With the secrets set, `tauri-action` also uploads `Badger.app.tar.gz`, its `.sig` and `latest.json`; `latest.json` takes its version from `tauri.conf.json`, not from the tag, so suffixed tags (`v1.3.0-1`) still work. `/releases/latest` skips drafts and pre-releases. Third-party actions are pinned to commit SHAs (version in a trailing comment).
+`release.yml` calls the reusable `mac-gates.yml` workflow as its `gates` job (the AGENTS.md gates, the release script tests, and a check that `pubkey` is not the `REPLACE_…` placeholder — the same gates `mac.yml` runs on PRs and pushes to `main`) before `release-macos`. With the secrets set, `tauri-action` also uploads `Badger.app.tar.gz`, its `.sig` and `latest.json`; `latest.json` takes its version from `tauri.conf.json`, not from the tag, so suffixed tags (`v1.3.0-1`) still work. `/releases/latest` skips drafts and pre-releases. Third-party actions are pinned to commit SHAs (version in a trailing comment).
 
 Updates are fetched and verified in Rust, so they never get `com.apple.quarantine`; only the first manual `.dmg` install needs it removed. See `docs/architecture.md` (Updater) for the install and restart path.

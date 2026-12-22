@@ -4,6 +4,7 @@ version = "1.12.0"
 description = "Badger macOS Desktop App"
 authors = ["you"]
 edition = "2021"
+publish = false
 
 [lib]
 name = "badger_lib"

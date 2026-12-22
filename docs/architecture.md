@@ -27,9 +27,9 @@ The main user-facing areas are:
 
 ### iOS app
 
-- Located under `ios/`; a native SwiftUI app, separate from the Tauri app (no shared code with `src/` or `src-tauri/`)
-- Logic lives in the `ios/Packages/BadgerCore` Swift package; the app target is a thin shell
-- Currently a placeholder tab shell (Today, Tasks, Settings); sync with the Mac app goes through CloudKit (planned)
+- Located under `ios/`; a native SwiftUI app, separate from the Tauri frontend (shares no code with `src/`); both apps use the `shared/BadgerCloudKit` Swift package (linked on the Mac by `src-tauri/build.rs`)
+- Logic and local SQLite persistence live in the `ios/Packages/BadgerCore` Swift package; the app target is a thin shell
+- Five tabs (`Today`, `Tasks`, `Notes`, `Settings`, `Search`) backed by a local store, with opt-in CloudKit sync to the Mac app (tasks, reminders, notes, folders, handovers and synced settings; see iCloud Sync)
 - Layout, tests and setup: `docs/ios-setup.md`
 
 ### Backend
@@ -271,7 +271,7 @@ One list replaced the old Todos kanban and Reminders page. A task is open or don
 
 **Caveats.**
 
-- Task reminders fire only while the app runs. Closing the window quits (see Quit/close flush guard); the launch catch-up covers what was missed. There is no menu bar or close-to-hide mode.
+- Task reminders fire only while the app runs. A menu-bar item exists (`tray.rs`), but closing the window still quits (see Quit/close flush guard) and there is no close-to-hide mode, so reminders still need the app running; the launch catch-up covers what was missed.
 - Notification permission cannot be detected or requested on desktop: the plugin's `request_permission` always reports granted, so a user who denied notifications in macOS System Settings gets no error, only silence (the toast and badge still work). Release builds are signed with Developer ID (see `docs/configuration.md`, macOS code signing), so the permission should survive updates; local ad-hoc builds may lose it on each rebuild, and dev builds are attributed to Terminal.
 - The scheduler's click handler must be installed before the first notification is shown, or the plugin does not report clicks on it (`install_click_handler`, called in `setup` before the spawn).
 - Native notifications, notification click, focus suppression and the dock badge have not been verified in the real macOS app: only the logic around them is unit-tested, and the UI was checked as mocked renders.

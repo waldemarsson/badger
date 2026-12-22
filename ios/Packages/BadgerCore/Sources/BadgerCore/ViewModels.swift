@@ -404,7 +404,7 @@ public final class SettingsViewModel {
 
     /// Marks unsent changes as waiting once they have been unsent for `waitingDelay`, and comes
     /// back when that is due.
-    public func updateWaiting() {
+    func updateWaiting() {
         guard syncStatus.enabled, syncStatus.pending > 0 else {
             waitingSince = nil
             waitingTimer?.cancel()

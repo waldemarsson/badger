@@ -243,7 +243,7 @@ fn emit(app: &AppHandle, event: &str) {
 mod tests {
     use super::*;
     use crate::cloud_sync::fake::{FakeServer, FakeTransport};
-    use crate::cloud_sync::transport::AccountStatus;
+    use crate::cloud_sync::transport::{AccountStatus, TransportError};
 
     #[tokio::test]
     async fn turning_sync_on_needs_a_usable_icloud_account() {
@@ -268,7 +268,9 @@ mod tests {
     async fn a_pass_records_the_last_sync_and_the_last_error() {
         let pool = crate::test_db().await;
         let cloud = FakeTransport::new(FakeServer::shared());
-        *cloud.fail_next.lock().unwrap() = Some("The network connection was lost".into());
+        *cloud.fail_next.lock().unwrap() = Some(TransportError::Failed(
+            "The network connection was lost".into(),
+        ));
         assert!(sync_once(&pool, &cloud, &HashSet::new()).await.is_err());
         let failed = status(&pool, false).await.unwrap();
         assert_eq!(

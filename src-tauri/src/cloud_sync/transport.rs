@@ -163,6 +163,8 @@ impl AccountStatus {
 #[derive(Debug, Clone, PartialEq)]
 pub enum TransportError {
     Unavailable(AccountStatus),
+    /// iCloud couldn't be reached because the network is unavailable.
+    Offline(String),
     Failed(String),
 }
 
@@ -172,7 +174,9 @@ impl std::fmt::Display for TransportError {
             TransportError::Unavailable(status) => {
                 f.write_str(status.problem().unwrap_or("iCloud is unavailable"))
             }
-            TransportError::Failed(message) => f.write_str(message),
+            TransportError::Offline(message) | TransportError::Failed(message) => {
+                f.write_str(message)
+            }
         }
     }
 }

@@ -93,6 +93,69 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         }
     }
 
+    /// SWF-134 evidence: a note's `⋯` menu, New task with the linked note, the Link a task picker
+    /// (ticked, linked elsewhere, no match, no open tasks), the chips and the row on Tasks.
+    func testNoteTasksInLight() { noteTasks("light") }
+    func testNoteTasksInDark() { noteTasks("dark") }
+
+    private func noteTasks(_ appearance: String) {
+        let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+        open(app, tab: "notes")
+        app.buttons["notes.folder.Meetings"].tap()
+        app.buttons["notes.note.Weekly sync"].tap()
+        XCTAssertTrue(appears(element(app, "note.reader")))
+        app.buttons["note.menu"].tap()
+        XCTAssertTrue(appears(app.buttons["note.newTask"]))
+        shot(app, "ac1-\(appearance)-menu")
+        app.buttons["note.newTask"].tap()
+        let title = app.textFields["quickAdd.task.title"]
+        XCTAssertTrue(appears(title))
+        shot(app, "ac2-\(appearance)-new-task")
+        title.typeText("Send the agenda")
+        app.buttons["quickAdd.task.save"].tap()
+        XCTAssertTrue(appears(app.buttons["note.task.Send the agenda"]))
+
+        app.buttons["note.menu"].tap()
+        app.buttons["note.linkTask"].tap()
+        let row = app.buttons["linkTask.row.Send the agenda"]
+        XCTAssertTrue(appears(row))
+        shot(app, "ac3-\(appearance)-picker")
+        let field = app.searchFields.firstMatch
+        field.tap()
+        field.typeText("zzqqy")
+        XCTAssertTrue(appears(app.staticTexts["No tasks match “zzqqy”"]))
+        shot(app, "ac8-\(appearance)-no-match")
+        field.clearAndType("review")
+        // Linked to Checkout redesign notes: the tap moves the link here.
+        app.buttons["linkTask.row.Review pull request"].tap()
+        shot(app, "ac4-\(appearance)-moved-while-searching")
+        app.buttons["linkTask.done"].tap()
+        XCTAssertTrue(appears(app.buttons["note.task.Review pull request"]))
+        shot(app, "ac5-\(appearance)-chips")
+        goBack(app)
+        open(app, tab: "tasks")
+        scroll(app, to: element(app, "task.row.Send the agenda"))
+        shot(app, "ac5-\(appearance)-tasks-row")
+        app.terminate()
+
+        let empty = launch(extraArguments: [
+            "-badger-seed-empty", "-badger-now", Self.now, "-badger-appearance", appearance,
+        ])
+        XCTAssertTrue(element(empty, "screen.today").waitForExistence(timeout: 30))
+        empty.buttons["quickAdd.button"].tap()
+        empty.buttons["quickAdd.newNote"].tap()
+        XCTAssertTrue(appears(empty.buttons["note.menu"]))
+        empty.buttons["note.menu"].tap()
+        empty.buttons["note.linkTask"].tap()
+        let newTask = empty.buttons["linkTask.newTask"]
+        XCTAssertTrue(appears(newTask))
+        shot(empty, "ac8-\(appearance)-no-open-tasks")
+        newTask.tap()
+        XCTAssertTrue(
+            appears(empty.staticTexts["quickAdd.task.linkedNote"]), "New task… did not replace the picker")
+        empty.terminate()
+    }
+
     /// Light: the reminders strip expanded, a task detail at 10 of 10 reminders, presets counted
     /// from an unsaved due date, and the Undo toast.
     func testStatesInLight() {

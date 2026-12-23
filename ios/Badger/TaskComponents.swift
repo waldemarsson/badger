@@ -70,7 +70,7 @@ struct TaskRow: View {
     private func metaLine(_ meta: TaskLists.RowMeta) -> some View {
         HStack(spacing: 6) {
             if let due = meta.due {
-                Text(due).foregroundStyle(dueColor(meta.dueTone))
+                Text(due).foregroundStyle(meta.dueTone.color)
             }
             if meta.repeats {
                 Image(systemName: "repeat")
@@ -116,9 +116,11 @@ struct TaskRow: View {
         .foregroundStyle(Color.theme.ink2)
         .imageScale(.small)
     }
+}
 
-    private func dueColor(_ tone: TaskLists.DueTone) -> Color {
-        switch tone {
+extension TaskLists.DueTone {
+    var color: Color {
+        switch self {
         case .danger: .theme.danger
         case .warning: .theme.warning
         case .muted: .theme.ink2

@@ -33,7 +33,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 10. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · Plan · SWF-144: port the evaluator to `BadgerCore`, checked against the shared fixtures.
 11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133
-12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134
+12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134: done. `New task…` and `Link a task…` in the note's `⋯` menu; no tasks from checkboxes or selected text.
 13. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan · SWF-135: opt-in local notifications, left out of SWF-107 on purpose.
 
 ## Wave 5: macOS QoL · SWF-130

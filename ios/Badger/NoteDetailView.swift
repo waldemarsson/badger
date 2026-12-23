@@ -201,6 +201,15 @@ private struct NoteEditorScreen: View {
         }
     }
 
+    /// Saves the title and text, then opens a sheet; when they can't be saved, the error shows instead.
+    private func openSaved(_ open: @escaping () -> Void) {
+        Task {
+            let titleSaved = await commitTitle()
+            await editor.flush()
+            if titleSaved, !editor.isDirty { open() }
+        }
+    }
+
     private func toggleMode() {
         Task {
             if editor.mode == .edit {
@@ -286,6 +295,15 @@ private struct NoteEditorScreen: View {
             .accessibilityLabel(editor.note.pinned ? "Unpin" : "Pin")
             .accessibilityIdentifier("note.pin")
             Menu {
+                Button("New task…", systemImage: "plus.circle") {
+                    openSaved { nav.newTask(noteSyncId: editor.note.syncId) }
+                }
+                .accessibilityIdentifier("note.newTask")
+                Button("Link a task…", systemImage: "checklist") {
+                    openSaved { nav.sheet = .linkTask(noteSyncId: editor.note.syncId) }
+                }
+                .accessibilityIdentifier("note.linkTask")
+                Divider()
                 Button(
                     editor.kind == .markdown ? "Switch to JSON" : "Switch to Markdown",
                     systemImage: editor.kind == .markdown ? "curlybraces" : "doc.text"

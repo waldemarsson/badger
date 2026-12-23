@@ -19,6 +19,8 @@ struct CalcBlockView: View {
         }
         .font(.theme.mono)
         .foregroundStyle(Color.theme.ink)
+        // "No linguistic content": a hyphen added where a long name wraps would read as a minus.
+        .typesettingLanguage(.init(identifier: "zxx"))
         .padding(.horizontal, Spacing.md)
         .padding(.vertical, Spacing.sm)
         .background(Color.theme.codeBg, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
@@ -90,7 +92,9 @@ private struct CalcRowView: View {
     private var stacked: some View {
         VStack(spacing: 0) {
             expression
-            result.frame(maxWidth: .infinity, alignment: .trailing)
+            result
+                .fixedSize(horizontal: false, vertical: true)  // scales to the width only
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 

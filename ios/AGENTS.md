@@ -71,3 +71,4 @@ Parsed by `LaunchConfig` in `BadgerCore`, applied by `ios/Badger/AppLaunchConfig
 - `aps-environment` is `development` in git; Xcode rewrites it to `production` when archiving for distribution. Don't change it by hand.
 - With `-badger-ui-test` (animations off) a popover presents only once per launch; it reopens normally with animations on.
 - Builds print three `appintentsmetadataprocessor` "Metadata extraction skipped" warnings: Xcode noise for an app without App Intents, not a project warning.
+

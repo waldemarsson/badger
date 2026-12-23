@@ -132,6 +132,16 @@ struct LaunchConfigTests {
         #expect(blank.problems.count == 1)
     }
 
+    @Test func openDailyFlag() {
+        let config = LaunchConfig.parse([executable, "-badger-open-daily", "handoverReminder"])
+        #expect(config.openDaily == .handoverReminder)
+        #expect(config.problems.isEmpty)
+
+        let unknown = LaunchConfig.parse([executable, "-badger-open-daily", "weekly"])
+        #expect(unknown.openDaily == nil)
+        #expect(unknown.problems.count == 1)
+    }
+
     @Test func runsInAucklandTimeZone() {
         // CI and the docs run `TZ=Pacific/Auckland swift test`, so date code is never tested only in UTC.
         #expect(TimeZone.current.identifier == "Pacific/Auckland")

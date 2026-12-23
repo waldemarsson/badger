@@ -473,8 +473,12 @@ final class SmokeUITests: LocalUITestCase {
         sheetField.typeText("Water plants friday")
         let preview = app.staticTexts["quickAdd.task.preview"]
         XCTAssertTrue(wait(forLabel: preview, contains: "Fri 13 Nov"), preview.label)
-        app.switches["quickAdd.task.hasDue"].switches.firstMatch.tap()
-        XCTAssertTrue(wait(forLabel: preview, contains: "No due date"), preview.label)
+        // Held briefly: on the loaded CI runner a plain tap here did not flip the switch.
+        let hasDue = app.switches["quickAdd.task.hasDue"].switches.firstMatch
+        hasDue.press(forDuration: 0.1)
+        XCTAssertTrue(
+            wait(forLabel: preview, contains: "No due date"),
+            "\(preview.label), switch \(String(describing: hasDue.value))")
         app.buttons["quickAdd.task.save"].tap()
         XCTAssertTrue(waitForAbsence(sheetField))
         scroll(app, to: app.buttons["task.complete.Water plants"])

@@ -547,6 +547,80 @@ struct ViewModelTests {
         #expect(await gate.calls == 2)
     }
 
+    // MARK: Daily notifications
+
+    @Test func turningOnADailyNotificationAsksForPermissionAndSchedulesIt() async throws {
+        let h = try await make()
+        for kind in DailyNotification.allCases {
+            #expect(!h.settings.dailyNotification(kind).isOn)
+        }
+        #expect(h.settings.dailyNotification(.morningDigest).time.description == "08:30")
+        #expect(h.settings.dailyNotification(.handoverReminder).time.description == "16:45")
+
+        await h.center.setAllowed(false)
+        await h.settings.setDailyNotification(.handoverReminder, on: true)
+        #expect(await h.center.authorizationRequests == 1)
+        #expect(!h.settings.dailyNotification(.handoverReminder).isOn)
+        #expect(await h.center.pendingDaily.isEmpty)
+
+        await h.center.setAllowed(true)
+        await h.settings.setDailyNotification(.handoverReminder, on: true)
+        #expect(h.settings.dailyNotification(.handoverReminder).isOn)
+        #expect(!h.settings.dailyNotification(.morningDigest).isOn)
+        #expect(await h.center.pendingDaily.values.map(\.fireAt).min() == local("2026-11-11T16:45"))
+
+        await h.settings.setDailyNotificationTime(.handoverReminder, TimeOfDay(checkedHour: 15, minute: 0))
+        #expect(await h.center.pendingDaily.values.map(\.fireAt).min() == local("2026-11-11T15:00"))
+
+        await h.settings.setDailyNotification(.handoverReminder, on: false)
+        #expect(await h.center.authorizationRequests == 2)
+        #expect(await h.center.pendingDaily.isEmpty)
+        #expect(h.settings.dailyNotification(.handoverReminder).time.description == "15:00")
+    }
+
+    @Test func dailyNotificationSettingsAreNeverSentToICloud() async throws {
+        let h = try await make()
+        for kind in DailyNotification.allCases {
+            await h.settings.setDailyNotification(kind, on: true)
+            await h.settings.setDailyNotificationTime(kind, TimeOfDay(checkedHour: 12, minute: 0))
+        }
+        let waiting = try await h.services.database.writer.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sync_outbox")
+        }
+        #expect(waiting == 0)
+    }
+
+    /// Editing in the app keeps the schedule current, through the same path as every other change.
+    @Test func appChangesUpdateTheDailyNotifications() async throws {
+        let h = try await make()
+        await h.tasks.create(TaskInput(title: "Only one", dueDate: "2026-11-12"))
+        for kind in DailyNotification.allCases { await h.settings.setDailyNotification(kind, on: true) }
+        await h.store.settle()
+        let digest = DailyNotification.morningDigest.identifier(on: LocalDate("2026-11-12")!)
+        let reminder = DailyNotification.handoverReminder.identifier(on: LocalDate("2026-11-11")!)
+        #expect(Set(await h.center.pendingDaily.keys).isSuperset(of: [digest, reminder]))
+
+        await h.tasks.complete(h.tasks.all[0])
+        await h.today.saveHandover("  \n")
+        await h.store.settle()
+        #expect(await h.center.pendingDaily[digest] == nil)
+        #expect(await h.center.pendingDaily[reminder] != nil)
+
+        await h.today.saveHandover("Ship it")
+        await h.store.settle()
+        #expect(await h.center.pendingDaily[reminder] == nil)
+        // Tomorrow the handover is the waiting one, which brings the digest back.
+        #expect(await h.center.pendingDaily[digest]?.body == "Handover waiting from Wed 11 Nov")
+    }
+
+    @Test func aTappedDailyNotificationIsConsumedOnce() async throws {
+        let h = try await make()
+        h.store.requestOpen(.handoverReminder)
+        #expect(h.store.pendingDaily == .handoverReminder)
+        #expect(h.store.consumePendingDaily() == .handoverReminder)
+        #expect(h.store.consumePendingDaily() == nil)
+    }
+
     // MARK: Sync triggers
 
     private func opened(_ gate: GatedTransport, clock: FixedClock) async throws -> AppStore {

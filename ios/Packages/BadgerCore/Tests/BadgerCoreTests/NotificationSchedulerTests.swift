@@ -8,8 +8,19 @@ import UserNotifications
 /// An in-memory notification center.
 actor FakeNotificationCenter: NotificationCenterClient {
     private(set) var pending: [String: ReminderNotification] = [:]
+    private(set) var pendingDaily: [String: DailyNotificationRequest] = [:]
     private(set) var delivered: Set<String> = []
     private(set) var badge: Int?
+    private(set) var authorizationRequests = 0
+    /// What the user answers when asked for permission.
+    var allowed = true
+
+    func setAllowed(_ allowed: Bool) { self.allowed = allowed }
+
+    func requestAuthorization() async throws -> Bool {
+        authorizationRequests += 1
+        return allowed
+    }
 
     func addForeign(_ identifier: String) {
         pending[identifier] = ReminderNotification(
@@ -21,7 +32,7 @@ actor FakeNotificationCenter: NotificationCenterClient {
         delivered.insert(identifier)
     }
 
-    func pendingIdentifiers() async -> [String] { Array(pending.keys) }
+    func pendingIdentifiers() async -> [String] { Array(pending.keys) + Array(pendingDaily.keys) }
 
     func deliveredIdentifiers() async -> [String] { Array(delivered) }
 
@@ -29,8 +40,15 @@ actor FakeNotificationCenter: NotificationCenterClient {
         pending[notification.identifier] = notification
     }
 
+    func add(_ notification: DailyNotificationRequest) async throws {
+        pendingDaily[notification.identifier] = notification
+    }
+
     func removePending(_ identifiers: [String]) async {
-        for id in identifiers { pending[id] = nil }
+        for id in identifiers {
+            pending[id] = nil
+            pendingDaily[id] = nil
+        }
     }
 
     func removeDelivered(_ identifiers: [String]) async {
@@ -47,7 +65,12 @@ struct NotificationSchedulerTests {
         let env = try Env(now: now)
         let center = FakeNotificationCenter()
         let notes = NoteRepository(database: env.database, clock: env.clock)
-        return (env, center, NotificationScheduler(tasks: env.tasks, notes: notes, center: center, clock: env.clock))
+        return (
+            env, center,
+            NotificationScheduler(
+                tasks: env.tasks, notes: notes, handovers: env.handovers, settings: env.settings, center: center,
+                clock: env.clock)
+        )
     }
 
     private func id(_ reminder: ReminderItem) -> String {
@@ -315,7 +338,9 @@ struct NotificationSchedulerTests {
     @Test func inboundSyncChangesAreRescheduled() async throws {
         let h = try SyncHarness()
         let center = FakeNotificationCenter()
-        let scheduler = NotificationScheduler(tasks: h.env.tasks, center: center, clock: h.env.clock)
+        let scheduler = NotificationScheduler(
+            tasks: h.env.tasks, handovers: h.env.handovers, settings: h.env.settings, center: center,
+            clock: h.env.clock)
         await h.server.put(macTask("t1", title: "Mac", utc: "2026-11-01T00:00:00.000Z", dueDate: "2026-11-12"))
         await h.server.put(macReminder("r1", task: "t1", utc: "2026-11-01T00:00:00.000Z"))
         try await h.sync.syncOnce()

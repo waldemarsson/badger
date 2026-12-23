@@ -25,13 +25,16 @@ public struct AppServices: Sendable {
         let tasks = TaskRepository(database: database, clock: clock, holdback: holdback)
         self.holdback = holdback
         self.tasks = tasks
-        handovers = HandoverRepository(database: database, clock: clock)
-        settings = SettingsRepository(database: database)
+        let handovers = HandoverRepository(database: database, clock: clock)
+        self.handovers = handovers
+        let settings = SettingsRepository(database: database)
+        self.settings = settings
         let notes = NoteRepository(database: database, clock: clock)
         self.notes = notes
         folders = FolderRepository(database: database)
         notifications = center.map {
-            NotificationScheduler(tasks: tasks, notes: notes, center: $0, clock: clock)
+            NotificationScheduler(
+                tasks: tasks, notes: notes, handovers: handovers, settings: settings, center: $0, clock: clock)
         }
         sync = transport.map { SyncCoordinator(database: database, transport: $0, holdback: holdback, clock: clock) }
     }
@@ -67,6 +70,8 @@ public final class AppStore {
     public private(set) var editor: NoteEditorViewModel?
     /// A task waiting to be opened from a notification tap or Debug launch argument.
     public private(set) var pendingTaskId: Int64?
+    /// A daily notification that was tapped and whose place on Today hasn't been shown yet.
+    public private(set) var pendingDaily: DailyNotification?
 
     public let clock: any BadgerClock
     /// Notifications and sync after the last local write (`changed()`), one pass after another.
@@ -269,6 +274,19 @@ public final class AppStore {
     public func consumePendingTaskId() -> Int64? {
         defer { pendingTaskId = nil }
         return pendingTaskId
+    }
+
+    /// Requests opening Today, where both daily notifications lead (from a tap, or Debug
+    /// `-badger-open-daily`).
+    public func requestOpen(_ daily: DailyNotification) {
+        pendingDaily = daily
+    }
+
+    /// Returns and clears `pendingDaily`.
+    @discardableResult
+    public func consumePendingDaily() -> DailyNotification? {
+        defer { pendingDaily = nil }
+        return pendingDaily
     }
 
     /// A notification button or swipe-to-dismiss was triggered. Refreshes locally and immediately

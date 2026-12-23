@@ -207,6 +207,13 @@ extension LocalDate {
     }
 }
 
+extension TimeOfDay {
+    /// This time on a day without a clock change, for a `DatePicker`.
+    var pickerDate: Date {
+        LocalDate(year: 2026, month: 1, day: 15).flatMap { LocalDateTime(date: $0, time: self).instant() } ?? .now
+    }
+}
+
 extension Date {
     /// `YYYY-MM-DD` on the local clock.
     var dayString: String { LocalDateTime(self).date.description }

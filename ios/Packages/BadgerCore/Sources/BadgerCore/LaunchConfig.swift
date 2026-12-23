@@ -19,6 +19,8 @@ public struct LaunchConfig: Equatable, Sendable {
     public var seed: Seed?
     /// `-badger-open-task <title>`: open the named task's detail sheet on launch.
     public var openTaskTitle: String?
+    /// `-badger-open-daily <kind>`: open what tapping that daily notification opens.
+    public var openDaily: DailyNotification?
     /// `-badger-sync-state <name>`: show iCloud Sync on in a fixed state, without contacting
     /// iCloud (test simulators have no account).
     public var syncState: SyncState?
@@ -99,6 +101,13 @@ public struct LaunchConfig: Equatable, Sendable {
                     config.openTaskTitle = trimmed
                 } else {
                     config.problems.append("\(flag) needs a non-empty task title; ignored")
+                }
+            case "-badger-open-daily":
+                guard let raw = value(for: flag) else { break }
+                if let daily = DailyNotification(rawValue: raw) {
+                    config.openDaily = daily
+                } else {
+                    config.problems.append("\(flag) '\(raw)' is not a daily notification; ignored")
                 }
             case let flag where flag.hasPrefix(Self.seedPrefix):
                 if let seed = Seed(rawValue: String(flag.dropFirst(Self.seedPrefix.count))) {

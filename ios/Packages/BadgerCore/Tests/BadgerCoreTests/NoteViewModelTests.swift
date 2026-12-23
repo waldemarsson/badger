@@ -368,7 +368,9 @@ private struct StalledNotificationCenter: NotificationCenterClient {
         return []
     }
     func deliveredIdentifiers() async -> [String] { [] }
+    func requestAuthorization() async throws -> Bool { false }
     func add(_ notification: ReminderNotification) async throws {}
+    func add(_ notification: DailyNotificationRequest) async throws {}
     func removePending(_ identifiers: [String]) async {}
     func removeDelivered(_ identifiers: [String]) async {}
     func setBadgeCount(_ count: Int) async throws {}

@@ -156,6 +156,37 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         empty.terminate()
     }
 
+    /// The sample calc block (sum, comment, blank line, long expression, error, ⚠) in Light, Dark and
+    /// at an accessibility text size, then a copied result.
+    func testCalcBlock() {
+        let accessibilityText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        for (name, arguments) in [
+            ("light", ["-badger-appearance", "light"]), ("dark", ["-badger-appearance", "dark"]),
+            ("accessibility-text", ["-badger-appearance", "light"] + accessibilityText),
+        ] {
+            let app = launchSample(extraArguments: arguments)
+            open(app, tab: "search")
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(appears(field))
+            field.tap()
+            field.typeText("Weekly")
+            let hit = app.buttons["search.hit.Weekly sync"]
+            XCTAssertTrue(appears(hit))
+            hit.tap()
+            let calc = element(app, "note.calc")
+            XCTAssertTrue(appears(calc))
+            if name == "accessibility-text" { app.swipeUp() }
+            shot(app, "calc-\(name)")
+            if name == "accessibility-text" { app.swipeUp() }
+            let row = calc.descendants(matching: .any)["snacks = 9 * 85, 765"]
+            scroll(app, to: row)
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: name == "accessibility-text" ? 0.8 : 0.5)).tap()
+            XCTAssertTrue(waitFor(row, value: "Copied"))
+            shot(app, "calc-\(name)-copied")
+            app.terminate()
+        }
+    }
+
     /// The note editor's keys at both ends of the bar, and its note, tag and `Create “…”` suggestions.
     func testNoteEditorKeysAndSuggestionsInLightAndDark() {
         for appearance in ["light", "dark"] {
@@ -268,6 +299,30 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
             XCTAssertTrue(element(app, "settings.syncProblem").waitForExistence(timeout: 15))
             XCTAssertTrue(app.buttons["settings.copySyncError"].exists)
             shot(app, "23-\(appearance)-settings-icloud-unavailable")
+            app.terminate()
+        }
+    }
+
+    /// SWF-135 evidence: the daily notifications in Settings, off and on (allowing the permission
+    /// prompt when iOS shows it). Fails when notifications were denied on this simulator.
+    func testDailyNotificationsInLightAndDark() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            open(app, tab: "settings")
+            let reminder = app.switches["settings.handoverReminder"]
+            app.swipeUp()
+            XCTAssertTrue(appears(reminder))
+            shot(app, "ac1-\(appearance)-settings-off")
+            for name in ["morningDigest", "handoverReminder"] {
+                app.switches["settings.\(name)"].switches.firstMatch.tap()
+                let time = app.datePickers["settings.\(name).time"]
+                if !time.waitForExistence(timeout: 5), allow.exists { allow.tap() }
+                XCTAssertTrue(appears(time), "no time for \(name)")
+            }
+            app.swipeUp()
+            shot(app, "ac1-\(appearance)-settings-on")
             app.terminate()
         }
     }

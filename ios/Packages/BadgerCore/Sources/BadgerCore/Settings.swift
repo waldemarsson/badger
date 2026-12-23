@@ -102,6 +102,13 @@ public struct SettingsRepository: Sendable {
     static let dailyTargetKey = "daily_target"
     /// Local to this device; not a synced setting.
     static let cloudSyncKey = "cloud_sync_enabled"
+    /// Local to this device, like the notifications they schedule; not synced settings.
+    static func dailyNotificationKeys(_ kind: DailyNotification) -> (isOn: String, time: String) {
+        switch kind {
+        case .morningDigest: ("morning_digest_enabled", "morning_digest_time")
+        case .handoverReminder: ("handover_reminder_enabled", "handover_reminder_time")
+        }
+    }
 
     let database: BadgerDatabase
 
@@ -144,6 +151,20 @@ public struct SettingsRepository: Sendable {
                     arguments: [SyncMeta.lastError, SyncMeta.lastErrorOffline])
             }
         }
+    }
+
+    /// Off, at its default time, until changed.
+    public func dailyNotification(_ kind: DailyNotification) throws -> DailyNotificationSetting {
+        let keys = Self.dailyNotificationKeys(kind)
+        return DailyNotificationSetting(
+            isOn: try value(keys.isOn) == "true",
+            time: try value(keys.time).flatMap(TimeOfDay.init) ?? kind.defaultTime)
+    }
+
+    public func setDailyNotification(_ kind: DailyNotification, _ setting: DailyNotificationSetting) throws {
+        let keys = Self.dailyNotificationKeys(kind)
+        try setValue(keys.isOn, setting.isOn ? "true" : "false")
+        try setValue(keys.time, setting.time.description)
     }
 
     public func syncStatus(syncing: Bool = false) throws -> CloudSyncStatus {

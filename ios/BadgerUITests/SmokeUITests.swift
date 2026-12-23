@@ -122,6 +122,13 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(app.staticTexts["settings.syncStatus"].label.hasSuffix("Off"))
         let notificationStatus = app.staticTexts["settings.notificationStatus"]
         scroll(app, to: notificationStatus)
+        // Turning one on needs iOS's permission prompt: see VisualEvidenceUITests.
+        for name in ["morningDigest", "handoverReminder"] {
+            let daily = app.switches["settings.\(name)"]
+            scroll(app, to: daily)
+            XCTAssertEqual(daily.value as? String, "0", "\(name) is not off by default")
+            XCTAssertFalse(app.datePickers["settings.\(name).time"].exists, "time shown while \(name) is off")
+        }
 
         open(app, tab: "today")
         scroll(app, to: editor)
@@ -578,8 +585,9 @@ final class SmokeUITests: LocalUITestCase {
     }
 
     /// Cold-launching with `-badger-open-task` (the Debug stand-in for tapping a notification)
-    /// switches to Tasks (scope All) and opens that task's detail sheet.
-    func testNotificationDeepLinkOpensTask() {
+    /// switches to Tasks (scope All) and opens that task's detail sheet; with `-badger-open-daily
+    /// handoverReminder` it opens Today, scrolled to today's handover.
+    func testNotificationDeepLinks() {
         let app = launchSample(extraArguments: ["-badger-open-task", "Review pull request"])
         let title = app.textFields["detail.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 30), "deep-linked task detail did not open")
@@ -588,6 +596,12 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(waitForAbsence(title), "detail sheet did not dismiss")
         XCTAssertTrue(appears(element(app, "screen.tasks")), "deep link did not switch to Tasks tab")
         XCTAssertTrue(app.segmentedControls["tasks.scope"].buttons["All"].isSelected, "Tasks scope not set to All")
+        app.terminate()
+
+        let today = launchSample(extraArguments: ["-badger-open-daily", "handoverReminder"])
+        let editor = textInput(today, "handover.editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 30), "deep link did not reach today's handover")
+        XCTAssertTrue(editor.isHittable, "Today did not scroll to today's handover")
     }
 
     /// A store that can't open shows the recovery screen (with Retry), not a crash or an empty app.

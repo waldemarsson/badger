@@ -331,12 +331,15 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(waitFor(rooms, value: "Copied"), "copying a result was not confirmed")
         // Its expressions are one text: a selection runs over several rows, the blank one too, and
         // copies them without results. A tap elsewhere ends it.
-        let calcRow = { (label: String) in self.element(app, "note.calc").descendants(matching: .any)[label] }
-        selectCalc(app, from: rooms, to: calcRow("total = fixed + sum, 21\u{a0}090,54 ⚠"))
+        let total = element(app, "note.calc").descendants(matching: .any)["total = fixed + sum, 21\u{a0}090,54 ⚠"]
+        let unselected = total.screenshot().pngRepresentation
+        selectCalc(app, from: rooms, to: total)
         XCTAssertTrue(appears(app.menuItems["Copy"]), "no edit menu for the selection")
         app.menuItems["Copy"].tap()
+        XCTAssertNotEqual(total.screenshot().pngRepresentation, unselected, "the last row isn't highlighted")
         readTitle.tap()
-        XCTAssertTrue(waitForAbsence(selectionHandle(app)), "a tap elsewhere kept the selection")
+        // By its looks: UIKit leaves the hidden handles in the hierarchy.
+        XCTAssertTrue(waitFor(total, toLookLike: unselected), "a tap elsewhere kept the selection")
         // An unresolved wikilink creates the note in the same folder and opens it in Edit.
         let retro = app.links["Retro ideas"]
         XCTAssertTrue(appears(retro), "no wikilink")

@@ -116,6 +116,11 @@ class LocalUITestCase: XCTestCase {
         wait(NSPredicate(format: "exists == false"), element, timeout)
     }
 
+    /// Waits for `element` to look as it did in `png`, an earlier screenshot of it.
+    func waitFor(_ element: XCUIElement, toLookLike png: Data, timeout: TimeInterval = patience) -> Bool {
+        wait(NSPredicate { _, _ in element.screenshot().pngRepresentation == png }, element, timeout)
+    }
+
     private func wait(_ predicate: NSPredicate, _ element: XCUIElement, _ timeout: TimeInterval) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
@@ -126,16 +131,11 @@ class LocalUITestCase: XCTestCase {
     /// elements, not their selectable text.
     func selectCalc(_ app: XCUIApplication, from first: XCUIElement, to last: XCUIElement) {
         first.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 18, dy: 12)).press(forDuration: 1)
-        let handle = selectionHandle(app)
+        let handle = app.otherElements["com.apple.text.grabber.trailing"]
         XCTAssertTrue(appears(handle), "long press selected nothing")
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
             forDuration: 0.2, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 2)),
             withVelocity: .slow, thenHoldForDuration: 0.3)
-    }
-
-    /// The end handle of the text selection on screen.
-    func selectionHandle(_ app: XCUIApplication) -> XCUIElement {
-        app.otherElements["com.apple.text.grabber.trailing"]
     }
 
     func tab(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {

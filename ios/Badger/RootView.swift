@@ -1,8 +1,9 @@
 import BadgerCore
 import SwiftUI
 
-/// Opens the store, then shows the tabs (or the recovery screen). Keeps reminders, notifications
-/// and iCloud Sync current on launch, on foreground and every half minute while open.
+/// Opens the store, then shows the tabs (or the recovery screen). Refreshes reminders and
+/// notifications on launch, on foreground and every half minute while open. Syncs with iCloud on
+/// launch and foreground; the half-minute tick syncs only when `AppStore.tick()` finds it due.
 struct RootView: View {
     let store: AppStore
     /// Opens the store once (shared with background launches); Retry reopens it directly.
@@ -41,10 +42,12 @@ struct RootView: View {
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
+                await store.refresh()
+                await store.syncNow()
                 while !Task.isCancelled {
-                    await store.refresh()
-                    await store.syncNow()
                     try? await Task.sleep(for: .seconds(30))
+                    guard !Task.isCancelled else { return }
+                    await store.tick()
                 }
             }
             .onChange(of: store.phase) { _, phase in

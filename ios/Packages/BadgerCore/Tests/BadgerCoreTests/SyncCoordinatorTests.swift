@@ -356,4 +356,107 @@ struct SyncCoordinatorTests {
         try await h.sync.syncOnce()
         #expect(await h.remote(.handover, "2026-11-09") == nil)
     }
+
+    // MARK: One pass at a time
+
+    @Test func aBurstOfCallsDuringAPassSharesOneFollowUpPass() async throws {
+        let env = try Env()
+        let gate = GatedTransport(inner: FakeCloudKitTransport())
+        let sync = SyncCoordinator(
+            database: env.database, transport: gate, holdback: env.holdback, clock: env.clock)
+
+        let first = Task { try await sync.syncOnce() }
+        while await gate.waiting < 1 { await Task.yield() }
+        let burst = (0..<3).map { _ in Task { try await sync.syncOnce() } }
+        while await sync.callers < 4 { await Task.yield() }
+        #expect(await gate.calls == 1)
+
+        await gate.open()
+        _ = try await first.value
+        for call in burst { _ = try await call.value }
+        #expect(await gate.calls == 2)
+        #expect(await gate.maxInside == 1)
+    }
+
+    @Test func aWriteMadeDuringAPassIsSentByTheFollowUp() async throws {
+        let env = try Env()
+        let server = FakeCloudKitServer()
+        let gate = GatedTransport(inner: FakeCloudKitTransport(server: server))
+        let sync = SyncCoordinator(
+            database: env.database, transport: gate, holdback: env.holdback, clock: env.clock)
+        let early = try env.tasks.create(TaskInput(title: "Early"))
+
+        let first = Task { try await sync.syncOnce() }
+        while await gate.waiting < 1 { await Task.yield() }
+        await gate.releaseOldest()
+        // Stopped in the send: what the first pass sends is already collected.
+        while await gate.waiting < 1 { await Task.yield() }
+        let late = try env.tasks.create(TaskInput(title: "Late"))
+        let second = Task { try await sync.syncOnce() }
+        while await sync.callers < 2 { await Task.yield() }
+        await gate.open()
+
+        #expect(try await first.value.sent == 1)
+        #expect(try await second.value.sent == 1)
+        #expect(await server.allRecords.map(\.name).sorted() == [early.syncId, late.syncId].sorted())
+        #expect(try env.outbox().isEmpty)
+    }
+
+    @Test func aFailedPassStillRunsTheFollowUp() async throws {
+        let env = try Env()
+        let fake = FakeCloudKitTransport()
+        let gate = GatedTransport(inner: fake)
+        let sync = SyncCoordinator(
+            database: env.database, transport: gate, holdback: env.holdback, clock: env.clock)
+
+        let first = Task { try await sync.syncOnce() }
+        while await gate.waiting < 1 { await Task.yield() }
+        let second = Task { try await sync.syncOnce() }
+        while await sync.callers < 2 { await Task.yield() }
+
+        await fake.setStatus(.temporarilyUnavailable)
+        await gate.releaseOldest()
+        await #expect(throws: TransportError.unavailable(.temporarilyUnavailable)) { try await first.value }
+        while await gate.waiting < 1 { await Task.yield() }
+        await fake.setStatus(.available)
+        await gate.releaseOldest()
+        _ = try await second.value
+        #expect(await gate.calls == 2)
+        #expect(await sync.isSyncing == false)
+    }
+
+    // MARK: Periodic tick
+
+    @Test func aPassIsDueWithNoneYetAfterAFailureOrAfterFiveMinutes() async throws {
+        let h = try SyncHarness()
+        #expect(await h.sync.isPassDue())
+        try await h.sync.syncOnce()
+        #expect(await h.sync.isPassDue() == false)
+        h.env.clock.advance(by: 299)
+        #expect(await h.sync.isPassDue() == false)
+        h.env.clock.advance(by: 1)
+        #expect(await h.sync.isPassDue())
+
+        await h.fake.setStatus(.temporarilyUnavailable)
+        await #expect(throws: TransportError.self) { try await h.sync.syncOnce() }
+        #expect(await h.sync.isPassDue())
+        await h.fake.setStatus(.available)
+        try await h.sync.syncOnce()
+        #expect(await h.sync.isPassDue() == false)
+    }
+
+    @Test func aPassIsDueWhileChangesOrDeletesAreWaiting() async throws {
+        let h = try SyncHarness()
+        try await h.sync.syncOnce()
+        let task = try h.env.tasks.create(TaskInput(title: "Waiting"))
+        #expect(await h.sync.isPassDue())
+        try await h.sync.syncOnce()
+        #expect(await h.sync.isPassDue() == false)
+
+        try h.env.tasks.delete(id: task.id)
+        #expect(try h.env.outbox().isEmpty)
+        #expect(await h.sync.isPassDue())
+        try await h.sync.syncOnce()
+        #expect(await h.sync.isPassDue() == false)
+    }
 }

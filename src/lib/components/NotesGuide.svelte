@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The notes guide panel: worked examples by section (src/lib/guide.ts). The page decides
 	// which section is open and what inserting does; clicks never take focus from the editor.
-	import type { GuideExample, GuideInsert, GuideResult, GuideSection, GuideSectionId } from '#lib/guide.js';
+	import GuideResultView from '#lib/components/GuideResult.svelte';
+	import type { GuideExample, GuideInsert, GuideSection, GuideSectionId } from '#lib/guide.js';
 
 	let {
 		sections,
@@ -27,45 +28,6 @@
 	const keepFocus = (e: MouseEvent) => e.preventDefault();
 </script>
 
-{#snippet rendered(result: GuideResult)}
-	{#if result.kind === 'table'}
-		<span class="guide-table" style="grid-template-columns: repeat({result.rows[0].length}, auto)">
-			{#each result.rows as row, r (r)}
-				{#each row as cell, c (c)}<span class={r === 0 ? 'guide-th' : 'guide-td'}>{cell}</span>{/each}
-			{/each}
-		</span>
-	{:else if result.kind === 'value'}
-		<code class="text-slate-500 tabular-nums dark:text-neutral-400">{result.text}</code>
-	{:else if result.kind === 'note' || result.kind === 'weblink'}
-		<span class="note-wikilink">{result.text}</span>
-	{:else if result.kind === 'tag'}
-		<span class="note-tag">{result.text}</span>
-	{:else if result.kind === 'chip'}
-		<span class="note-chip note-chip-issue">{result.text}</span>
-	{:else if result.kind === 'bold'}
-		<strong class="font-semibold">{result.text}</strong>
-	{:else if result.kind === 'italic'}
-		<em>{result.text}</em>
-	{:else if result.kind === 'strike'}
-		<s class="text-slate-500 dark:text-neutral-400">{result.text}</s>
-	{:else if result.kind === 'code' || result.kind === 'codeblock'}
-		<code class={result.kind === 'code' ? 'guide-code' : 'guide-code block px-2 py-1'}>{result.text}</code>
-	{:else if result.kind === 'heading'}
-		<span class="text-base font-semibold text-slate-950 dark:text-neutral-50">{result.text}</span>
-	{:else if result.kind === 'bullet'}
-		<span><span aria-hidden="true" class="mr-1.5 font-bold text-slate-400 dark:text-neutral-500">•</span>{result.text}</span>
-	{:else if result.kind === 'quote'}
-		<span class="border-l-[3px] border-slate-300 pl-2 text-slate-600 dark:border-neutral-600 dark:text-neutral-300">{result.text}</span>
-	{:else if result.kind === 'todo' || result.kind === 'done'}
-		<span class="inline-flex items-center gap-1.5">
-			<span aria-hidden="true" class={result.kind === 'done' ? 'guide-box guide-box-done' : 'guide-box'}>{result.kind === 'done' ? '✓' : ''}</span>
-			<span class={result.kind === 'done' ? 'text-slate-400 line-through dark:text-neutral-500' : ''}>{result.text}</span>
-		</span>
-	{:else if result.kind === 'plain'}
-		<span class="text-slate-500 dark:text-neutral-400">{result.text}</span>
-	{/if}
-{/snippet}
-
 {#snippet body(example: GuideExample, insertable: boolean)}
 	<!-- An error row is its own result: the message, in red. -->
 	<code class={example.result.kind === 'error' ? 'guide-input text-red-600 dark:text-red-400' : 'guide-input'}>{example.input}</code>
@@ -73,7 +35,7 @@
 	<span class="grid justify-items-end">
 		{#if example.result.kind !== 'error'}
 			<span class={insertable ? 'col-start-1 row-start-1 group-hover:invisible group-focus-visible:invisible' : ''}>
-				{@render rendered(example.result)}
+				<GuideResultView result={example.result} />
 			</span>
 		{/if}
 		{#if insertable}

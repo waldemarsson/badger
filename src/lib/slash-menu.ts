@@ -4,6 +4,8 @@
 import { snippet, type Completion } from '@codemirror/autocomplete';
 import type { EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
+import type { PickerKind } from '#lib/guide.js';
+import { isTagChar } from '#lib/note-links.js';
 
 export interface SlashTrigger {
 	/** Offset of the `/` in the text before the cursor. */
@@ -13,12 +15,14 @@ export interface SlashTrigger {
 }
 
 export interface SlashItem {
-	id: 'table' | 'code' | 'calc' | 'task' | 'callout' | 'date';
+	id: 'table' | 'code' | 'calc' | 'task' | 'callout' | 'date' | 'note' | 'tag' | 'entity';
 	label: string;
 	/** Short preview shown next to the label. */
 	detail: string;
 	/** Starts its own line (and a table also needs a blank line before it). */
 	block: boolean;
+	/** Opened on the `[[` or `#` once it is inserted. */
+	picker?: PickerKind;
 	template: (now: Date) => string;
 }
 
@@ -106,7 +110,10 @@ export const SLASH_ITEMS: SlashItem[] = [
 		detail: 'YYYY-MM-DD',
 		block: false,
 		template: (now) => `${formatLocalDate(now)}\${}`
-	}
+	},
+	{ id: 'note', label: 'Link to a note', detail: '[[', block: false, picker: 'note', template: () => '[[${}' },
+	{ id: 'tag', label: 'Tag', detail: '#', block: false, picker: 'tag', template: () => '#${}' },
+	{ id: 'entity', label: 'Link an issue or task', detail: '#', block: false, picker: 'entity', template: () => '#${}' }
 ];
 
 /** A line's leading indentation and list, task and quote markers (`- `, `1. `, `- [ ] `, `> `). */
@@ -203,5 +210,8 @@ export function applySlashItem(
 	const before = doc.sliceString(line.from, slash);
 	const prevLine = line.number > 1 ? doc.line(line.number - 1).text : null;
 	const { deleteBefore, template } = slashInsertion(item, before, prevLine, now);
-	snippet(template)(target, completion, slash - deleteBefore, to);
+	// A `#` typed before a word would take it as the tag: keep them apart.
+	const after = String.fromCodePoint(doc.sliceString(to, to + 2).codePointAt(0) ?? 10);
+	const apart = template.startsWith('#') && isTagChar(after) ? ' ' : '';
+	snippet(template + apart)(target, completion, slash - deleteBefore, to);
 }

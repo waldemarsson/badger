@@ -230,7 +230,7 @@ const editorTheme = EditorView.theme({
 	'.cm-tooltip.cm-tooltip-autocomplete > ul': {
 		fontFamily: 'inherit',
 		minWidth: '15rem',
-		maxHeight: '16rem'
+		maxHeight: '20rem'
 	},
 	'.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
 		display: 'flex',
@@ -259,6 +259,17 @@ const editorTheme = EditorView.theme({
 	'.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail': {
 		color: 'var(--note-popup-active-fg)',
 		opacity: '0.75'
+	},
+	// The `/` preview: the card is .slash-preview (app.css), this only keeps it off the menu.
+	'.cm-tooltip.cm-completionInfo': {
+		display: 'flex',
+		flexDirection: 'column',
+		border: 'none',
+		background: 'none',
+		padding: '0 0.5rem',
+		fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+		lineHeight: '1.5',
+		whiteSpace: 'normal'
 	},
 	// Snippet tab stops
 	'.cm-content .cm-snippetField': {

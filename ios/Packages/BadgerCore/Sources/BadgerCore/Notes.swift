@@ -205,6 +205,18 @@ public struct NoteRepository: Sendable {
         }
     }
 
+    /// What `[[` and `#` offer while writing note `id`.
+    public func linkTargets(noteId id: Int64) throws -> NoteLinkTargets {
+        try database.writer.read { db in
+            NoteLinkTargets(
+                titles: try String.fetchAll(db, sql: "SELECT Title FROM notes WHERE id != ?", arguments: [id]),
+                ownTitle: try String.fetchOne(db, sql: "SELECT Title FROM notes WHERE id = ?", arguments: [id]) ?? "",
+                tags: try String.fetchAll(
+                    db, sql: "SELECT DISTINCT Target FROM note_refs WHERE Kind = 'tag' AND NoteId != ?",
+                    arguments: [id]))
+        }
+    }
+
     /// Notes linking to note `id` (its title or a frontmatter alias, case-insensitively),
     /// itself excluded, most recently updated first.
     public func backlinks(noteId id: Int64) throws -> [Backlink] {

@@ -159,16 +159,19 @@ private struct CalcExpression {
     let text: String
     let font: UIFont
     let color: UIColor
+    /// The gap between wrapped lines.
+    let leading: CGFloat
     /// A blank row's fixed height; `nil` for the text's own.
     let fixedHeight: CGFloat?
 
     init(_ row: Calc.Row, _ context: Font.Context) {
         text = row.selectableText
-        // Not the text style's own font: UIKit adds its leading to each line and `Text` doesn't, so
-        // expression and result wouldn't line up.
+        // Not the text style's own font: UIKit adds its leading to every line and `Text` only between
+        // lines, so expression and result wouldn't line up.
+        let style = Font.theme.mono.resolve(in: context).ctFont
         font = .monospacedSystemFont(
-            ofSize: Font.theme.mono.resolve(in: context).pointSize,
-            weight: row.result.kind == .sum ? .semibold : .regular)
+            ofSize: CTFontGetSize(style), weight: row.result.kind == .sum ? .semibold : .regular)
+        leading = max(0, CTFontGetLeading(style))  // below 0 at the largest size
         color = UIColor(row.result.kind == .comment ? Color.theme.ink2 : Color.theme.ink)
         fixedHeight = row.result.kind == .blank ? Spacing.sm : nil
     }
@@ -179,7 +182,10 @@ private struct CalcExpression {
     nonisolated func attributes(width: CGFloat, spacing: CGFloat = 0) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.tailIndent = width
-        paragraph.paragraphSpacing = spacing
+        paragraph.lineSpacing = leading
+        // The line spacing comes on top between paragraphs.
+        paragraph.paragraphSpacing = max(0, spacing - leading)
+        paragraph.lineBreakStrategy = .standard  // as `Text`
         // A hyphen added where a long name wraps would read as a minus.
         paragraph.usesDefaultHyphenation = false
         if let fixedHeight {

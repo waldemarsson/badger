@@ -1320,6 +1320,115 @@
     @apply pl-[0.9rem];
   }
 
+  .note-prose blockquote.callout {
+    @apply rounded-r-lg py-2 pr-3.5;
+    border-left-color: var(--callout-accent);
+    background-color: var(--callout-bg);
+    color: var(--note-fg);
+  }
+
+  .note-prose .callout > * + * {
+    margin-top: 0.5em;
+  }
+
+  .note-prose .callout > .callout-title + * {
+    margin-top: 0;
+  }
+
+  /* Over the base `p` color, which would mute the text and gray the title in dark. */
+  .note-prose .callout p {
+    color: inherit;
+  }
+
+  .note-prose .callout p.callout-title {
+    color: var(--callout-fg);
+  }
+
+  .note-prose .callout-title strong {
+    color: inherit;
+  }
+
+  /* Callouts (`> [!tip]`): accent, tint, title color and icon per type, shared by the
+     editor (theme.ts) and the read view. The light tints are translucent, so the editor's
+     selection shows through; on white they equal Tailwind's 50 shades. */
+  .callout-title {
+    color: var(--callout-fg);
+    font-size: 0.933em;
+    font-weight: 600;
+  }
+
+  .callout-title::before {
+    content: '';
+    display: inline-block;
+    width: 15px;
+    height: 15px;
+    margin-right: 7px;
+    vertical-align: -2px;
+    background-color: currentColor;
+    -webkit-mask: var(--callout-icon) center / contain no-repeat;
+    mask: var(--callout-icon) center / contain no-repeat;
+  }
+
+  .callout-note {
+    --callout-accent: theme('colors.sky.500');
+    --callout-bg: rgb(105 195 255 / 0.1);
+    --callout-fg: theme('colors.sky.700');
+    --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4M12 8h.01'/%3E%3C/svg%3E");
+  }
+
+  .callout-tip {
+    --callout-accent: theme('colors.emerald.500');
+    --callout-bg: rgb(65 235 155 / 0.1);
+    --callout-fg: theme('colors.emerald.700');
+    --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18h6M10 22h4M15 14c.2-1 .7-1.7 1.5-2.5A5.5 5.5 0 1 0 7.5 11.5C8.3 12.3 8.8 13 9 14'/%3E%3C/svg%3E");
+  }
+
+  .callout-important {
+    --callout-accent: theme('colors.violet.500');
+    --callout-bg: rgb(155 135 255 / 0.1);
+    --callout-fg: theme('colors.violet.700');
+    --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM12 7v3M12 13h.01'/%3E%3C/svg%3E");
+  }
+
+  .callout-warning {
+    --callout-accent: theme('colors.amber.500');
+    --callout-bg: rgb(255 215 55 / 0.1);
+    --callout-fg: theme('colors.amber.700');
+    --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20zM12 10v4M12 17h.01'/%3E%3C/svg%3E");
+  }
+
+  .callout-caution {
+    --callout-accent: theme('colors.red.500');
+    --callout-bg: rgb(245 125 125 / 0.1);
+    --callout-fg: theme('colors.red.700');
+    --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2h8l6 6v8l-6 6H8l-6-6V8zM12 8v4M12 16h.01'/%3E%3C/svg%3E");
+  }
+
+  .dark .callout-note {
+    --callout-bg: theme('colors.sky.500 / 10%');
+    --callout-fg: theme('colors.sky.400');
+  }
+
+  .dark .callout-tip {
+    --callout-bg: theme('colors.emerald.500 / 10%');
+    --callout-fg: theme('colors.emerald.400');
+  }
+
+  .dark .callout-important {
+    --callout-bg: theme('colors.violet.500 / 10%');
+    --callout-fg: theme('colors.violet.400');
+  }
+
+  .dark .callout-warning {
+    --callout-bg: theme('colors.amber.500 / 10%');
+    --callout-fg: theme('colors.amber.400');
+  }
+
+  .dark .callout-caution {
+    --callout-bg: theme('colors.red.500 / 10%');
+    --callout-fg: theme('colors.red.400');
+  }
+
   .note-prose hr {
     border-color: var(--note-border);
     @apply my-6;

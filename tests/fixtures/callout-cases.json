@@ -1,0 +1,128 @@
+{
+	"cases": [
+		{
+			"name": "all five types",
+			"md": "> [!note]\n> a\n\n> [!tip]\n> b\n\n> [!important]\n> c\n\n> [!warning]\n> d\n\n> [!caution]\n> e",
+			"callouts": [
+				{ "style": "note", "title": "", "label": "Note", "body": "a" },
+				{ "style": "tip", "title": "", "label": "Tip", "body": "b" },
+				{ "style": "important", "title": "", "label": "Important", "body": "c" },
+				{ "style": "warning", "title": "", "label": "Warning", "body": "d" },
+				{ "style": "caution", "title": "", "label": "Caution", "body": "e" }
+			]
+		},
+		{
+			"name": "an unknown type uses the note style and its own name",
+			"md": "> [!foo]\n> text",
+			"callouts": [{ "style": "note", "title": "", "label": "Foo", "body": "text" }]
+		},
+		{
+			"name": "any letter case",
+			"md": "> [!WARNING]\n> a\n\n> [!Tip]\n> b\n\n> [!FOO]\n> c",
+			"callouts": [
+				{ "style": "warning", "title": "", "label": "Warning", "body": "a" },
+				{ "style": "tip", "title": "", "label": "Tip", "body": "b" },
+				{ "style": "note", "title": "", "label": "Foo", "body": "c" }
+			]
+		},
+		{
+			"name": "text on the marker line is the title, also without a body",
+			"md": "> [!tip] Book the train",
+			"callouts": [{ "style": "tip", "title": "Book the train", "label": "Tip", "body": "" }]
+		},
+		{
+			"name": "a title and a body (an existing note keeps its text)",
+			"md": "> [!note] Book the train before Friday\n> Prices go up after that.",
+			"callouts": [
+				{ "style": "note", "title": "Book the train before Friday", "label": "Note", "body": "Prices go up after that." }
+			]
+		},
+		{
+			"name": "a body continued without >",
+			"md": "> [!note] Title\nstill the body",
+			"callouts": [{ "style": "note", "title": "Title", "label": "Note", "body": "still the body" }]
+		},
+		{
+			"name": "no body",
+			"md": "> [!caution]\n\nafter",
+			"callouts": [{ "style": "caution", "title": "", "label": "Caution", "body": "" }]
+		},
+		{
+			"name": "the empty body line the / menu leaves",
+			"md": "> [!note]\n> ",
+			"callouts": [{ "style": "note", "title": "", "label": "Note", "body": "" }]
+		},
+		{
+			"name": "no space after >",
+			"md": ">[!tip]\n>text",
+			"callouts": [{ "style": "tip", "title": "", "label": "Tip", "body": "text" }]
+		},
+		{
+			"name": "a list in the body",
+			"md": "> [!note]\n> - one\n> - two",
+			"callouts": [{ "style": "note", "title": "", "label": "Note", "body": "one two" }]
+		},
+		{
+			"name": "a list being typed reads as a setext underline",
+			"md": "> [!note]\n> -",
+			"callouts": [{ "style": "note", "title": "", "label": "Note", "body": "" }]
+		},
+		{
+			"name": "a callout inside a callout",
+			"md": "> [!note]\n> outer\n> > [!tip]\n> > inner",
+			"callouts": [
+				{ "style": "note", "title": "", "label": "Note", "body": "outer Tip inner" },
+				{ "style": "tip", "title": "", "label": "Tip", "body": "inner" }
+			]
+		},
+		{
+			"name": "a callout inside a quote",
+			"md": "> quoted\n> > [!tip]\n> > inner",
+			"callouts": [{ "style": "tip", "title": "", "label": "Tip", "body": "inner" }]
+		},
+		{
+			"name": "in a list item",
+			"md": "- item\n\n  > [!important]\n  > body\n\n1. > [!warning] W\n   > b",
+			"callouts": [
+				{ "style": "important", "title": "", "label": "Important", "body": "body" },
+				{ "style": "warning", "title": "W", "label": "Warning", "body": "b" }
+			]
+		},
+		{
+			"name": "foldable markers lose the sign",
+			"md": "> [!note]- Closed\n> a\n\n> [!tip]+\n> b",
+			"callouts": [
+				{ "style": "note", "title": "Closed", "label": "Note", "body": "a" },
+				{ "style": "tip", "title": "", "label": "Tip", "body": "b" }
+			]
+		},
+		{
+			"name": "a title with a tag, a link and formatting",
+			"md": "> [!note] Call #acme about [the **docs**](https://a.se) today\n> body",
+			"callouts": [
+				{
+					"style": "note",
+					"title": "Call #acme about [the **docs**](https://a.se) today",
+					"label": "Note",
+					"shown": "Call #acme about the docs today",
+					"body": "body"
+				}
+			]
+		},
+		{
+			"name": "formatting that runs past the title line",
+			"md": "> [!note] *one\n> two*",
+			"callouts": [{ "style": "note", "title": "*one", "label": "Note", "shown": "one", "body": "two" }]
+		},
+		{ "name": "an escaped marker stays", "md": "> \\[!note] text", "callouts": [] },
+		{ "name": "a marker further down in a quote stays", "md": "> first\n> [!note]\n> last", "callouts": [] },
+		{ "name": "a marker after an empty first line stays", "md": ">\n> [!note]", "callouts": [] },
+		{ "name": "a marker outside a quote stays", "md": "[!note] text", "callouts": [] },
+		{ "name": "fenced code", "md": "```\n> [!note]\n```\n\n> ```\n> [!note]\n> ```", "callouts": [] },
+		{ "name": "indented code, also in a quote", "md": "    > [!note]\n\n>     [!note]", "callouts": [] },
+		{ "name": "inline code", "md": "> `[!note]` is the marker", "callouts": [] },
+		{ "name": "a link is not a marker", "md": "> [!note](https://a.se) x\n\n> [!note][ref] y", "callouts": [] },
+		{ "name": "text glued to the marker", "md": "> [!note]text\n\n> [!note]-text", "callouts": [] },
+		{ "name": "an empty or spaced type", "md": "> [!] x\n\n> [!to do] y", "callouts": [] }
+	]
+}

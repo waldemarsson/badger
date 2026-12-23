@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Text } from '@codemirror/state';
 import { GFM, parser } from '@lezer/markdown';
 
 const {
@@ -13,6 +13,7 @@ const {
 	slashItemsAt,
 	applySlashItem
 } = await import('../src/lib/slash-menu.ts');
+const { calloutOf } = await import('../src/lib/callouts.ts');
 
 const md = parser.configure(GFM);
 const item = (id) => SLASH_ITEMS.find((i) => i.id === id);
@@ -143,7 +144,7 @@ test('calculation snippet: a ```calc fence with the cursor on its body line', ()
 
 test('task, callout and date insert their text with the cursor after it', () => {
 	assert.equal(item('task').template(fixedDate), '- [ ] ${}');
-	assert.equal(item('callout').template(fixedDate), '> [!note] ${}');
+	assert.equal(item('callout').template(fixedDate), '> [!note]\n> ${}');
 	assert.equal(item('date').template(fixedDate), '2026-01-05${}');
 });
 
@@ -172,7 +173,7 @@ test('slashInsertion: block items after text start a new line and drop the trail
 	});
 	assert.deepEqual(slashInsertion(item('callout'), 'x ', null, fixedDate), {
 		deleteBefore: 1,
-		template: '\n> [!note] ${}'
+		template: '\n> [!note]\n> ${}'
 	});
 });
 
@@ -191,11 +192,11 @@ test('slashInsertion: a table needs a blank line before it', () => {
 test('slashInsertion: after list or quote markers, one-line items stay in that container', () => {
 	assert.deepEqual(slashInsertion(item('callout'), '1. ', null, fixedDate), {
 		deleteBefore: 0,
-		template: '> [!note] ${}'
+		template: '> [!note]\n   > ${}'
 	});
 	assert.deepEqual(slashInsertion(item('callout'), '> ', null, fixedDate), {
 		deleteBefore: 0,
-		template: '> [!note] ${}'
+		template: '> [!note]\n> > ${}'
 	});
 });
 
@@ -238,6 +239,47 @@ const nodes = (doc, name) => {
 	md.parse(doc).iterate({ enter: (n) => void (n.name === name && found.push(doc.slice(n.from, n.to))) });
 	return found;
 };
+
+test('applySlashItem: a callout is two lines, the cursor on the second, both in one callout', () => {
+	const cases = [
+		['/callout', '> [!note]\n> '],
+		['Text\n/callout', 'Text\n> [!note]\n> '],
+		['Some text /callout', 'Some text\n> [!note]\n> '],
+		['- /callout', '- > [!note]\n  > '],
+		['10. /callout', '10. > [!note]\n    > '],
+		['- [ ] /callout', '- > [!note]\n  > '],
+		['1. [x] /callout', '1. > [!note]\n   > '],
+		['- a\n  - b /callout', '- a\n  - b\n    > [!note]\n    > '],
+		['- a\n\n  /callout', '- a\n\n  > [!note]\n  > '],
+		['> /callout', '> > [!note]\n> > '],
+		['> quoted /callout', '> quoted\n> > [!note]\n> > '],
+		['> quoted\n> /callout', '> quoted\n> > [!note]\n> > '],
+		['- > /callout', '- > > [!note]\n  > > '],
+		// A quote just above would take the marker in: an empty line closes it first.
+		['> quoted\n/callout', '> quoted\n\n> [!note]\n> '],
+		['> quoted\n>\n/callout', '> quoted\n>\n\n> [!note]\n> '],
+		['> > deep\n> /callout', '> > deep\n> \n> > [!note]\n> > ']
+	];
+	for (const [doc, expected] of cases) {
+		const target = {
+			state: EditorState.create({ doc }),
+			dispatch(tr) {
+				this.state = tr.state;
+			}
+		};
+		applySlashItem(target, item('callout'), doc.lastIndexOf('/'), doc.length, fixedDate);
+		const result = target.state.doc.toString();
+		assert.equal(result, expected, doc);
+		assert.equal(target.state.selection.main.head, result.length, `cursor: ${doc}`);
+		// Typing on the second line: the innermost quote there is the one the marker opens.
+		const typed = `${result}body`;
+		let quote = md.parse(typed).resolve(typed.length, -1);
+		while (quote && quote.name !== 'Blockquote') quote = quote.parent;
+		assert.ok(quote, `no quote: ${doc}`);
+		const callout = calloutOf(Text.of(typed.split('\n')), quote);
+		assert.equal(callout?.className, 'callout-note', `${doc} → ${typed}`);
+	}
+});
 
 test('applySlashItem: code block from a nested list item keeps one indent and closes', () => {
 	const doc = insert('- a\n  - b\n    - /code', 'code');

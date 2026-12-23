@@ -40,10 +40,10 @@ public enum DailyNotification: String, CaseIterable, Sendable {
             let waiting = HandoverRepository.selectIncoming(handovers, today: day)
             guard !due.isEmpty || waiting != nil else { return nil }
             let counts = due.map { "\($0.items.count) \($0.group == .overdue ? "overdue" : "due today")" }
-            var lines = due.flatMap(\.items).prefix(Self.maxTitles).map(\.title)
-            if let waiting {
-                lines.append("Handover waiting from \(TaskLists.formatDay(waiting.date, now: fireAt))")
-            }
+            // The handover first: a collapsed banner shows only two lines of the body.
+            let handover = waiting.map { "Handover waiting from \(TaskLists.formatDay($0.date, now: fireAt))" }
+            let titles = due.flatMap(\.items).prefix(Self.maxTitles).map(\.title).joined(separator: " · ")
+            let lines = [handover, titles].compactMap(\.self).filter { !$0.isEmpty }
             return DailyNotificationRequest(
                 kind: self, identifier: identifier(on: day), title: title,
                 subtitle: counts.joined(separator: " · "), body: lines.joined(separator: "\n"), fireAt: fireAt)

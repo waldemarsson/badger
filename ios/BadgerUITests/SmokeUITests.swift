@@ -122,13 +122,6 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(app.staticTexts["settings.syncStatus"].label.hasSuffix("Off"))
         let notificationStatus = app.staticTexts["settings.notificationStatus"]
         scroll(app, to: notificationStatus)
-        // Turning one on needs iOS's permission prompt: see VisualEvidenceUITests.
-        for name in ["morningDigest", "handoverReminder"] {
-            let daily = app.switches["settings.\(name)"]
-            scroll(app, to: daily)
-            XCTAssertEqual(daily.value as? String, "0", "\(name) is not off by default")
-            XCTAssertFalse(app.datePickers["settings.\(name).time"].exists, "time shown while \(name) is off")
-        }
 
         open(app, tab: "today")
         scroll(app, to: editor)
@@ -138,6 +131,14 @@ final class SmokeUITests: LocalUITestCase {
 
         open(app, tab: "settings")
         XCTAssertEqual(target.value as? String, "7.5", "daily target did not persist across tab switch")
+
+        // Turning one on needs iOS's permission prompt: see VisualEvidenceUITests.
+        for name in ["morningDigest", "handoverReminder"] {
+            let daily = app.switches["settings.\(name)"]
+            scroll(app, to: daily)
+            XCTAssertEqual(daily.value as? String, "0", "\(name) is not off by default")
+            XCTAssertFalse(app.datePickers["settings.\(name).time"].exists, "time shown while \(name) is off")
+        }
     }
 
     /// Notes (AC1): the tree in Mac order, expand/collapse, new folder and note, rename, pin, move,

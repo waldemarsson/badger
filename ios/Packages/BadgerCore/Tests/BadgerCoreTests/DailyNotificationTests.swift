@@ -57,8 +57,8 @@ struct DailyNotificationTests {
                 "4 overdue", "4 overdue",
             ])
         #expect(digests[0].title == "Morning digest")
-        #expect(digests[0].body == "Late\nTimed\nToday\nHandover waiting from Tue 10 Nov")
-        #expect(digests[3].body == "Late\nTimed\nToday\nHandover waiting from Tue 10 Nov")
+        #expect(digests[0].body == "Handover waiting from Tue 10 Nov\nLate · Timed · Today")
+        #expect(digests[3].body == "Handover waiting from Tue 10 Nov\nLate · Timed · Today")
     }
 
     @Test func noDigestOnAnEmptyDay() async throws {

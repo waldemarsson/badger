@@ -135,7 +135,7 @@ final class SmokeUITests: LocalUITestCase {
 
     /// Notes (AC1): the tree in Mac order, expand/collapse, new folder and note, rename, pin, move,
     /// duplicate, delete, reorder; the note (AC2): Read view checkboxes, task chip, backlinks,
-    /// wikilinks (existing and new), Edit with the keyboard bar, autosave on Back, JSON Format and
+    /// calc results, wikilinks (existing and new), Edit with the keyboard bar, autosave on Back, JSON Format and
     /// lint, and a `#tag` opening Search.
     func testNotesJourney() {
         let app = launchSample()
@@ -259,6 +259,13 @@ final class SmokeUITests: LocalUITestCase {
         if !backlink.isHittable { app.swipeUp() }
         backlink.tap()
         XCTAssertTrue(waitFor(readTitle, label: "Weekly sync"), "backlink did not open the note")
+        // A calc row is one element: its expression, then its result. Tapping the result copies it.
+        let rooms = element(app, "note.calc").descendants(matching: .any)["rooms = 9 * 1 380,50, 12\u{a0}424,50"]
+        XCTAssertTrue(appears(rooms), "no calc result")
+        scroll(app, to: rooms)
+        XCTAssertNotEqual(rooms.value as? String, "Copied")
+        rooms.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(waitFor(rooms, value: "Copied"), "copying a result was not confirmed")
         // An unresolved wikilink creates the note in the same folder and opens it in Edit.
         let retro = app.links["Retro ideas"]
         XCTAssertTrue(appears(retro), "no wikilink")

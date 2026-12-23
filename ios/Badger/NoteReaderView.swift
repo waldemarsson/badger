@@ -152,6 +152,8 @@ private struct BlockView: View {
             .padding(Spacing.md)
             .background(Color.theme.codeBg, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
             .accessibilityIdentifier("note.code")
+        case .calc(_, let rows):
+            if !rows.isEmpty { CalcBlockView(rows: rows) }
         case .html(let text):
             Text(text).font(.theme.mono).foregroundStyle(Color.theme.ink2)
         case .table(let header, let rows):

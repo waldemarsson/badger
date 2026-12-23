@@ -210,7 +210,7 @@ public final class NoteEditorViewModel {
     public var isDirty: Bool { text != savedText }
 
     /// The Read view of a Markdown note.
-    public var document: MarkdownDocument { MarkdownDocument(parsing: text) }
+    public var document: MarkdownDocument { MarkdownDocument(parsing: text).evaluatingCalc() }
 
     /// Why a JSON note isn't valid JSON (`Invalid JSON: line L, col C`); `nil` when it is, or for Markdown.
     public var jsonError: JsonFormatter.SyntaxError? {

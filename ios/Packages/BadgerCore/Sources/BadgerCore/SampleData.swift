@@ -84,6 +84,18 @@ public enum SampleData {
                 - [ ] Share the [[Checkout redesign notes|redesign]] prototype
                 - [x] Book the review room
                 Next: [[Retro ideas]] #meeting
+
+                ```calc
+                // Offsite, 9 people
+                rooms = 9 * 1 380,50
+                train = 2 * 9 * 245 kr
+                dinner = (6 * 425 + 3 * 189) + 12% // menus and drinks, tip included
+                fixed = sum
+
+                venue = 4 500 + deposit
+                snacks = 9 * 85
+                total = fixed + sum
+                ```
                 """)
         try notes.createTitled(
             "Reading list", body: "- *Designing Data-Intensive Applications*\n- ~~Old blog post~~ #reading")

@@ -69,3 +69,15 @@ cargo test --release js_runner::tests::oom_stress -- --ignored
 ## Formatting and lint split
 
 Frontend formatting and linting are handled by the Node toolchain, while Rust quality checks are handled by Cargo commands. `eslint.config.js` explicitly ignores generated directories and the Rust backend tree, so JavaScript linting expectations stop at the frontend boundary.
+
+## Automatic reruns of macOS CI jobs
+
+GitHub sometimes has no macOS runner. It then cancels the job after about 15 minutes with zero steps and the annotation `The job was not acquired by Runner of type hosted even after multiple attempts`. `.github/workflows/rerun-macos-jobs.yml` looks for such jobs in the `iOS` and `Mac` workflows every 10 minutes (GitHub may start a scheduled run late) and reruns only that job, through `scripts/rerun-macos-jobs.py`.
+
+- **Limit:** five reruns per run, at least 5, 10, 20, 40 and 80 minutes after the job was cancelled. Reruns started by hand count too. After the fifth it stops, and the sweep's job summary says so for as long as the run is less than two days old.
+- **Never rerun:** a run with a newer run on the same branch, a PR that is closed or has a newer commit, and any run where a job failed, timed out or was cancelled for another reason. Runs created more than two days ago are left alone.
+- **Security:** the job can write to Actions, so it only runs the script from `main`, never PR code.
+- **Turn it off:** `gh workflow disable rerun-macos-jobs.yml`; `gh workflow enable rerun-macos-jobs.yml` turns it back on. GitHub also disables scheduled workflows after 60 days without repository activity.
+- **Run it now:** `gh workflow run rerun-macos-jobs.yml`.
+
+If GitHub changes the annotation text, nothing is rerun until `NOT_ACQUIRED` in the script is updated.

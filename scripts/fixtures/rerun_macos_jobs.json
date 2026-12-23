@@ -1,0 +1,806 @@
+{
+ "ios_never_acquired_1": {
+  "run": {
+   "id": 51254026056,
+   "name": "iOS",
+   "run_number": 58,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 1,
+   "head_branch": "agent/builder/6eeb7c379116",
+   "head_sha": "ed1fcee524001841f9ba053e240c82b93ea8cde0",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51254026056",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158320002817,
+    "name": "ios",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T05:27:48Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158320002817": [
+    {
+     "annotation_level": "failure",
+     "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+    }
+   ]
+  }
+ },
+ "ios_never_acquired_2": {
+  "run": {
+   "id": 51254026056,
+   "name": "iOS",
+   "run_number": 58,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 2,
+   "head_branch": "agent/builder/6eeb7c379116",
+   "head_sha": "ed1fcee524001841f9ba053e240c82b93ea8cde0",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51254026056",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158328199172,
+    "name": "ios",
+    "run_attempt": 2,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T05:43:37Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158328199172": [
+    {
+     "annotation_level": "failure",
+     "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+    }
+   ]
+  }
+ },
+ "ios_never_acquired_other_pr": {
+  "run": {
+   "id": 51354179327,
+   "name": "iOS",
+   "run_number": 69,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 2,
+   "head_branch": "agent/builder/a91985afa4cf",
+   "head_sha": "6748b3902dc4c7a7039c512408f77712a85bc6d6",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51354179327",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158669090245,
+    "name": "ios",
+    "run_attempt": 2,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T14:50:06Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158669090245": [
+    {
+     "annotation_level": "failure",
+     "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+    }
+   ]
+  }
+ },
+ "mac_never_acquired": {
+  "run": {
+   "id": 51408020458,
+   "name": "Mac",
+   "run_number": 48,
+   "event": "push",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 1,
+   "head_branch": "main",
+   "head_sha": "c0228bb8333a4c33fea3d9073bb27ec18fe41c8e",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51408020458",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158844461732,
+    "name": "audit",
+    "run_attempt": 1,
+    "conclusion": "success",
+    "completed_at": "2026-12-23T18:34:08Z",
+    "labels": [
+     "ubuntu-latest"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     },
+     {
+      "name": "Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Setup Node",
+      "conclusion": "success"
+     },
+     {
+      "name": "Install cargo-deny",
+      "conclusion": "success"
+     },
+     {
+      "name": "cargo deny",
+      "conclusion": "success"
+     },
+     {
+      "name": "npm audit",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Setup Node",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "id": 158844462428,
+    "name": "gates / gates",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T18:48:40Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158844461732": [
+    {
+     "annotation_level": "warning",
+     "message": "cargo deny check reported findings or failed to run (see job log)"
+    }
+   ],
+   "158844462428": [
+    {
+     "annotation_level": "failure",
+     "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+    }
+   ]
+  }
+ },
+ "mac_never_acquired_rerun": {
+  "run": {
+   "id": 51283774055,
+   "name": "Mac",
+   "run_number": 42,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 2,
+   "head_branch": "agent/builder/9b1e4ee5d11c",
+   "head_sha": "febc79c4286f64343a0ed5eb430d56e5cd463a6d",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51283774055",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158428132131,
+    "name": "gates / gates",
+    "run_attempt": 2,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T08:44:13Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   },
+   {
+    "id": 158428135951,
+    "name": "audit",
+    "run_attempt": 2,
+    "conclusion": "success",
+    "completed_at": "2026-12-23T08:12:39Z",
+    "labels": [
+     "ubuntu-latest"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     },
+     {
+      "name": "Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Setup Node",
+      "conclusion": "success"
+     },
+     {
+      "name": "Install cargo-deny",
+      "conclusion": "success"
+     },
+     {
+      "name": "cargo deny",
+      "conclusion": "success"
+     },
+     {
+      "name": "npm audit",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Setup Node",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ],
+  "annotations": {
+   "158428132131": [
+    {
+     "annotation_level": "failure",
+     "message": "The job was not acquired by Runner of type hosted even after multiple attempts"
+    }
+   ],
+   "158428135951": []
+  }
+ },
+ "job_timeout": {
+  "run": {
+   "id": 51303341493,
+   "name": "iOS",
+   "run_number": 67,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "head_branch": "agent/builder/ceff777f3415",
+   "head_sha": "f36024597288e3ff95588d81973222ab62f11748",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51303341493",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158483695664,
+    "name": "ios",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T10:27:01Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     },
+     {
+      "name": "Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Select Xcode 27.2",
+      "conclusion": "success"
+     },
+     {
+      "name": "Lint Swift",
+      "conclusion": "success"
+     },
+     {
+      "name": "Test BadgerCore",
+      "conclusion": "success"
+     },
+     {
+      "name": "Test BadgerCloudKit",
+      "conclusion": "success"
+     },
+     {
+      "name": "Dry-run Xcode Cloud post-clone script",
+      "conclusion": "success"
+     },
+     {
+      "name": "Dry-run Xcode Cloud post-xcodebuild script",
+      "conclusion": "success"
+     },
+     {
+      "name": "Build, then boot the simulator",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run tests (BadgerCI plan)",
+      "conclusion": "cancelled"
+     },
+     {
+      "name": "Upload test results",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Shut down the simulator",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ],
+  "annotations": {
+   "158483695664": [
+    {
+     "annotation_level": "failure",
+     "message": "The job has exceeded the maximum execution time of 30m0s"
+    },
+    {
+     "annotation_level": "failure",
+     "message": "The operation was canceled."
+    }
+   ]
+  }
+ },
+ "test_failure": {
+  "run": {
+   "id": 51355544591,
+   "name": "iOS",
+   "run_number": 70,
+   "event": "pull_request",
+   "status": "completed",
+   "conclusion": "failure",
+   "run_attempt": 4,
+   "head_branch": "agent/builder/81be021fa486",
+   "head_sha": "8eccc8d48d8853050bf11a082237e4ab9d92e7e9",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51355544591",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158811985615,
+    "name": "ios",
+    "run_attempt": 4,
+    "conclusion": "failure",
+    "completed_at": "2026-12-23T18:17:13Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     },
+     {
+      "name": "Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Select Xcode 27.2",
+      "conclusion": "success"
+     },
+     {
+      "name": "Lint Swift",
+      "conclusion": "success"
+     },
+     {
+      "name": "Test BadgerCore",
+      "conclusion": "success"
+     },
+     {
+      "name": "Test BadgerCloudKit",
+      "conclusion": "success"
+     },
+     {
+      "name": "Dry-run Xcode Cloud post-clone script",
+      "conclusion": "success"
+     },
+     {
+      "name": "Dry-run Xcode Cloud post-xcodebuild script",
+      "conclusion": "success"
+     },
+     {
+      "name": "Build, then boot the simulator",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run tests (BadgerCI plan)",
+      "conclusion": "failure"
+     },
+     {
+      "name": "Upload test results",
+      "conclusion": "success"
+     },
+     {
+      "name": "Shut down the simulator",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ],
+  "annotations": {
+   "158811985615": [
+    {
+     "annotation_level": "failure",
+     "message": "Process completed with exit code 65."
+    }
+   ]
+  }
+ },
+ "ios_superseded": {
+  "run": {
+   "id": 51407737496,
+   "name": "iOS",
+   "run_number": 72,
+   "event": "push",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "head_branch": "main",
+   "head_sha": "e43362852b2c3c594e536f0a1d5c97bc2416b958",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51407737496",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158843479161,
+    "name": "ios",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T18:33:40Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158843479161": [
+    {
+     "annotation_level": "failure",
+     "message": "Canceling since a higher priority waiting request for ios-refs/heads/main exists"
+    }
+   ]
+  }
+ },
+ "ios_superseding": {
+  "run": {
+   "id": 51408020147,
+   "name": "iOS",
+   "run_number": 73,
+   "event": "push",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "head_branch": "main",
+   "head_sha": "c0228bb8333a4c33fea3d9073bb27ec18fe41c8e",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51408020147",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158844460038,
+    "name": "ios",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T19:14:31Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     },
+     {
+      "name": "Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Select Xcode 27.2",
+      "conclusion": "success"
+     },
+     {
+      "name": "Lint Swift",
+      "conclusion": "success"
+     },
+     {
+      "name": "Test BadgerCore",
+      "conclusion": "success"
+     },
+     {
+      "name": "Test BadgerCloudKit",
+      "conclusion": "success"
+     },
+     {
+      "name": "Dry-run Xcode Cloud post-clone script",
+      "conclusion": "success"
+     },
+     {
+      "name": "Dry-run Xcode Cloud post-xcodebuild script",
+      "conclusion": "success"
+     },
+     {
+      "name": "Build, then boot the simulator",
+      "conclusion": "success"
+     },
+     {
+      "name": "Run tests (BadgerCI plan)",
+      "conclusion": "cancelled"
+     },
+     {
+      "name": "Upload test results",
+      "conclusion": "skipped"
+     },
+     {
+      "name": "Shut down the simulator",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success"
+     }
+    ]
+   }
+  ],
+  "annotations": {
+   "158844460038": [
+    {
+     "annotation_level": "failure",
+     "message": "The job has exceeded the maximum execution time of 30m0s"
+    },
+    {
+     "annotation_level": "failure",
+     "message": "The operation was canceled."
+    }
+   ]
+  }
+ },
+ "mac_superseded": {
+  "run": {
+   "id": 51252833305,
+   "name": "Mac",
+   "run_number": 40,
+   "event": "push",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "head_branch": "main",
+   "head_sha": "9bcda44c656980587335322ca7ff88f831f5b2a3",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51252833305",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158316107369,
+    "name": "audit",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T05:05:35Z",
+    "labels": [
+     "ubuntu-latest"
+    ],
+    "steps": []
+   },
+   {
+    "id": 158316107817,
+    "name": "gates / gates",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T05:05:35Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158316107369": [
+    {
+     "annotation_level": "failure",
+     "message": "Canceling since a higher priority waiting request for mac-refs/heads/main exists"
+    }
+   ],
+   "158316107817": [
+    {
+     "annotation_level": "failure",
+     "message": "Canceling since a higher priority waiting request for mac-refs/heads/main exists"
+    }
+   ]
+  }
+ },
+ "mac_superseded_audit_done": {
+  "run": {
+   "id": 51232212889,
+   "name": "Mac",
+   "run_number": 35,
+   "event": "push",
+   "status": "completed",
+   "conclusion": "cancelled",
+   "run_attempt": 1,
+   "head_branch": "main",
+   "head_sha": "bae160e42bd46aafe7a128791f5b3665cfca090b",
+   "html_url": "https://github.com/waldemarsson/badger/actions/runs/51232212889",
+   "head_repository": {
+    "full_name": "waldemarsson/badger",
+    "owner": {
+     "login": "waldemarsson"
+    }
+   }
+  },
+  "jobs": [
+   {
+    "id": 158248117003,
+    "name": "audit",
+    "run_attempt": 1,
+    "conclusion": "success",
+    "completed_at": "2026-12-23T02:52:52Z",
+    "labels": [
+     "ubuntu-latest"
+    ],
+    "steps": [
+     {
+      "name": "Set up job",
+      "conclusion": "success"
+     },
+     {
+      "name": "Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Setup Node",
+      "conclusion": "success"
+     },
+     {
+      "name": "Install cargo-deny",
+      "conclusion": "success"
+     },
+     {
+      "name": "cargo deny",
+      "conclusion": "success"
+     },
+     {
+      "name": "npm audit",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Setup Node",
+      "conclusion": "success"
+     },
+     {
+      "name": "Post Checkout",
+      "conclusion": "success"
+     },
+     {
+      "name": "Complete job",
+      "conclusion": "success"
+     }
+    ]
+   },
+   {
+    "id": 158248117610,
+    "name": "gates / gates",
+    "run_attempt": 1,
+    "conclusion": "cancelled",
+    "completed_at": "2026-12-23T02:53:28Z",
+    "labels": [
+     "xcode-27"
+    ],
+    "steps": []
+   }
+  ],
+  "annotations": {
+   "158248117003": [
+    {
+     "annotation_level": "warning",
+     "message": "cargo deny check reported findings or failed to run (see job log)"
+    }
+   ],
+   "158248117610": [
+    {
+     "annotation_level": "failure",
+     "message": "Canceling since a higher priority waiting request for mac-refs/heads/main exists"
+    }
+   ]
+  }
+ }
+}

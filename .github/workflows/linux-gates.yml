@@ -1,0 +1,60 @@
+name: Linux gates
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The AGENTS.md gates that need no Mac. Shared by linux.yml (PRs/main) and release.yml (v* tags).
+  # No Rust compilation: the app ships for macOS only, so clippy and tests stay in mac-gates.yml.
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Installed apps only accept updates signed by the key behind this pubkey; the
+      # placeholder verifies nothing, so never ship it.
+      - name: Check updater public key is set
+        run: |
+          if jq -e '.plugins.updater.pubkey | test("^REPLACE_")' src-tauri/tauri.conf.json > /dev/null; then
+            echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is still the placeholder"
+            exit 1
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run vite:build
+
+      - name: npm run check
+        run: npm run check
+
+      - name: npm run lint
+        run: npm run lint
+
+      - name: Frontend unit tests
+        run: node --test tests/*.mjs
+
+      # rerun-macos-jobs.yml runs this script on ubuntu-latest. The signing-profile tests need stock
+      # macOS Python and openssl, so they are in mac-gates.yml.
+      - name: Rerun script tests
+        run: python3 -m unittest scripts/test_rerun_macos_jobs.py -v
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+          components: rustfmt
+
+      - name: cargo fmt
+        run: cargo fmt --check

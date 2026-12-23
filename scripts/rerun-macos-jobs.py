@@ -6,7 +6,7 @@ NOT_ACQUIRED. .github/workflows/rerun-macos-jobs.yml runs this on a schedule. It
 the run attempt number says how many reruns there have been. See docs/development-notes.md.
 
 Needs `gh` with GH_TOKEN (actions: write, checks: read, pull-requests: read) and GITHUB_REPOSITORY.
-Stdlib only; the tests run under stock macOS /usr/bin/python3 (3.9).
+Stdlib only; it and its tests run on ubuntu-latest with the image's python3.
 """
 
 import datetime

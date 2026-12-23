@@ -5,11 +5,13 @@ import Foundation
 /// and returns NUL-terminated UTF-8 JSON; returned strings must be released with `badger_ck_free`.
 /// The calls block until CloudKit answers, so Rust calls them from a blocking thread.
 ///
-/// Response shapes: `{"ok": <value>}` or `{"error": "<message for the user>", "status": "<AccountStatus>"?}`.
+/// Response shapes: `{"ok": <value>}` or
+/// `{"error": "<message for the user>", "status": "<AccountStatus>"?, "offline": true?}`.
 enum FFIBridge {
     struct Failure: Encodable {
         let error: String
         let status: AccountStatus?
+        var offline: Bool?
     }
 
     struct Success<Value: Encodable>: Encodable {
@@ -30,10 +32,11 @@ enum FFIBridge {
         do {
             return encode(Success(ok: try await transport.sync(request)))
         } catch let error as TransportError {
-            if case .unavailable(let status) = error {
-                return encode(Failure(error: error.description, status: status))
+            switch error {
+            case .unavailable(let status): return encode(Failure(error: error.description, status: status))
+            case .offline: return encode(Failure(error: error.description, status: nil, offline: true))
+            case .failed: return encode(Failure(error: error.description, status: nil))
             }
-            return encode(Failure(error: error.description, status: nil))
         } catch {
             return encode(Failure(error: "\(error)", status: nil))
         }

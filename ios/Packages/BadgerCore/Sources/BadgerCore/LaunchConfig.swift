@@ -19,11 +19,18 @@ public struct LaunchConfig: Equatable, Sendable {
     public var seed: Seed?
     /// `-badger-open-task <title>`: open the named task's detail sheet on launch.
     public var openTaskTitle: String?
+    /// `-badger-sync-state <name>`: show iCloud Sync on in a fixed state, without contacting
+    /// iCloud (test simulators have no account).
+    public var syncState: SyncState?
     /// Arguments that were recognized but unusable, for the app to log. Never fatal.
     public var problems: [String] = []
 
     public enum Appearance: String, Sendable {
         case light, dark
+    }
+
+    public enum SyncState: String, Sendable, CaseIterable {
+        case synced, waiting, offline, attention, first
     }
 
     /// Deterministic starting data for UI tests and screenshots.
@@ -77,6 +84,13 @@ public struct LaunchConfig: Equatable, Sendable {
                     config.appearance = appearance
                 } else {
                     config.problems.append("\(flag) '\(raw)' is not light or dark; following the system")
+                }
+            case "-badger-sync-state":
+                guard let raw = value(for: flag) else { break }
+                if let state = SyncState(rawValue: raw) {
+                    config.syncState = state
+                } else {
+                    config.problems.append("\(flag) '\(raw)' is not a sync state; ignored")
                 }
             case "-badger-open-task":
                 guard let raw = value(for: flag) else { break }

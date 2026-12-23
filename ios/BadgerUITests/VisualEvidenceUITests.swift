@@ -209,6 +209,30 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         }
     }
 
+    /// SWF-135 evidence: the daily notifications in Settings, off and on (allowing the permission
+    /// prompt when iOS shows it). Fails when notifications were denied on this simulator.
+    func testDailyNotificationsInLightAndDark() {
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            open(app, tab: "settings")
+            let reminder = app.switches["settings.handoverReminder"]
+            app.swipeUp()
+            XCTAssertTrue(appears(reminder))
+            shot(app, "ac1-\(appearance)-settings-off")
+            for name in ["morningDigest", "handoverReminder"] {
+                app.switches["settings.\(name)"].switches.firstMatch.tap()
+                let time = app.datePickers["settings.\(name).time"]
+                if !time.waitForExistence(timeout: 5), allow.exists { allow.tap() }
+                XCTAssertTrue(appears(time), "no time for \(name)")
+            }
+            app.swipeUp()
+            shot(app, "ac1-\(appearance)-settings-on")
+            app.terminate()
+        }
+    }
+
     /// SWF-147 evidence: lit phrases in both quick-add fields, before and after a tap, and in text
     /// longer than the field. The clock is the mockup's (Tuesday 22 December 2026).
     func testQuickAddHighlightsInLightAndDark() {

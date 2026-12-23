@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Settings: appearance, the daily hours target, iCloud Sync and notification permission.
+/// Settings: appearance, the daily hours target, iCloud Sync and notifications.
 struct SettingsView: View {
     @Bindable var settings: SettingsViewModel
     let refresh: () async -> Void
@@ -200,8 +200,47 @@ struct SettingsView: View {
             default:
                 EmptyView()
             }
+            ForEach(DailyNotification.allCases, id: \.self) { dailyNotification($0) }
+            footer(
+                "The digest comes on days with something to do, the reminder Monday to Friday while the day's "
+                    + "handover is empty. Set for this iPhone only.")
         } header: {
             SectionHeader(title: "Notifications", tone: .accent)
+        }
+    }
+
+    /// The switch, and its time while it is on.
+    @ViewBuilder private func dailyNotification(_ kind: DailyNotification) -> some View {
+        let setting = settings.dailyNotification(kind)
+        Toggle(
+            kind.title,
+            isOn: Binding(
+                get: { setting.isOn },
+                set: { on in
+                    Task {
+                        await settings.setDailyNotification(kind, on: on)
+                        await loadNotifications()
+                    }
+                })
+        )
+        .tint(Color.theme.success)
+        .disabled(notifications == .denied)
+        .accessibilityIdentifier("settings.\(kind.rawValue)")
+        .flatRow()
+        if setting.isOn {
+            DatePicker(
+                "Time",
+                selection: Binding(
+                    get: { setting.time.pickerDate },
+                    set: { date in
+                        Task { await settings.setDailyNotificationTime(kind, LocalDateTime(date).timeOfDay) }
+                    }),
+                displayedComponents: .hourAndMinute
+            )
+            .disabled(notifications == .denied)
+            .accessibilityLabel("\(kind.title) time")
+            .accessibilityIdentifier("settings.\(kind.rawValue).time")
+            .flatRow()
         }
     }
 

@@ -32,6 +32,7 @@ Parsed by `LaunchConfig` in `BadgerCore`, applied by `ios/Badger/AppLaunchConfig
 - `-badger-appearance light|dark`
 - `-badger-sync-state synced|waiting|offline|attention|first` (iCloud Sync on in a fixed state, without contacting iCloud; `waiting` shows only on the real clock, so don't pair it with `-badger-now`)
 - `-badger-seed-sample|empty|store-error` (fixed data, or a store that fails to open; `AppStore.live` reads it)
+- `-badger-open-task <title>`, `-badger-open-daily morningDigest|handoverReminder` (what tapping that notification opens)
 
 `LocalUITestCase.launch()` passes the first three on every launch. A new argument gets a parser test in `BadgerCore` first.
 

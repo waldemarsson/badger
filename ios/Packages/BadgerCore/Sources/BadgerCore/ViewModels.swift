@@ -363,7 +363,7 @@ public final class TasksViewModel {
     }
 }
 
-/// The Settings screen: theme, daily target and iCloud Sync.
+/// The Settings screen: theme, daily target, iCloud Sync and the daily notifications.
 @MainActor @Observable
 public final class SettingsViewModel {
     public private(set) var theme: Theme = .system
@@ -373,6 +373,7 @@ public final class SettingsViewModel {
     public private(set) var syncStatus = CloudSyncStatus(enabled: false)
     /// Why iCloud Sync couldn't be turned on.
     public private(set) var syncProblem: String?
+    private var dailyNotifications: [DailyNotification: DailyNotificationSetting] = [:]
     var syncing = false {
         didSet { syncStatus.syncing = syncing }
     }
@@ -432,7 +433,33 @@ public final class SettingsViewModel {
             dailyTargetText = SettingsRepository.format((try? services.settings.dailyTarget()) ?? 8)
         }
         syncStatus = (try? services.settings.syncStatus(syncing: syncing)) ?? CloudSyncStatus(enabled: false)
+        for kind in DailyNotification.allCases {
+            dailyNotifications[kind] = try? services.settings.dailyNotification(kind)
+        }
         updateWaiting()
+    }
+
+    public func dailyNotification(_ kind: DailyNotification) -> DailyNotificationSetting {
+        dailyNotifications[kind] ?? DailyNotificationSetting(isOn: false, time: kind.defaultTime)
+    }
+
+    /// Turns a daily notification on (asking for permission first; it stays off when notifications
+    /// aren't allowed) or off.
+    public func setDailyNotification(_ kind: DailyNotification, on: Bool) async {
+        if on, let center = services.notifications?.center {
+            guard (try? await center.requestAuthorization()) == true else { return }
+        }
+        var setting = dailyNotification(kind)
+        setting.isOn = on
+        try? services.settings.setDailyNotification(kind, setting)
+        await store?.refresh()
+    }
+
+    public func setDailyNotificationTime(_ kind: DailyNotification, _ time: TimeOfDay) async {
+        var setting = dailyNotification(kind)
+        setting.time = time
+        try? services.settings.setDailyNotification(kind, setting)
+        await store?.refresh()
     }
 
     public func setTheme(_ theme: Theme) async {

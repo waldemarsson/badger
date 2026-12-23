@@ -34,18 +34,29 @@ public struct SyncOutcome: Equatable, Sendable {
 /// lost a `serverRecordChanged` conflict to an older copy (up to three sends). Tasks completed
 /// within the Undo window, and their reminders, wait for a later pass. Notes whose titles clash
 /// after offline edits, and folders left in a cycle or with clashing sibling names, are repaired
-/// as local edits that sync back (`engine.rs`).
+/// as local edits that sync back (`engine.rs`). Only one pass runs at a time: the transport keeps
+/// per-call state, so overlapping calls would drop each other's fetched records.
 public actor SyncCoordinator {
     /// Guards against a transport that keeps saying "more coming".
     static let maxFetchRounds = 10_000
     /// Sends per pass: the first, and re-sends of saves that lost a conflict to an older copy.
     static let maxSendRounds = 3
+    /// The longest an open app goes without a pass, as silent pushes aren't guaranteed.
+    static let fallbackInterval: TimeInterval = 5 * 60
 
     let database: BadgerDatabase
     let transport: any CloudKitTransport
     let holdback: CompletionHoldback
     let clock: any BadgerClock
-    public private(set) var isSyncing = false
+    /// Calls to `syncOnce` not yet returned.
+    private(set) var callers = 0
+    public var isSyncing: Bool { callers > 0 }
+    /// The newest pass: running, or waiting for the one before it.
+    private var latest: Task<SyncOutcome, any Error>?
+    /// `latest` hasn't started, so a new call can share it.
+    private var latestIsWaiting = false
+    /// When the last pass ended and whether it threw.
+    private var lastPass: (ended: Date, failed: Bool)?
 
     public init(
         database: BadgerDatabase, transport: any CloudKitTransport, holdback: CompletionHoldback,
@@ -61,12 +72,40 @@ public actor SyncCoordinator {
         await transport.accountStatus()
     }
 
-    /// One pass, recording when it last succeeded (`last_sync_at_utc`) and what last went wrong
-    /// (`last_error`), in iPhone wording.
+    /// Runs a pass that starts after this call, so it sends every write made before it. Calls
+    /// arriving while a pass runs share the one that follows it, and its outcome or error.
     @discardableResult
     public func syncOnce() async throws -> SyncOutcome {
-        isSyncing = true
-        defer { isSyncing = false }
+        callers += 1
+        defer { callers -= 1 }
+        if latestIsWaiting, let latest { return try await latest.value }
+        let previous = latest
+        let pass = Task {
+            _ = await previous?.result
+            latestIsWaiting = false
+            return try await recordedPass()
+        }
+        latest = pass
+        latestIsWaiting = true
+        return try await pass.value
+    }
+
+    /// Whether a periodic tick needs a pass: none yet, the last one failed or is
+    /// `fallbackInterval` old, or local changes are waiting to be sent.
+    public func isPassDue() async -> Bool {
+        guard let lastPass, !lastPass.failed,
+            clock.now().timeIntervalSince(lastPass.ended) < Self.fallbackInterval
+        else { return true }
+        let waiting = try? await database.writer.read { db in
+            try Bool.fetchOne(
+                db, sql: "SELECT EXISTS (SELECT 1 FROM sync_outbox) OR EXISTS (SELECT 1 FROM sync_tombstones)")
+        }
+        return waiting ?? true
+    }
+
+    /// One pass, recording when it last succeeded (`last_sync_at_utc`) and what last went wrong
+    /// (`last_error`), in iPhone wording.
+    private func recordedPass() async throws -> SyncOutcome {
         do {
             let outcome = try await runPass()
             let now = utcStamp(clock.now())
@@ -83,8 +122,10 @@ public actor SyncCoordinator {
                     try Self.deleteMeta(SyncMeta.lastError, db)
                 }
             }
+            lastPass = (clock.now(), false)
             return outcome
         } catch {
+            lastPass = (clock.now(), true)
             let message = SettingsRepository.message(for: error)
             let offline = if case TransportError.offline = error { true } else { false }
             try? await database.writer.write { db in

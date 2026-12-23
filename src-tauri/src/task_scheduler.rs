@@ -10,6 +10,7 @@ use sqlx::{Pool, Sqlite};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::tasks::{inner_count_overdue, inner_fire_due, DueRun, FiredReminder};
+use crate::main_window::LABEL as MAIN_WINDOW;
 use crate::recurrence::local_now;
 
 /// Emitted (no payload) whenever tasks may have changed: edited, completed, synced, removed
@@ -20,9 +21,6 @@ pub const TASKS_CHANGED_EVENT: &str = "tasks-changed";
 pub const REMINDERS_CHANGED_EVENT: &str = "reminders-changed";
 /// Emitted with [`OpenPayload`] when a notification is clicked.
 pub const OPEN_EVENT: &str = "tasks-open";
-
-/// Label of the app's only window.
-const MAIN_WINDOW: &str = "main";
 
 /// How often the scheduler looks for due reminders.
 const TICK: Duration = Duration::from_secs(30);
@@ -195,7 +193,7 @@ pub fn install_click_handler(app: &AppHandle) {
 /// Shows, unminimizes and focuses the window, then asks the frontend to open the task
 /// (`/tasks?id=…`) or, for a batch, the tasks page. Notification clicks and the menu bar.
 pub fn open_tasks(app: &AppHandle, task_id: Option<i64>) {
-    crate::tray::show_main_window(app);
+    crate::main_window::show(app);
     if let Err(e) = app.emit(OPEN_EVENT, OpenPayload { task_id }) {
         tracing::debug!("Tasks: open event not sent: {}", e);
     }

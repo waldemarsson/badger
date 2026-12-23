@@ -17,13 +17,14 @@
 		planError,
 		planInput,
 		planQuickAdd,
+		quickAddHighlights,
 		scopeCounts,
 		scopePhrase,
 		scopeTasks,
 		type GroupKey,
 		type IssueTarget
 	} from '#lib/tasks.js';
-	import { parseReminder } from '#lib/time-phrases.js';
+	import { analyzeReminder, parseReminder } from '#lib/time-phrases.js';
 	import {
 		clock,
 		completeTask,
@@ -44,6 +45,7 @@
 	import TaskRow from '#lib/components/TaskRow.svelte';
 	import TaskPanel from '#lib/components/TaskPanel.svelte';
 	import TaskChips from '#lib/components/TaskChips.svelte';
+	import PhraseInput from '#lib/components/PhraseInput.svelte';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -86,6 +88,7 @@
 	let targets = $state<{ issues: IssueTarget[]; notes: { id: number; title: string }[] }>({ issues: [], notes: [] });
 	const plan = $derived(draft.trim() ? planQuickAdd(draft, now, targets.issues, parseReminder) : null);
 	const preview = $derived(plan ? planChips(plan, now) : []);
+	const phrases = $derived(quickAddHighlights(draft, now, analyzeReminder));
 
 	async function loadTargets(): Promise<void> {
 		try {
@@ -271,19 +274,21 @@
 
 		<div class="space-y-2">
 			<label for="task-quick-add" class="sr-only">New task</label>
+			<span id="task-quick-help" class="sr-only">Words in double quotes are kept as text, not read as a date, time or repeat.</span>
 			<div class="task-quickadd">
 				<Plus size={16} class="shrink-0 text-slate-500 dark:text-neutral-400" aria-hidden="true" />
-				<input
+				<PhraseInput
 					id="task-quick-add"
-					bind:this={quickInput}
-					class="task-quickadd-input"
+					bind:element={quickInput}
+					bind:value={draft}
+					{phrases}
 					placeholder="Add a task — try “Call Anna fri 14:00 #Contoso”"
 					autocomplete="off"
 					maxlength={600}
-					bind:value={draft}
 					oninput={() => (quickError = '')}
+					onquote={() => (quickError = '')}
 					onkeydown={onDraftKeydown}
-					aria-describedby="task-quick-preview"
+					aria-describedby="task-quick-help task-quick-preview"
 				/>
 				<kbd class="task-kbd">⏎</kbd>
 			</div>

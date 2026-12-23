@@ -1,6 +1,7 @@
+import './helpers/lib-resolve.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Text } from '@codemirror/state';
 import { GFM, parser } from '@lezer/markdown';
 
 const {
@@ -13,6 +14,8 @@ const {
 	slashItemsAt,
 	applySlashItem
 } = await import('../src/lib/slash-menu.ts');
+const { calloutOf } = await import('../src/lib/callouts.ts');
+const { slashPreviews } = await import('../src/lib/guide.ts');
 
 const md = parser.configure(GFM);
 const item = (id) => SLASH_ITEMS.find((i) => i.id === id);
@@ -95,10 +98,20 @@ test('formatLocalDate is YYYY-MM-DD in local time, zero-padded', () => {
 	assert.equal(formatLocalDate(new Date(999, 8, 9)), '0999-09-09');
 });
 
-test('menu items are table, code block, calculation, task list, callout and date', () => {
+test('menu items come in order, the link rows after the date', () => {
 	assert.deepEqual(
-		SLASH_ITEMS.map((i) => i.id),
-		['table', 'code', 'calc', 'task', 'callout', 'date']
+		SLASH_ITEMS.map((i) => i.label),
+		[
+			'Table',
+			'Code block',
+			'Calculation',
+			'Task list',
+			'Callout',
+			"Today's date",
+			'Link to a note',
+			'Tag',
+			'Link an issue or task'
+		]
 	);
 	for (const i of SLASH_ITEMS) {
 		assert.ok(i.label, `${i.id} has a label`);
@@ -143,7 +156,7 @@ test('calculation snippet: a ```calc fence with the cursor on its body line', ()
 
 test('task, callout and date insert their text with the cursor after it', () => {
 	assert.equal(item('task').template(fixedDate), '- [ ] ${}');
-	assert.equal(item('callout').template(fixedDate), '> [!note] ${}');
+	assert.equal(item('callout').template(fixedDate), '> [!note]\n> ${}');
 	assert.equal(item('date').template(fixedDate), '2026-01-05${}');
 });
 
@@ -172,7 +185,7 @@ test('slashInsertion: block items after text start a new line and drop the trail
 	});
 	assert.deepEqual(slashInsertion(item('callout'), 'x ', null, fixedDate), {
 		deleteBefore: 1,
-		template: '\n> [!note] ${}'
+		template: '\n> [!note]\n> ${}'
 	});
 });
 
@@ -191,11 +204,11 @@ test('slashInsertion: a table needs a blank line before it', () => {
 test('slashInsertion: after list or quote markers, one-line items stay in that container', () => {
 	assert.deepEqual(slashInsertion(item('callout'), '1. ', null, fixedDate), {
 		deleteBefore: 0,
-		template: '> [!note] ${}'
+		template: '> [!note]\n   > ${}'
 	});
 	assert.deepEqual(slashInsertion(item('callout'), '> ', null, fixedDate), {
 		deleteBefore: 0,
-		template: '> [!note] ${}'
+		template: '> [!note]\n> > ${}'
 	});
 });
 
@@ -239,6 +252,47 @@ const nodes = (doc, name) => {
 	return found;
 };
 
+test('applySlashItem: a callout is two lines, the cursor on the second, both in one callout', () => {
+	const cases = [
+		['/callout', '> [!note]\n> '],
+		['Text\n/callout', 'Text\n> [!note]\n> '],
+		['Some text /callout', 'Some text\n> [!note]\n> '],
+		['- /callout', '- > [!note]\n  > '],
+		['10. /callout', '10. > [!note]\n    > '],
+		['- [ ] /callout', '- > [!note]\n  > '],
+		['1. [x] /callout', '1. > [!note]\n   > '],
+		['- a\n  - b /callout', '- a\n  - b\n    > [!note]\n    > '],
+		['- a\n\n  /callout', '- a\n\n  > [!note]\n  > '],
+		['> /callout', '> > [!note]\n> > '],
+		['> quoted /callout', '> quoted\n> > [!note]\n> > '],
+		['> quoted\n> /callout', '> quoted\n> > [!note]\n> > '],
+		['- > /callout', '- > > [!note]\n  > > '],
+		// A quote just above would take the marker in: an empty line closes it first.
+		['> quoted\n/callout', '> quoted\n\n> [!note]\n> '],
+		['> quoted\n>\n/callout', '> quoted\n>\n\n> [!note]\n> '],
+		['> > deep\n> /callout', '> > deep\n> \n> > [!note]\n> > ']
+	];
+	for (const [doc, expected] of cases) {
+		const target = {
+			state: EditorState.create({ doc }),
+			dispatch(tr) {
+				this.state = tr.state;
+			}
+		};
+		applySlashItem(target, item('callout'), doc.lastIndexOf('/'), doc.length, fixedDate);
+		const result = target.state.doc.toString();
+		assert.equal(result, expected, doc);
+		assert.equal(target.state.selection.main.head, result.length, `cursor: ${doc}`);
+		// Typing on the second line: the innermost quote there is the one the marker opens.
+		const typed = `${result}body`;
+		let quote = md.parse(typed).resolve(typed.length, -1);
+		while (quote && quote.name !== 'Blockquote') quote = quote.parent;
+		assert.ok(quote, `no quote: ${doc}`);
+		const callout = calloutOf(Text.of(typed.split('\n')), quote);
+		assert.equal(callout?.className, 'callout-note', `${doc} → ${typed}`);
+	}
+});
+
 test('applySlashItem: code block from a nested list item keeps one indent and closes', () => {
 	const doc = insert('- a\n  - b\n    - /code', 'code');
 	assert.equal(doc, '- a\n  - b\n    ```\n    \n    ```');
@@ -281,14 +335,79 @@ test('slashItemsAt: only inline items inside a raw table row', () => {
 	const doc = '| a | b |\n| --- | --- |\n| x | / |\n\nText /';
 	const tree = md.parse(doc);
 	const ids = (pos) => slashItemsAt(tree, pos).map((i) => i.id);
-	assert.deepEqual(ids(doc.indexOf('/ |')), ['date']);
-	assert.deepEqual(ids(doc.indexOf('a')), ['date']);
-	assert.deepEqual(ids(doc.indexOf('---')), ['date']);
-	assert.deepEqual(ids(doc.lastIndexOf('/')), ['table', 'code', 'calc', 'task', 'callout', 'date']);
+	const inline = ['date', 'note', 'tag', 'entity'];
+	assert.deepEqual(ids(doc.indexOf('/ |')), inline);
+	assert.deepEqual(ids(doc.indexOf('a')), inline);
+	assert.deepEqual(ids(doc.indexOf('---')), inline);
+	assert.deepEqual(
+		ids(doc.lastIndexOf('/')),
+		SLASH_ITEMS.map((i) => i.id)
+	);
 });
 
 test('applySlashItem: calculation inserts an empty, closed ```calc block', () => {
 	const doc = insert('Budget /calc', 'calc');
 	assert.equal(doc, 'Budget\n```calc\n\n```');
 	assert.deepEqual(nodes(doc, 'FencedCode'), ['```calc\n\n```']);
+});
+
+test('the link rows replace /query with [[ or # and name their picker', () => {
+	const cases = [
+		['note', '/link', '[[', 'note'],
+		['tag', 'See /tag', 'See #', 'tag'],
+		['entity', '| /iss', '| #', 'entity'],
+		['note', '- /', '- [[', 'note'],
+		['tag', '> /t', '> #', 'tag']
+	];
+	for (const [id, doc, expected, picker] of cases) {
+		assert.equal(insert(doc, id), expected, doc);
+		assert.equal(item(id).picker, picker);
+		assert.equal(item(id).block, false);
+	}
+	assert.deepEqual(
+		SLASH_ITEMS.filter((i) => i.picker).map((i) => i.id),
+		['note', 'tag', 'entity']
+	);
+});
+
+test('a link row leaves the cursor after the marker, apart from a following word', () => {
+	const run = (doc, id) => {
+		const slash = doc.indexOf('/');
+		const target = {
+			state: EditorState.create({ doc }),
+			dispatch(tr) {
+				this.state = tr.state;
+			}
+		};
+		applySlashItem(target, item(id), slash, slash + 1, fixedDate);
+		return [target.state.doc.toString(), target.state.selection.main.head];
+	};
+	assert.deepEqual(run('a /word', 'tag'), ['a # word', 3]);
+	assert.deepEqual(run('a /word', 'entity'), ['a # word', 3]);
+	assert.deepEqual(run('a /word', 'note'), ['a [[word', 4]);
+	assert.deepEqual(run('a / end', 'tag'), ['a # end', 3]);
+});
+
+test('every item has a preview: one line and an example', () => {
+	const previews = slashPreviews(fixedDate);
+	assert.deepEqual(Object.keys(previews).sort(), SLASH_ITEMS.map((i) => i.id).sort());
+	for (const [id, preview] of Object.entries(previews)) {
+		assert.ok(preview.about && !preview.about.includes('\n'), id);
+		assert.ok(preview.results.length, id);
+	}
+	assert.equal(previews.date.results[0].text, '2026-01-05');
+});
+
+test('the calculation preview shows what the evaluator gives', () => {
+	const [{ rows }] = slashPreviews(fixedDate).calc.results;
+	const nbsp = (s) => s.replaceAll(' ', '\u00a0');
+	assert.deepEqual(
+		rows.map((r) => [r.source, r.text, r.sum]),
+		[
+			['rent = 8 500', nbsp('8 500'), false],
+			['power = 640,50', '640,50', false],
+			['food = 4 200 kr', nbsp('4 200'), false],
+			['sum', nbsp('13 340,50'), true]
+		]
+	);
 });

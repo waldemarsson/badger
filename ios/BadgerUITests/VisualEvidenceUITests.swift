@@ -170,6 +170,46 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         }
     }
 
+    /// SWF-147 evidence: lit phrases in both quick-add fields, before and after a tap, and in text
+    /// longer than the field. The clock is the mockup's (Tuesday 22 December 2026).
+    func testQuickAddHighlightsInLightAndDark() {
+        let long = "ask the neighbour about the spare key before we leave on friday 15.00"
+        for appearance in ["light", "dark"] {
+            let app = launch(extraArguments: [
+                "-badger-seed-empty", "-badger-now", "2026-12-22T10:00:00+13:00", "-badger-appearance", appearance,
+            ])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            open(app, tab: "tasks")
+            let add = app.textFields["tasks.addField"]
+            add.tap()
+            add.typeText("handla 27e")
+            shot(app, "ac3-\(appearance)-tasks-recognised")
+            add.clearAndType("fix version 10.15 fredag")
+            tap("10.15", after: "fix version ", in: add)
+            XCTAssertTrue(waitFor(add, value: "fix version \"10.15\" fredag"))
+            shot(app, "ac3-\(appearance)-tasks-after-tap")
+            add.clearAndType(long)
+            shot(app, "ac3-\(appearance)-tasks-long")
+            add.typeText("\n")
+
+            app.buttons["quickAdd.button"].tap()
+            app.buttons["quickAdd.newTask"].tap()
+            let field = app.textFields["quickAdd.task.title"]
+            XCTAssertTrue(appears(field))
+            field.typeText("handla on the 27th 15.00")
+            shot(app, "ac3-\(appearance)-sheet-recognised")
+            field.clearAndType("fix version 10.15 fredag")
+            tap("10.15", after: "fix version ", in: field)
+            XCTAssertTrue(waitFor(field, value: "fix version \"10.15\" fredag"))
+            app.switches["quickAdd.task.hasDue"].switches.firstMatch.tap()
+            shot(app, "ac7-\(appearance)-sheet-date-cleared")
+            // Last: clearing a field taps its right edge, which here is a lit phrase.
+            field.clearAndType(long)
+            shot(app, "ac3-\(appearance)-sheet-long")
+            app.terminate()
+        }
+    }
+
     /// SWF-105 evidence: Quick Add FAB on Today/Tasks/Notes, Quick Add Task modal with NLP preview,
     /// inline NLP preview on Tasks, expanded Completed alignment, and FAB shifted above UndoToast.
     func testQuickAddAndCompletedAlignmentInLightAndDark() {

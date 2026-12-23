@@ -5,6 +5,8 @@ import Foundation
 /// A repeating series keeps its `HH:MM` anchor; every occurrence returns to it, moved out of a DST
 /// gap when needed. `exists` answers whether a wall-clock time exists locally; it is
 /// `LocalDateTime.existsLocally` outside tests.
+///
+/// Both apps pass the case table in `tests/fixtures/recurrence-cases.json`.
 public enum RepeatRule: Hashable, Sendable {
     case daily
     /// Monday to Friday.

@@ -4,6 +4,8 @@
 import { snippet, type Completion } from '@codemirror/autocomplete';
 import type { EditorState, Transaction } from '@codemirror/state';
 import type { SyntaxNode, Tree } from '@lezer/common';
+import type { PickerKind } from '#lib/guide.js';
+import { isTagChar } from '#lib/note-links.js';
 
 export interface SlashTrigger {
 	/** Offset of the `/` in the text before the cursor. */
@@ -13,12 +15,14 @@ export interface SlashTrigger {
 }
 
 export interface SlashItem {
-	id: 'table' | 'code' | 'calc' | 'task' | 'callout' | 'date';
+	id: 'table' | 'code' | 'calc' | 'task' | 'callout' | 'date' | 'note' | 'tag' | 'entity';
 	label: string;
 	/** Short preview shown next to the label. */
 	detail: string;
 	/** Starts its own line (and a table also needs a blank line before it). */
 	block: boolean;
+	/** Opened on the `[[` or `#` once it is inserted. */
+	picker?: PickerKind;
 	template: (now: Date) => string;
 }
 
@@ -99,18 +103,48 @@ export const SLASH_ITEMS: SlashItem[] = [
 	{ id: 'code', label: 'Code block', detail: '```', block: true, template: () => '```${}\n${}\n```' },
 	{ id: 'calc', label: 'Calculation', detail: '```calc', block: true, template: () => '```calc\n${}\n```' },
 	{ id: 'task', label: 'Task list', detail: '- [ ]', block: true, template: () => '- [ ] ${}' },
-	{ id: 'callout', label: 'Callout', detail: '> [!note]', block: true, template: () => '> [!note] ${}' },
+	{ id: 'callout', label: 'Callout', detail: '> [!note]', block: true, template: () => '> [!note]\n> ${}' },
 	{
 		id: 'date',
 		label: "Today's date",
 		detail: 'YYYY-MM-DD',
 		block: false,
 		template: (now) => `${formatLocalDate(now)}\${}`
-	}
+	},
+	{ id: 'note', label: 'Link to a note', detail: '[[', block: false, picker: 'note', template: () => '[[${}' },
+	{ id: 'tag', label: 'Tag', detail: '#', block: false, picker: 'tag', template: () => '#${}' },
+	{ id: 'entity', label: 'Link an issue or task', detail: '#', block: false, picker: 'entity', template: () => '#${}' }
 ];
 
-/** Text that is only list, task and quote markers (`- `, `1. `, `- [ ] `, `> `). */
-const containerPrefix = /^\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|>\s?)*$/;
+/** A line's leading indentation and list, task and quote markers (`- `, `1. `, `- [ ] `, `> `). */
+const containerLead = /^\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|>\s?)*/;
+/** Text that is only those. */
+const containerPrefix = new RegExp(`${containerLead.source}$`);
+
+const quoteDepth = (line: string) => (containerLead.exec(line)?.[0].split('>').length ?? 1) - 1;
+
+/**
+ * A callout is two quote lines, and only a quote's first line can hold the marker. The
+ * second line repeats the containers of the first (quote markers, list markers as spaces;
+ * snippet() adds the line's own indentation), and a quote just above, which would take
+ * the marker in as its own text, is closed with an empty line.
+ */
+function calloutInsertion(template: string, before: string, prevLine: string | null) {
+	const lead = containerLead.exec(before)?.[0] ?? '';
+	const markersOnly = lead === before;
+	// A checkbox is item text, where `>` can't start a quote: drop it, keep the list item.
+	const checkbox = markersOnly ? (/\[[ xX]\]\s+$/.exec(lead)?.[0].length ?? 0) : 0;
+	const containers = lead.replace(/\[[ xX]\]\s+/g, '');
+	const indent = before.length - before.trimStart().length;
+	const next = containers.replace(/[-*+]|\d+[.)]/g, (m) => ' '.repeat(m.length)).slice(indent);
+	const startsList = /[-*+]|\d/.test(containers); // a new item ends the quote above
+	const newLine = !markersOnly || (!startsList && quoteDepth(prevLine ?? '') > quoteDepth(before));
+	const lines = template.replace('\n', `\n${next}`);
+	return {
+		deleteBefore: markersOnly ? checkbox : before.length - before.trimEnd().length,
+		template: newLine ? `\n${next}${lines}` : lines
+	};
+}
 
 /**
  * The snippet that replaces `/query`, and how many characters before the `/` to remove.
@@ -119,7 +153,8 @@ const containerPrefix = /^\s*(?:(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|>\s?)*$/;
  * replaces the bullet); a table or code block replaces the empty item's markers, keeping
  * its indentation, since snippet() gives every following line the line's indentation.
  * Block items after other text start on a new line; a table also needs a blank line
- * before it, or markdown reads it as part of the paragraph above.
+ * before it, or markdown reads it as part of the paragraph above. For a callout, see
+ * calloutInsertion.
  */
 export function slashInsertion(
 	item: SlashItem,
@@ -129,6 +164,7 @@ export function slashInsertion(
 ): { deleteBefore: number; template: string } {
 	const template = item.template(now);
 	if (!item.block) return { deleteBefore: 0, template };
+	if (item.id === 'callout') return calloutInsertion(template, before, prevLine);
 	const multiline = item.id === 'table' || item.id === 'code' || item.id === 'calc';
 	if (before.trim() && containerPrefix.test(before)) {
 		// Only list/quote markers before the `/`. A one-line item stays in that list item or
@@ -174,5 +210,8 @@ export function applySlashItem(
 	const before = doc.sliceString(line.from, slash);
 	const prevLine = line.number > 1 ? doc.line(line.number - 1).text : null;
 	const { deleteBefore, template } = slashInsertion(item, before, prevLine, now);
-	snippet(template)(target, completion, slash - deleteBefore, to);
+	// A `#` typed before a word would take it as the tag: keep them apart.
+	const after = String.fromCodePoint(doc.sliceString(to, to + 2).codePointAt(0) ?? 10);
+	const apart = template.startsWith('#') && isTagChar(after) ? ' ' : '';
+	snippet(template + apart)(target, completion, slash - deleteBefore, to);
 }

@@ -37,6 +37,11 @@ public struct AppServices: Sendable {
     }
 }
 
+/// What a silent iCloud push brought, for iOS's background fetch result.
+public enum PushResult: Equatable, Sendable {
+    case newData, noData, failed
+}
+
 /// The app's root state: opens the store (or explains why it couldn't), owns the screen view
 /// models, and keeps notifications, the badge and iCloud Sync in step after every change.
 @MainActor @Observable
@@ -189,16 +194,35 @@ public final class AppStore {
 
     /// One sync pass when iCloud Sync is on, then a refresh. Errors land in the sync status.
     public func syncNow() async {
-        guard let services, let sync = services.sync, (try? services.settings.isCloudSyncEnabled()) == true else {
-            return
+        _ = await syncPass()
+    }
+
+    /// A silent push, after the caller opened the store: the same pass, reporting what it brought.
+    public func handlePush() async -> PushResult {
+        await syncPass()
+    }
+
+    /// The open app's half-minute tick: reminders, screens and badge every time, iCloud only when
+    /// a pass is due.
+    public func tick() async {
+        await refresh()
+        if await services?.sync?.isPassDue() == true { await syncNow() }
+    }
+
+    private func syncPass() async -> PushResult {
+        guard let services else { return .failed }
+        guard let sync = services.sync, (try? services.settings.isCloudSyncEnabled()) == true else {
+            return .noData
         }
-        // Passes queue on the coordinator; "Syncing…" stays until the last one ends.
+        // Overlapping calls share a pass on the coordinator; "Syncing…" stays until the last returns.
         activeSyncs += 1
         settings?.syncing = true
-        _ = try? await sync.syncOnce()
+        let outcome = try? await sync.syncOnce()
         activeSyncs -= 1
         settings?.syncing = activeSyncs > 0
         await refresh()
+        guard let outcome else { return .failed }
+        return outcome.applied > 0 ? .newData : .noData
     }
 
     /// Opens note `id` in the editor (the open one's edits saved first); a new note opens in Edit,

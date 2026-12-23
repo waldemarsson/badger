@@ -107,6 +107,30 @@ const editorTheme = EditorView.theme({
 		paddingLeft: '0.9rem',
 		color: 'var(--note-quote-fg)'
 	},
+	// Callouts: per-type colors and the icon are in app.css. The box rule outweighs code
+	// block lines inside it; the padding on the right gives way to calc results.
+	'.cm-md-callout': { paddingRight: '0.9rem' },
+	'.cm-md-quote.cm-md-callout': {
+		'--note-quote-fg': 'var(--note-fg)',
+		color: 'var(--note-fg)',
+		borderLeft: '3px solid var(--callout-accent)',
+		backgroundColor: 'var(--callout-bg)',
+		margin: '0 2rem',
+		paddingLeft: '0.9rem',
+		borderRadius: '0'
+	},
+	'.cm-md-quote.cm-md-callout.cm-md-callout-first': { paddingTop: '0.5rem', borderTopRightRadius: '0.5rem' },
+	'.cm-md-quote.cm-md-callout.cm-md-callout-last': { paddingBottom: '0.5rem', borderBottomRightRadius: '0.5rem' },
+	// Also reaches the quote highlighting's spans, through --note-quote-fg.
+	'.cm-md-callout-title': {
+		'--note-quote-fg': 'var(--callout-fg)',
+		color: 'var(--callout-fg)',
+		fontSize: '0.933em',
+		fontWeight: '600'
+	},
+	'.cm-md-callout-title .cm-md-strong': { color: 'inherit' },
+	// Links and tags keep their own color, as in the read view (quote highlighting would take it).
+	'.cm-md-callout :is(.cm-md-link, .note-tag, .note-wikilink) span': { color: 'inherit' },
 	'.cm-md-hr': {
 		display: 'inline-block',
 		width: '100%',
@@ -206,7 +230,7 @@ const editorTheme = EditorView.theme({
 	'.cm-tooltip.cm-tooltip-autocomplete > ul': {
 		fontFamily: 'inherit',
 		minWidth: '15rem',
-		maxHeight: '16rem'
+		maxHeight: '20rem'
 	},
 	'.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
 		display: 'flex',
@@ -235,6 +259,17 @@ const editorTheme = EditorView.theme({
 	'.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] .cm-completionDetail': {
 		color: 'var(--note-popup-active-fg)',
 		opacity: '0.75'
+	},
+	// The `/` preview: the card is .slash-preview (app.css), this only keeps it off the menu.
+	'.cm-tooltip.cm-completionInfo': {
+		display: 'flex',
+		flexDirection: 'column',
+		border: 'none',
+		background: 'none',
+		padding: '0 0.5rem',
+		fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+		lineHeight: '1.5',
+		whiteSpace: 'normal'
 	},
 	// Snippet tab stops
 	'.cm-content .cm-snippetField': {

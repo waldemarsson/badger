@@ -281,7 +281,7 @@ final class NotesUITests: LocalUITestCase {
         XCTAssertTrue(appears(app.buttons["search.hit.Checkout redesign notes"]), "tag filter shows no hit")
 
         // Notes still has the note open (no tab bar there), so Back to the tree.
-        tab(app, "tab.notes").tap()
+        tab(app, "Notes").tap()
         XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign notes"), "Notes lost its open note")
         goBack(app)
         XCTAssertTrue(appears(row(app, "notes.note.Webhook payload")), "Back did not show the tree")

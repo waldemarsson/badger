@@ -101,9 +101,10 @@ class LocalUITestCase: XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element) never came on screen", file: file, line: line)
     }
 
-    /// Waits (with `patience`) for `element` to exist.
+    /// Waits (with `patience`) for `element` to exist. Looks right away first, here and in `wait`:
+    /// XCTest's own waits sleep a second before their first look.
     func appears(_ element: XCUIElement) -> Bool {
-        element.waitForExistence(timeout: Self.patience)
+        element.exists || element.waitForExistence(timeout: Self.patience)
     }
 
     func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = patience) -> Bool {
@@ -125,6 +126,7 @@ class LocalUITestCase: XCTestCase {
     }
 
     private func wait(_ predicate: NSPredicate, _ element: XCUIElement, _ timeout: TimeInterval) -> Bool {
+        if predicate.evaluate(with: element) { return true }
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
@@ -141,22 +143,16 @@ class LocalUITestCase: XCTestCase {
             withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
-    func tab(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
-        app.tabBars.buttons[identifier]
+    /// A tab bar button, by its label: on some launches SwiftUI leaves the tabs' identifiers out.
+    func tab(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.tabBars.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
-    /// Selects a tab and waits for its screen. A cold simulator sometimes draws the floating tab bar
-    /// but leaves it out of the accessibility tree; then the tab is tapped where it is drawn (left to
-    /// right in `AppTab` order, Search detached on the right), and the screen check below still
-    /// proves the right tab opened.
+    /// Selects a tab (`today`, `tasks`, …) and waits for its screen.
     func open(_ app: XCUIApplication, tab name: String) {
-        let button = tab(app, "tab.\(name)")
-        if button.waitForExistence(timeout: 15) {
-            button.tap()
-        } else {
-            let x = ["today": 0.12, "tasks": 0.31, "notes": 0.5, "settings": 0.69, "search": 0.89][name] ?? 0.12
-            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.94)).tap()
-        }
+        let button = tab(app, name.capitalized)
+        XCTAssertTrue(appears(button), "no \(name) tab")
+        button.tap()
         XCTAssertTrue(appears(element(app, "screen.\(name)")), "no \(name) content")
     }
 
@@ -180,15 +176,11 @@ class LocalUITestCase: XCTestCase {
     }
 
     func wait(for element: XCUIElement, contains text: String) -> Bool {
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value CONTAINS %@", text), object: element)
-        return XCTWaiter().wait(for: [expectation], timeout: Self.patience) == .completed
+        wait(NSPredicate(format: "value CONTAINS %@", text), element, Self.patience)
     }
 
     func wait(forLabel element: XCUIElement, contains text: String) -> Bool {
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
-        return XCTWaiter().wait(for: [expectation], timeout: Self.patience) == .completed
+        wait(NSPredicate(format: "label CONTAINS %@", text), element, Self.patience)
     }
 
     /// The pushed screen's back button.

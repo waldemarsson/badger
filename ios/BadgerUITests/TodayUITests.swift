@@ -11,7 +11,7 @@ final class TodayUITests: LocalUITestCase {
         XCTAssertFalse(app.buttons["today.add"].exists, "Duplicate + still on Today")
         XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")
         XCTAssertFalse(app.staticTexts["today.hours.sync"].exists, "Hours sync row still on Today")
-        XCTAssertFalse(tab(app, "tab.more").exists, "More tab still present")
+        XCTAssertFalse(tab(app, "More").exists, "More tab still present")
         XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB missing on Today")
 
         let invoice = app.buttons["task.complete.Send the invoice"]

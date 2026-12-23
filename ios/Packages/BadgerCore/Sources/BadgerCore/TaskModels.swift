@@ -21,7 +21,7 @@ public struct TaskItem: Identifiable, Equatable, Sendable {
     /// ISO weekdays (1 = Monday … 7 = Sunday); only set for weekly rules.
     public var weekdays: [Int]
     public var monthDay: Int?
-    /// The Mac task's linked note, kept as is (iPhone has no notes until Stage 3).
+    /// The linked note's `SyncId`; that note may not have synced here yet.
     public var noteSyncId: String?
     public var createdAt: String
     public var updatedAt: String
@@ -83,8 +83,8 @@ public struct ReminderItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// What the create and edit forms send. Update replaces every field here; `noteSyncId` is never
-/// touched by the iPhone.
+/// What the create and edit forms send. Update replaces every field here. The linked note isn't one
+/// of them, so an edit always keeps it: only `TaskRepository.create`, `link` and `unlink` set it.
 public struct TaskInput: Equatable, Sendable {
     public var title: String
     public var notes: String?

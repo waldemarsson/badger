@@ -279,8 +279,25 @@ public final class TasksViewModel {
 
     /// Returns whether it was saved; otherwise `errorMessage` says why.
     @discardableResult
-    public func create(_ input: TaskInput, reminders: [ReminderInput] = []) async -> Bool {
-        await run { try self.services.tasks.create(input, reminders: reminders) }
+    public func create(_ input: TaskInput, reminders: [ReminderInput] = [], noteSyncId: String? = nil) async -> Bool {
+        await run { try self.services.tasks.create(input, reminders: reminders, noteSyncId: noteSyncId) }
+    }
+
+    /// Links `task` to the note, or removes its link to it. Returns why it couldn't: the error is
+    /// for the picker, not the Tasks screen's banner.
+    func setLinked(_ task: TaskItem, _ linked: Bool, noteSyncId: String) async -> String? {
+        var problem: String?
+        do {
+            if linked {
+                try services.tasks.link(id: task.id, toNote: noteSyncId)
+            } else {
+                try services.tasks.unlink(id: task.id, fromNote: noteSyncId)
+            }
+        } catch {
+            problem = message(error)
+        }
+        await store?.changed()
+        return problem
     }
 
     @discardableResult

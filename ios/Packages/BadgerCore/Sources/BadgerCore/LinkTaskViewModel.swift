@@ -47,8 +47,9 @@ public final class LinkTaskViewModel {
 
     /// The message to show, below any done task still listed; `nil` when there are tasks to pick.
     public var emptyState: EmptyState? {
-        if !tasks.all.contains(where: { !$0.done }) { return .noOpenTasks }
-        return rows.isEmpty ? .noMatch(query.trimmingCharacters(in: .whitespacesAndNewlines)) : nil
+        let search = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !search.isEmpty, rows.isEmpty { return .noMatch(search) }
+        return tasks.all.contains { !$0.done } ? nil : .noOpenTasks
     }
 
     /// Links the row's task to this note (moving it from another), or unlinks it.

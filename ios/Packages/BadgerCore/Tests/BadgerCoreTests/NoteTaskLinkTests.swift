@@ -182,6 +182,9 @@ struct NoteTaskLinkTests {
         await store.refresh()
         let picker = LinkTaskViewModel(tasks: try #require(store.tasks), noteSyncId: note.syncId)
         #expect(picker.emptyState == .noOpenTasks)
+        picker.query = "zzz"
+        #expect(picker.emptyState == .noMatch("zzz"))
+        picker.query = ""
 
         await picker.toggle(try row(picker, "Done"))
         #expect(try row(picker, "Done").isLinked == false)

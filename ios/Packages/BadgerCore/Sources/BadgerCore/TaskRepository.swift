@@ -71,9 +71,12 @@ public struct TaskRepository: Sendable {
 
     // MARK: Writing tasks
 
-    /// Creates an open task with its first reminders (at most ten).
+    /// Creates an open task with its first reminders (at most ten), linked to the note with
+    /// `noteSyncId` unless that note has been deleted meanwhile.
     @discardableResult
-    public func create(_ input: TaskInput, reminders: [ReminderInput] = []) throws -> TaskItem {
+    public func create(_ input: TaskInput, reminders: [ReminderInput] = [], noteSyncId: String? = nil) throws
+        -> TaskItem
+    {
         let now = clock.localNow()
         let title = try Self.cleanTitle(input.title)
         let (dueDate, dueTime) = try Self.cleanDue(input.dueDate, input.dueTime)
@@ -84,12 +87,13 @@ public struct TaskRepository: Sendable {
         return try writer.write { db in
             try db.execute(
                 sql: """
-                    INSERT INTO tasks (Title, Notes, Done, DueDate, DueTime, Repeat, Weekdays, MonthDay, CreatedAt, UpdatedAt)
-                    VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO tasks (Title, Notes, Done, DueDate, DueTime, Repeat, Weekdays, MonthDay, NoteSyncId,
+                        CreatedAt, UpdatedAt)
+                    VALUES (?, ?, 0, ?, ?, ?, ?, ?, (SELECT SyncId FROM notes WHERE SyncId = ?), ?, ?)
                     """,
                 arguments: [
                     title, Self.cleanNotes(input.notes), dueDate, dueTime, RepeatRule.name(rule),
-                    RepeatRule.weekdaysColumn(rule), RepeatRule.monthDayColumn(rule), stamp, stamp,
+                    RepeatRule.weekdaysColumn(rule), RepeatRule.monthDayColumn(rule), noteSyncId, stamp, stamp,
                 ])
             let id = db.lastInsertedRowID
             for reminder in cleaned {
@@ -121,6 +125,33 @@ public struct TaskRepository: Sendable {
                 ])
             if db.changesCount == 0 { throw Self.notFound }
             try reconcile(id, now: now, db)
+            return try load(id, db)
+        }
+    }
+
+    /// Links a task to the note with `noteSyncId`, replacing any other link: a task has one note.
+    /// Nothing else about the task or its reminders changes.
+    @discardableResult
+    public func link(id: Int64, toNote noteSyncId: String) throws -> TaskItem {
+        try writer.write { db in
+            let task = try load(id, db)
+            guard try Bool.fetchOne(db, sql: "SELECT 1 FROM notes WHERE SyncId = ?", arguments: [noteSyncId]) != nil
+            else { throw Self.noteDeleted }
+            if task.noteSyncId == noteSyncId { return task }
+            try db.execute(sql: "UPDATE tasks SET NoteSyncId = ? WHERE id = ?", arguments: [noteSyncId, id])
+            try touch(id, db)
+            return try load(id, db)
+        }
+    }
+
+    /// Removes a task's link to the note with `noteSyncId`. A link moved to another note meanwhile
+    /// (by iCloud Sync) stays.
+    @discardableResult
+    public func unlink(id: Int64, fromNote noteSyncId: String) throws -> TaskItem {
+        try writer.write { db in
+            try db.execute(
+                sql: "UPDATE tasks SET NoteSyncId = NULL WHERE id = ? AND NoteSyncId = ?", arguments: [id, noteSyncId])
+            if db.changesCount > 0 { try touch(id, db) }
             return try load(id, db)
         }
     }
@@ -470,6 +501,7 @@ public struct TaskRepository: Sendable {
     // MARK: Validation
 
     static let notFound = BadgerError("Task not found")
+    static let noteDeleted = BadgerError("This note was deleted, so tasks can't be linked to it")
 
     /// Trimmed title, 1–500 characters.
     static func cleanTitle(_ title: String) throws -> String {
@@ -607,7 +639,7 @@ public struct TaskRepository: Sendable {
                 """, arguments: [taskId, reminder.0, reminder.1, stamp])
     }
 
-    /// Moves a task's `UpdatedAt` forward for a user's reminder write, so an undo snapshot taken
+    /// Moves a task's `UpdatedAt` forward for a user's reminder or link write, so an undo snapshot taken
     /// before it is refused rather than overwriting the edit.
     private func touch(_ taskId: Int64, _ db: Database) throws {
         guard

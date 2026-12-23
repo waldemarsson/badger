@@ -111,6 +111,7 @@ public actor SyncCoordinator {
             let now = utcStamp(clock.now())
             try await database.writer.write { db in
                 try Self.setMeta(SyncMeta.lastSync, now, db)
+                try Self.deleteMeta(SyncMeta.lastErrorOffline, db)
                 if let first = outcome.problems.first {
                     let message =
                         outcome.problems.count == 1
@@ -126,7 +127,15 @@ public actor SyncCoordinator {
         } catch {
             lastPass = (clock.now(), true)
             let message = SettingsRepository.message(for: error)
-            try? await database.writer.write { db in try Self.setMeta(SyncMeta.lastError, message, db) }
+            let offline = if case TransportError.offline = error { true } else { false }
+            try? await database.writer.write { db in
+                try Self.setMeta(SyncMeta.lastError, message, db)
+                if offline {
+                    try Self.setMeta(SyncMeta.lastErrorOffline, "true", db)
+                } else {
+                    try Self.deleteMeta(SyncMeta.lastErrorOffline, db)
+                }
+            }
             throw error
         }
     }

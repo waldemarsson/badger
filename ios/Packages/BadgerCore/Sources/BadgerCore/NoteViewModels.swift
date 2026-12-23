@@ -185,6 +185,8 @@ public final class NoteEditorViewModel {
     public var mode: Mode
     public private(set) var backlinks: [Backlink] = []
     public private(set) var linkedTasks: [LinkedTask] = []
+    /// What `[[` and `#` offer in the editor.
+    public private(set) var linkTargets = NoteLinkTargets()
     /// The note was deleted (here or on another device); the editor should close.
     public private(set) var isMissing = false
     public var errorMessage: String?
@@ -211,6 +213,9 @@ public final class NoteEditorViewModel {
 
     /// The Read view of a Markdown note.
     public var document: MarkdownDocument { MarkdownDocument(parsing: text).evaluatingCalc() }
+
+    /// Today, for the editor's date key.
+    public var today: LocalDate { services.clock.localNow().date }
 
     /// Why a JSON note isn't valid JSON (`Invalid JSON: line L, col C`); `nil` when it is, or for Markdown.
     public var jsonError: JsonFormatter.SyntaxError? {
@@ -323,6 +328,7 @@ public final class NoteEditorViewModel {
 
     private func loadRelated() {
         backlinks = (try? services.notes.backlinks(noteId: note.id)) ?? []
+        linkTargets = (try? services.notes.linkTargets(noteId: note.id)) ?? NoteLinkTargets()
         linkedTasks = note.syncId.isEmpty ? [] : (try? services.notes.linkedTasks(noteSyncId: note.syncId)) ?? []
     }
 

@@ -1,6 +1,7 @@
 //! The live transport: `shared/BadgerCloudKit`'s C ABI (`BadgerCloudKitFFI`), linked by
 //! `build.rs` on macOS. Each call blocks a thread until CloudKit answers, so it runs on
-//! tokio's blocking pool. Replies are `{"ok": …}` or `{"error": "…", "status": …}`.
+//! tokio's blocking pool. Replies are `{"ok": …}` or
+//! `{"error": "…", "status": …, "offline": true}` (the last two optional).
 use super::transport::*;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -10,6 +11,7 @@ struct Reply<T> {
     ok: Option<T>,
     error: Option<String>,
     status: Option<AccountStatus>,
+    offline: Option<bool>,
 }
 
 /// Decodes a reply; never panics on malformed JSON (release is `panic = "abort"`).
@@ -19,6 +21,9 @@ pub fn parse_reply<T: DeserializeOwned>(json: &str) -> Result<T, TransportError>
     match (reply.ok, reply.status, reply.error) {
         (Some(value), _, _) => Ok(value),
         (None, Some(status), _) => Err(TransportError::Unavailable(status)),
+        (None, None, Some(error)) if reply.offline == Some(true) => {
+            Err(TransportError::Offline(error))
+        }
         (None, None, error) => Err(TransportError::Failed(
             error.unwrap_or_else(|| "iCloud returned an empty reply".into()),
         )),
@@ -131,6 +136,10 @@ mod tests {
         assert_eq!(
             parse_reply::<SyncResponse>(r#"{"error":"Network down"}"#),
             Err(TransportError::Failed("Network down".into()))
+        );
+        assert_eq!(
+            parse_reply::<SyncResponse>(r#"{"error":"Network down","offline":true}"#),
+            Err(TransportError::Offline("Network down".into()))
         );
         assert!(matches!(
             parse_reply::<SyncResponse>("not json"),

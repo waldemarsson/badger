@@ -13,6 +13,8 @@ pub const STATE_KEY: &str = "ck_state";
 pub const INITIAL_DONE_KEY: &str = "initial_sync_done";
 pub const LAST_SYNC_KEY: &str = "last_sync_at_utc";
 pub const LAST_ERROR_KEY: &str = "last_error";
+/// Present when `last_error` is a network failure.
+pub const LAST_ERROR_OFFLINE_KEY: &str = "last_error_offline";
 
 /// Guards against a transport that keeps saying "more coming".
 const MAX_FETCH_ROUNDS: usize = 10_000;

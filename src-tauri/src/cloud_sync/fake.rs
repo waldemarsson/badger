@@ -55,8 +55,8 @@ pub struct FakeTransport {
     pub server: Arc<Mutex<FakeServer>>,
     pub batch_size: usize,
     pub status: Mutex<AccountStatus>,
-    /// The next sync call fails with this message.
-    pub fail_next: Mutex<Option<String>>,
+    /// The next sync call fails with this error.
+    pub fail_next: Mutex<Option<TransportError>>,
     known: Mutex<HashMap<String, u64>>,
     /// Every request, for assertions.
     pub requests: Mutex<Vec<SyncRequest>>,
@@ -101,8 +101,8 @@ impl CloudSyncTransport for FakeTransport {
         if status != AccountStatus::Available {
             return Err(TransportError::Unavailable(status));
         }
-        if let Some(message) = self.fail_next.lock().unwrap().take() {
-            return Err(TransportError::Failed(message));
+        if let Some(error) = self.fail_next.lock().unwrap().take() {
+            return Err(error);
         }
         let mut cursor: usize = match &request.state_serialization {
             Some(s) => s

@@ -29,6 +29,8 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     private var spilledFiles: [URL] = []
     private var failedZoneSaves: [(zoneName: String, error: CKError)] = []
     private var failedZoneDeletes: [(zoneName: String, error: CKError)] = []
+    /// A record that couldn't be sent for lack of network, which fails the whole call.
+    private var networkFailure: CKError?
     private var response = SyncResponse()
     private var subscriptionEnsured = false
     private var subscriptionGeneration = 0
@@ -39,26 +41,37 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
     }
 
     public func accountStatus() async -> AccountStatus {
+        await account().status
+    }
+
+    /// The account status, and the error that kept it from being read.
+    private func account() async -> (status: AccountStatus, cause: (any Error)?) {
         // CKContainer raises an Objective-C exception (a crash) in a process without the
         // entitlement, so check first: local builds are ad-hoc signed without it.
-        guard Self.hasCloudKitEntitlement() else { return .missingEntitlement }
+        guard Self.hasCloudKitEntitlement() else { return (.missingEntitlement, nil) }
         do {
             switch try await CKContainer(identifier: BadgerCloudKit.containerIdentifier).accountStatus() {
-            case .available: return .available
-            case .noAccount: return .noAccount
-            case .restricted: return .restricted
-            case .temporarilyUnavailable: return .temporarilyUnavailable
-            case .couldNotDetermine: return .couldNotDetermine
-            @unknown default: return .couldNotDetermine
+            case .available: return (.available, nil)
+            case .noAccount: return (.noAccount, nil)
+            case .restricted: return (.restricted, nil)
+            case .temporarilyUnavailable: return (.temporarilyUnavailable, nil)
+            case .couldNotDetermine: return (.couldNotDetermine, nil)
+            @unknown default: return (.couldNotDetermine, nil)
             }
         } catch {
-            return .couldNotDetermine
+            return (.couldNotDetermine, error)
         }
     }
 
+    /// Why a call can't start. Offline, the account check itself fails with a network error.
+    static func unavailableError(_ status: AccountStatus, cause: (any Error)?) -> TransportError {
+        if let cause, isNetworkFailure(cause) { return .offline(formatError(cause)) }
+        return .unavailable(status)
+    }
+
     public func sync(_ request: SyncRequest) async throws -> SyncResponse {
-        let status = await accountStatus()
-        guard status == .available else { throw TransportError.unavailable(status) }
+        let (status, cause) = await account()
+        guard status == .available else { throw Self.unavailableError(status, cause: cause) }
         let engine = try engine(for: request.stateSerialization)
         discardLeftovers(engine)
         defer { discardLeftovers(engine) }
@@ -86,13 +99,23 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             let dbFailures = Self.formatDatabaseChangeFailures(
                 failedZoneSaves: failedZoneSaves.map { ($0.zoneName, $0.error) },
                 failedZoneDeletes: failedZoneDeletes.map { ($0.zoneName, $0.error) })
-            throw TransportError.failed(Self.formatSyncError(caught: error, databaseFailures: dbFailures))
+            let message = Self.formatSyncError(caught: error, databaseFailures: dbFailures)
+            if Self.isNetworkFailure(error) || networkFailure != nil { throw TransportError.offline(message) }
+            throw TransportError.failed(message)
         }
         if let dbFailures = Self.formatDatabaseChangeFailures(
             failedZoneSaves: failedZoneSaves.map { ($0.zoneName, $0.error) },
             failedZoneDeletes: failedZoneDeletes.map { ($0.zoneName, $0.error) })
         {
+            let errors = failedZoneSaves.map(\.error) + failedZoneDeletes.map(\.error)
+            if errors.allSatisfy({ Self.isNetworkFailure($0) }) { throw TransportError.offline(dbFailures) }
             throw TransportError.failed(dbFailures)
+        }
+        if let networkFailure {
+            // This call's fetched records are about to be dropped: the next one must fetch them
+            // again, so it can't reuse an engine whose change token has moved past them.
+            self.engine = nil
+            throw TransportError.offline(Self.formatError(networkFailure))
         }
         var result = response
         response = SyncResponse()
@@ -325,6 +348,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
         refetch.removeAll()
         failedZoneSaves.removeAll()
         failedZoneDeletes.removeAll()
+        networkFailure = nil
         for url in spilledFiles { try? FileManager.default.removeItem(at: url) }
         spilledFiles.removeAll()
     }
@@ -354,9 +378,7 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             default:
                 syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
                 outgoing[id] = nil
-                if let ref = ref(id, type: failure.record.recordType) {
-                    response.failed.append(FailedRecord(ref: ref, message: Self.formatError(failure.error)))
-                }
+                if let ref = ref(id, type: failure.record.recordType) { recordFailure(failure.error, for: ref) }
             }
         }
         for id in sent.deletedRecordIDs {
@@ -367,10 +389,44 @@ public actor LiveCloudKitTransport: CloudKitTransport, CKSyncEngineDelegate {
             let ref = deleting.removeValue(forKey: id)
             cache[id] = nil
             syncEngine.state.remove(pendingRecordZoneChanges: [.deleteRecord(id)])
-            if error.code != .unknownItem, let ref {
-                response.failed.append(FailedRecord(ref: ref, message: Self.formatError(error)))
+            if error.code != .unknownItem, let ref { recordFailure(error, for: ref) }
+        }
+    }
+
+    /// A record CloudKit couldn't save or delete: the record's own rejection, unless the network
+    /// dropped, which is the whole call's problem.
+    func recordFailure(_ error: CKError, for ref: RecordRef) {
+        if Self.isNetworkFailure(error) {
+            networkFailure = error
+        } else {
+            response.failed.append(FailedRecord(ref: ref, message: Self.formatError(error)))
+        }
+    }
+
+    func pendingNetworkFailure() -> CKError? {
+        networkFailure
+    }
+
+    private static let offlineURLErrorCodes: Set<Int> = [
+        NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+        NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorDNSLookupFailed,
+        NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff,
+    ]
+
+    /// Whether `error` means iCloud couldn't be reached: CloudKit's network codes, a partial
+    /// failure made only of them, or a URL connection error underneath.
+    static func isNetworkFailure(_ error: any Error, depth: Int = 0) -> Bool {
+        guard depth <= 5 else { return false }
+        if let ckError = error as? CKError {
+            if ckError.code == .networkUnavailable || ckError.code == .networkFailure { return true }
+            if ckError.code == .partialFailure, let partials = ckError.partialErrorsByItemID, !partials.isEmpty {
+                return partials.values.allSatisfy { isNetworkFailure($0, depth: depth + 1) }
             }
         }
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain { return offlineURLErrorCodes.contains(nsError.code) }
+        guard let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error else { return false }
+        return isNetworkFailure(underlying, depth: depth + 1)
     }
 
     public func nextRecordZoneChangeBatch(

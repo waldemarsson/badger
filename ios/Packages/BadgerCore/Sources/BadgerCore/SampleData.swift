@@ -118,4 +118,37 @@ public enum SampleData {
         while day.isWeekend { day = day.adding(days: -1) }
         return day
     }
+
+    /// Turns iCloud Sync on and writes what `state` looks like after a pass (`-badger-sync-state`).
+    public static func showSync(
+        _ state: LaunchConfig.SyncState, _ database: BadgerDatabase, clock: any BadgerClock
+    ) throws {
+        try SettingsRepository(database: database).setCloudSyncEnabled(true)
+        let error: String? =
+            switch state {
+            case .offline: "CKError.networkUnavailable (3): Network Unavailable"
+            case .attention:
+                "2 changes couldn't sync: BadgerTask 6F1D0C2A: CKError.quotaExceeded (25): Your iCloud storage is full."
+            case .synced, .waiting, .first: nil
+            }
+        try database.writer.write { db in
+            var meta = [String: String]()
+            if state != .first { meta[SyncMeta.lastSync] = utcStamp(clock.now().addingTimeInterval(-300)) }
+            meta[SyncMeta.lastError] = error
+            if state == .offline { meta[SyncMeta.lastErrorOffline] = "true" }
+            for (key, value) in meta {
+                try db.execute(
+                    sql: "INSERT OR REPLACE INTO sync_meta (Key, Value) VALUES (?, ?)", arguments: [key, value])
+            }
+            // A first sync keeps the whole seeded library queued; the others, three changes or none.
+            guard state != .first else { return }
+            try db.execute(sql: "DELETE FROM sync_outbox; DELETE FROM sync_tombstones")
+            guard state != .synced else { return }
+            try db.execute(
+                sql: """
+                    INSERT INTO sync_outbox (RecordType, SyncId, Rev)
+                    SELECT 'BadgerTask', SyncId, 1 FROM tasks LIMIT 3
+                    """)
+        }
+    }
 }

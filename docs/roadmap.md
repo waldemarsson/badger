@@ -19,7 +19,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 ## Wave 2: Sync safety + quick wins
 
-4. **Visible sync status** · Both · Plan · SWF-124: last synced time, pending changes, and an offline or error hint outside Settings.
+4. **Visible sync status** · Both · Plan · SWF-124: done, see Done.
 5. **macOS: close-to-menu-bar + monochrome template icon** · macOS · SWF-125: done, see Done (Menu bar and global shortcut).
 6. **iOS: leading complete-swipe + haptics** · iOS · Chores · SWF-126: on Tasks and Today; haptics on complete and reschedule.
 7. **iOS: push-driven background sync, relax the 30 s polling** · iOS · Plan · SWF-127: handle silent pushes from the existing `CKDatabaseSubscription`, and loosen the polling loop in `RootView.swift`. Prerequisite for widgets.
@@ -32,7 +32,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 ## Wave 4: iOS notes polish (second iOS priority) · SWF-128
 
 10. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · SWF-144: done, see Done (Note formulas).
-11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133
+11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133: done, see Done (iPhone note editor keys and suggestions).
 12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134
 13. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan · SWF-135: opt-in local notifications, left out of SWF-107 on purpose.
 
@@ -83,6 +83,8 @@ Not planned; don't propose these again.
 
 ## Done
 
+- iPhone note editor keys and suggestions — the bar above the keyboard scrolls sideways and has checkbox, `#`, `[[`, code block, bold, italic, heading, bullet list, quote, calc block and today's date, with hide keyboard fixed at the right; formatting keys toggle, and work on every selected line. Typing `[[` or `#` plus a character shows matching notes (and `Create “…”`) or tags in a row above the bar, ranked as on the Mac; customers, projects, issues and tasks are not offered; no new dependencies
+- Visible sync status — while iCloud Sync is on, a cloud icon in the Mac nav bar and in the iPhone's Today, Tasks and Notes toolbars shows synced, changes waiting, offline or needs attention, with the last sync, the waiting count and Sync now one click or tap away; see `docs/architecture.md`, iCloud Sync. Not verified: a real offline round trip, which needs signed builds and an iCloud account
 - Menu bar and global shortcut — a menu-bar item whose menu shows today's logged hours and the tasks needing attention (click opens one) and New Task…, Log Time…, Open Badger and Quit Badger; plus an optional system-wide shortcut (Settings › Preferences) that opens a floating ⌘K over the current app without bringing up the main window; `tauri-plugin-global-shortcut` and (macOS-only) `tauri-nspanel` are new dependencies and `tauri` gained the `tray-icon` and `macos-private-api` features. On macOS, closing the window hides it to the menu bar, so reminders and the global shortcut keep working (⌘Q and Quit Badger still save and quit), and the menu-bar icon is a monochrome template image. Full-screen close, the real Dock and notification clicks and the icon in a live menu bar are not verified by hand yet; see `docs/architecture.md`, Menu bar and global shortcut
 - Note frontmatter — Obsidian-style YAML frontmatter at the top of a markdown note is recognised everywhere (muted source in the editor, a muted block in the read view, dropped from Copy as HTML, the list excerpt and embeddings); `tags:` values are real tags (indexed, renamed with customers and projects) and `aliases:` values resolve wikilinks and backlinks; no new dependencies; see `docs/architecture.md`, Frontmatter
 - Note formulas — a ```` ```calc ```` block in a markdown note evaluates `name = expr` lines, `sum` and percentages, with results shown beside each line in the editor and as rows in the read view, on iPhone in the read view only (tap a result to copy it); results are display-only (never saved into the note), no units or currency conversion, no new dependencies; see `docs/architecture.md`, Calculations

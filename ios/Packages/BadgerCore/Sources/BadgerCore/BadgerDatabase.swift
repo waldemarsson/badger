@@ -128,6 +128,8 @@ enum SyncMeta {
     static let initialDone = "initial_sync_done"
     static let lastSync = "last_sync_at_utc"
     static let lastError = "last_error"
+    /// Present when `lastError` is a network failure.
+    static let lastErrorOffline = "last_error_offline"
 }
 
 /// SQL for the current time as RFC 3339 UTC with milliseconds, like `UpdatedAtUtc`.

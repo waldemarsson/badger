@@ -52,6 +52,7 @@ struct NotesView: View {
                     .accessibilityLabel("New folder")
                     .accessibilityIdentifier("notes.newFolder")
                 }
+                SyncStatusToolbarItem(settings: store.settings)
             }
             .navigationDestination(for: NoteRoute.self) { route in
                 NoteDetailView(store: store, route: route) { nav.notesPath.append($0) }

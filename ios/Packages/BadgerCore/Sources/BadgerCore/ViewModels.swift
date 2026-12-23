@@ -376,6 +376,10 @@ public final class SettingsViewModel {
     var syncing = false {
         didSet { syncStatus.syncing = syncing }
     }
+    /// How long changes must wait, without a break, before the icon says so.
+    static let waitingDelay: TimeInterval = 10
+    private var waitingSince: Date?
+    private var waitingTimer: Task<Void, Never>?
 
     private let services: AppServices
     private weak var store: AppStore?
@@ -390,12 +394,45 @@ public final class SettingsViewModel {
 
     public var syncLabel: String { syncStatus.label }
 
+    public var lastSyncedText: String { syncStatus.lastSyncedText(now: services.clock.now()) }
+
+    /// The full error Settings shows: why sync couldn't be turned on, or what needs attention.
+    /// Being offline is not one.
+    public var syncErrorText: String? {
+        syncProblem ?? (syncStatus.state == .attention ? syncStatus.error : nil)
+    }
+
+    /// Marks unsent changes as waiting once they have been unsent for `waitingDelay`, and comes
+    /// back when that is due.
+    func updateWaiting() {
+        guard syncStatus.enabled, syncStatus.pending > 0 else {
+            waitingSince = nil
+            waitingTimer?.cancel()
+            waitingTimer = nil
+            syncStatus.waiting = false
+            return
+        }
+        let now = services.clock.now()
+        let since = waitingSince ?? now
+        waitingSince = since
+        let left = Self.waitingDelay - now.timeIntervalSince(since)
+        syncStatus.waiting = left <= 0
+        guard left > 0, waitingTimer == nil else { return }
+        waitingTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(left))
+            guard !Task.isCancelled else { return }
+            self?.waitingTimer = nil
+            self?.updateWaiting()
+        }
+    }
+
     func reload() {
         theme = (try? services.settings.theme()) ?? .system
         if dailyTargetError == nil {
             dailyTargetText = SettingsRepository.format((try? services.settings.dailyTarget()) ?? 8)
         }
         syncStatus = (try? services.settings.syncStatus(syncing: syncing)) ?? CloudSyncStatus(enabled: false)
+        updateWaiting()
     }
 
     public func setTheme(_ theme: Theme) async {

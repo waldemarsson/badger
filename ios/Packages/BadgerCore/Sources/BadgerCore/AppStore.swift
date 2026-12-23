@@ -76,30 +76,35 @@ public final class AppStore {
     private let notificationCenter: (any NotificationCenterClient)?
     private let transport: (any CloudKitTransport)?
     private let seed: LaunchConfig.Seed?
+    private let syncState: LaunchConfig.SyncState?
 
     /// - Parameters:
     ///   - openDatabase: opens the store; a thrown error shows the recovery screen.
     ///   - notificationCenter: `nil` leaves notifications alone (previews).
     ///   - transport: `nil` turns iCloud Sync off (`-badger-disable-sync`).
     ///   - seed: data written once into a freshly opened store.
+    ///   - syncState: a fixed iCloud Sync state to show (`-badger-sync-state`).
     public init(
         clock: any BadgerClock, openDatabase: @escaping @Sendable () throws -> BadgerDatabase,
         notificationCenter: (any NotificationCenterClient)? = nil, transport: (any CloudKitTransport)? = nil,
-        seed: LaunchConfig.Seed? = nil
+        seed: LaunchConfig.Seed? = nil, syncState: LaunchConfig.SyncState? = nil
     ) {
         self.clock = clock
         self.openDatabase = openDatabase
         self.notificationCenter = notificationCenter
         self.transport = transport
         self.seed = seed
+        self.syncState = syncState
     }
 
     /// The app's store from its launch arguments: `badger.db` in Application Support, the live
-    /// notification center and CloudKit (unless sync is disabled), and the requested seed.
+    /// notification center and CloudKit (unless sync is disabled or faked), and the requested seed.
     public static func live(config: LaunchConfig) -> AppStore {
         let clock: any BadgerClock = config.now.map { FixedClock($0) } ?? SystemClock()
         let reset = config.resetStore || config.seed == .sample || config.seed == .empty
         let seed = config.seed
+        // A faked sync state must not be overwritten by a real pass.
+        let syncDisabled = config.disableSync || config.syncState != nil
         return AppStore(
             clock: clock,
             openDatabase: {
@@ -115,7 +120,7 @@ public final class AppStore {
                 return try BadgerDatabase.open(at: url)
             },
             notificationCenter: UserNotificationCenterClient(),
-            transport: config.disableSync ? nil : CloudKitFactory.liveTransport(), seed: seed)
+            transport: syncDisabled ? nil : CloudKitFactory.liveTransport(), seed: seed, syncState: config.syncState)
     }
 
     /// Opens the store and loads every screen. Safe to call again (Retry).
@@ -134,6 +139,11 @@ public final class AppStore {
             search = SearchViewModel(services: services)
             editor = nil
             reloadScreens()
+            // After the first reload: firing due reminders there queues changes of its own.
+            if let syncState {
+                try SampleData.showSync(syncState, database, clock: clock)
+                settings?.reload()
+            }
             phase = .ready
             if let notifications = services.notifications {
                 // Keep bootstrap non-blocking when UNUserNotificationCenter stalls (e.g. CI simulator).

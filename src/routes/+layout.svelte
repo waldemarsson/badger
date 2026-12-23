@@ -29,6 +29,7 @@
   import ReminderToasts from '#lib/components/ReminderToasts.svelte';
   import TaskUndoToast from '#lib/components/TaskUndoToast.svelte';
   import ScratchpadDrawer from '#lib/components/ScratchpadDrawer.svelte';
+  import CloudSyncIndicator from '#lib/components/CloudSyncIndicator.svelte';
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import StickyNote from '@lucide/svelte/icons/sticky-note';
 
@@ -191,6 +192,7 @@
         data-scratchpad-toggle
         onclick={toggleScratchpad}
       ><StickyNote size={16} /></button>
+      <CloudSyncIndicator />
       <a
         href={resolve('/settings')}
         class="nav-link relative inline-flex h-10 items-center px-3"

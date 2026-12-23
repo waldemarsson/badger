@@ -28,7 +28,36 @@ public enum NoteLinksExtractor {
     }
 
     static func extract(_ src: [Unicode.Scalar]) -> [NoteRef] {
-        var out: [NoteRef] = FrontmatterParser.tagRanges(src).compactMap { range in
+        let scanner = MarkdownScanner(src, from: FrontmatterParser.bodyStart(src))
+        return frontmatterTags(src) + scanner.inlineRegions.flatMap { refs(in: $0, scanner) }
+    }
+
+    /// The tags of the note `scanner` has parsed that are not in `known`, the one at `typed` left out.
+    /// Fast enough for every keystroke: a line's inline structure, the slow part, is parsed only when
+    /// the line may hold a tag not found yet.
+    static func newTags(_ scanner: MarkdownScanner, typed: Int, known: Set<String>) -> Set<String> {
+        let src = scanner.src
+        var found: Set<String> = []
+        func add(_ refs: [NoteRef]) {
+            for ref in refs where ref.kind == .tag && ref.range.lowerBound != typed && !known.contains(ref.target) {
+                found.insert(ref.target)
+            }
+        }
+        add(frontmatterTags(src))
+        for region in scanner.inlineRegions {
+            let mayHoldNewTag = region.contains { line in
+                line.contains { at in
+                    guard src[at] == "#", let tag = parseTag(src, at, line.upperBound)?.target else { return false }
+                    return !known.contains(tag) && !found.contains(tag)
+                }
+            }
+            if mayHoldNewTag { add(refs(in: region, scanner)) }
+        }
+        return found
+    }
+
+    private static func frontmatterTags(_ src: [Unicode.Scalar]) -> [NoteRef] {
+        FrontmatterParser.tagRanges(src).compactMap { range in
             let value: [Unicode.Scalar] = ["#"] + Array(src[range])
             // The whole value must be the tag: `a.b` or `a b` is not one.
             guard var tag = parseTag(value, 0, value.count), tag.range.count == range.count + 1 else { return nil }
@@ -36,21 +65,21 @@ public enum NoteLinksExtractor {
             tag.targetRange = range
             return tag
         }
-        let scanner = MarkdownScanner(src, from: FrontmatterParser.bodyStart(src))
-        for region in scanner.inlineRegions {
-            let spans = scanner.inline(region)
-            for run in spans.textRuns {
-                for var ref in scanRun(spans.chars, run) {
-                    ref.range = spans.map[ref.range.lowerBound]..<(spans.map[ref.range.upperBound - 1] + 1)
-                    ref.targetRange =
-                        ref.targetRange.isEmpty
-                        ? ref.range
-                        : spans.map[ref.targetRange.lowerBound]..<(spans.map[ref.targetRange.upperBound - 1] + 1)
-                    out.append(ref)
-                }
+    }
+
+    private static func refs(in region: [Range<Int>], _ scanner: MarkdownScanner) -> [NoteRef] {
+        let spans = scanner.inline(region)
+        return spans.textRuns.flatMap { run in
+            scanRun(spans.chars, run).map { ref in
+                var ref = ref
+                ref.range = spans.map[ref.range.lowerBound]..<(spans.map[ref.range.upperBound - 1] + 1)
+                ref.targetRange =
+                    ref.targetRange.isEmpty
+                    ? ref.range
+                    : spans.map[ref.targetRange.lowerBound]..<(spans.map[ref.targetRange.upperBound - 1] + 1)
+                return ref
             }
         }
-        return out
     }
 
     /// Letters and digits (any script), `_`, `-` and `/` (nesting).

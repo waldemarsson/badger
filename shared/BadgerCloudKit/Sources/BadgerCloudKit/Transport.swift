@@ -58,6 +58,8 @@ public enum AccountStatus: String, Sendable, Codable {
 
 public enum TransportError: Error, Equatable, CustomStringConvertible {
     case unavailable(AccountStatus)
+    /// iCloud couldn't be reached because the network is unavailable.
+    case offline(String)
     case failed(String)
 
     public var description: String {
@@ -68,7 +70,7 @@ public enum TransportError: Error, Equatable, CustomStringConvertible {
         case .unavailable(.restricted): return "iCloud is restricted on this Mac"
         case .unavailable(.temporarilyUnavailable): return "iCloud is temporarily unavailable; try again later"
         case .unavailable: return "iCloud account status could not be determined"
-        case .failed(let message): return message
+        case .offline(let message), .failed(let message): return message
         }
     }
 }

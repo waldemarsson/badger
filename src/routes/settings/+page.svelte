@@ -24,10 +24,11 @@
   import { formatBytes } from '#lib/notes.js';
   import type { CloudSyncStatus, SearchIndexStats, SemanticStatus } from '#lib/types.js';
   import { page } from '$app/state';
+  import { afterNavigate } from '$app/navigation';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { downloadPercent, semanticStatusLabel } from '#lib/semantic.js';
   import { refreshSemanticStatus, semantic } from '#lib/semantic-state.svelte.js';
-  import { cloudSyncLabel, cloudSyncState, lastSyncedText } from '#lib/cloud-sync.js';
+  import { cloudSyncLabel, cloudSyncState, lastSyncedText, OFFLINE_NOTE } from '#lib/cloud-sync.js';
   import { cloudSync, inbound } from '#lib/cloud-sync-state.svelte.js';
   import { clock } from '#lib/tasks-state.svelte.js';
   import Cloud from '@lucide/svelte/icons/cloud';
@@ -39,13 +40,19 @@
   type Tab = 'customers' | 'preferences' | 'backup' | 'dev';
   let activeTab = $state<Tab>('customers');
 
+  function showPreferences() {
+    activeTab = 'preferences';
+    void loadIndexStats();
+    void refreshSemanticStatus();
+  }
+
+  // The notes search hint and the sync popover link to ?tab=preferences, the latter also from
+  // this page. A pending update (gear dot) opens it too.
+  afterNavigate(() => {
+    if (page.url.searchParams.get('tab') === 'preferences' || updater.available) showPreferences();
+  });
+
   onMount(() => {
-    // The notes search hint links to ?tab=preferences; a pending update (gear dot) opens it too.
-    if (page.url.searchParams.get('tab') === 'preferences' || updater.available) {
-      activeTab = 'preferences';
-      void loadIndexStats();
-      void refreshSemanticStatus();
-    }
     void loadDailyTarget();
     invoke<string | null>('get_global_shortcut')
       .then((s) => (globalShortcut = s))
@@ -168,7 +175,7 @@
   let cloudBusy = $state<'' | 'on' | 'off' | 'sync'>('');
   let cloudError = $state('');
   const cloudStatus = $derived(cloudSync.status);
-  const cloudState = $derived(cloudStatus ? cloudSyncState(cloudStatus) : null);
+  const cloudState = $derived(cloudStatus ? cloudSyncState(cloudStatus, cloudSync.waiting) : null);
 
   async function cloudAction(kind: 'on' | 'off' | 'sync') {
     cloudBusy = kind;
@@ -612,22 +619,24 @@
           {#if cloudStatus && cloudState}
             <span
               class="semantic-pill"
-              class:semantic-pill-ready={cloudState === 'synced'}
-              class:semantic-pill-busy={cloudState === 'syncing'}
-              class:semantic-pill-error={cloudState === 'error'}
+              class:semantic-pill-ready={cloudState === 'synced' && !cloudStatus.syncing}
+              class:semantic-pill-busy={cloudStatus.enabled && (cloudStatus.syncing || cloudState === 'first' || cloudState === 'waiting')}
+              class:semantic-pill-warn={cloudState === 'attention' && !cloudStatus.syncing}
               role="status"
-            >{cloudSyncLabel(cloudStatus)}</span>
+            >{cloudSyncLabel(cloudStatus, cloudSync.waiting)}</span>
           {/if}
         </div>
 
         {#if !cloudStatus}
           <p class="text-sm text-slate-500 dark:text-neutral-400">Loading…</p>
         {:else}
-          {#if cloudState === 'error'}
-            <div class="alert-panel alert-error" role="alert">
-              <p class="alert-error-title">iCloud Sync couldn't finish</p>
-              <p class="alert-error-copy">{cloudStatus.error} Changes stay on this Mac and sync once it works again.</p>
+          {#if cloudState === 'attention'}
+            <div class="alert-panel alert-warning" role="alert">
+              <p class="alert-warning-title">iCloud Sync couldn't finish</p>
+              <p class="alert-warning-copy">{cloudStatus.error} Changes stay on this Mac and sync once it works again.</p>
             </div>
+          {:else if cloudState === 'offline'}
+            <p class="text-sm text-slate-500 dark:text-neutral-400">{OFFLINE_NOTE}</p>
           {/if}
 
           {#if cloudStatus.enabled}

@@ -2,12 +2,55 @@ import XCTest
 
 /// PR smoke journeys (in `BadgerCI`). Each test is one cold launch; logic is covered in `BadgerCore`.
 final class SmokeUITests: LocalUITestCase {
+    /// The sync icon on Today, Tasks and Notes while iCloud Sync is on (a faked offline state): its
+    /// name and tap target, the popover, and Open Settings.
+    func testSyncStatusJourney() {
+        let app = launchSample(extraArguments: ["-badger-sync-state", "offline"])
+        XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
+        let indicator = app.buttons["sync.indicator"]
+        XCTAssertTrue(appears(indicator), "no sync icon on Today")
+        XCTAssertEqual(indicator.label, "iCloud Sync: Offline, 3 changes waiting")
+
+        open(app, tab: "tasks")
+        XCTAssertTrue(appears(indicator), "no sync icon on Tasks")
+        open(app, tab: "notes")
+        XCTAssertTrue(appears(indicator), "no sync icon on Notes")
+        XCTAssertTrue(app.buttons["notes.edit"].exists, "Edit button gone from Notes")
+        XCTAssertTrue(app.buttons["notes.newFolder"].exists, "New folder button gone from Notes")
+
+        // Near the edge of a 44 pt target: a toolbar button's accessibility frame is only 36 pt high.
+        // Opened once: with animations off (`-badger-ui-test`) a popover doesn't present again.
+        indicator.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .withOffset(CGVector(dx: 0, dy: 21.5)).tap()
+        let title = app.staticTexts["sync.title"]
+        XCTAssertTrue(appears(title), "no popover")
+        XCTAssertEqual(title.label, "Offline")
+        XCTAssertEqual(app.staticTexts["sync.lastSynced"].label, "Last synced 5 min ago")
+        XCTAssertEqual(app.staticTexts["sync.pending"].label, "3 changes waiting")
+        XCTAssertTrue(app.staticTexts["sync.offlineNote"].exists)
+        XCTAssertTrue(app.buttons["sync.syncNow"].isEnabled)
+
+        app.buttons["sync.openSettings"].tap()
+        XCTAssertTrue(appears(element(app, "screen.settings")), "Open Settings did not switch tabs")
+        let status = app.staticTexts["settings.syncStatus"]
+        scroll(app, to: status)
+        XCTAssertEqual(status.label, "Status, Offline")
+        XCTAssertTrue(app.staticTexts["settings.syncOffline"].exists, "no offline note")
+        XCTAssertFalse(app.buttons["settings.copySyncError"].exists, "offline shown as an error")
+
+        app.switches["settings.syncToggle"].switches.firstMatch.tap()
+        open(app, tab: "today")
+        XCTAssertTrue(appears(element(app, "screen.today")), "Today did not open")
+        XCTAssertFalse(indicator.exists, "sync icon still shown after turning sync off")
+    }
+
     /// Today (reminders strip, complete + Undo, quick add, handover checkboxes, history, dismiss,
     /// autosaved handover, no gear or Hours section), then Settings tab (theme, daily target
     /// validation & persistence, iCloud Sync off, notification status).
     func testTodayAndSettingsJourney() {
         let app = launchSample()
         XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30), "app did not launch")
+        XCTAssertFalse(app.buttons["sync.indicator"].exists, "sync icon shown while iCloud Sync is off")
         XCTAssertFalse(app.buttons["today.settings"].exists, "Settings gear still on Today")
         XCTAssertFalse(app.buttons["today.add"].exists, "Duplicate + still on Today")
         XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")
@@ -193,12 +236,22 @@ final class SmokeUITests: LocalUITestCase {
         app.buttons["keyboard.checkbox"].tap()
         editor.typeText("Call Ana")
         XCTAssertEqual(editor.value as? String, "- [ ] Call Ana", "keyboard bar did not insert")
+        // A suggestion replaces what was typed; the keyboard stays, so typing goes on behind the link.
+        editor.typeText(" [[Week")
+        let suggestion = app.buttons["suggestion.Weekly sync"]
+        XCTAssertTrue(appears(suggestion), "no note suggested")
+        XCTAssertLessThanOrEqual(
+            suggestion.frame.maxY, app.buttons["keyboard.checkbox"].frame.minY + 1, "suggestions not above the bar")
+        suggestion.tap()
+        XCTAssertTrue(waitForAbsence(suggestion), "suggestions still shown after choosing")
+        editor.typeText(" today")
+        XCTAssertEqual(editor.value as? String, "- [ ] Call Ana [[Weekly sync]] today", "suggestion not inserted")
         app.buttons["keyboard.hide"].tap()
         goBack(app)
         let smoke = row(app, "notes.note.Smoke note")
         XCTAssertTrue(appears(smoke), "renamed note not in the tree")
         XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB did not return after Back")
-        XCTAssertTrue(smoke.staticTexts["Call Ana"].exists, "body not autosaved on Back")
+        XCTAssertTrue(smoke.staticTexts["Call Ana [[Weekly sync]] today"].exists, "body not autosaved on Back")
 
         // Pin, move into Projects, duplicate, delete the copy.
         menu(app, smoke, "Pin")

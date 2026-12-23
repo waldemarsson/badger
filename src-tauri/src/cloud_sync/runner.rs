@@ -4,7 +4,7 @@
 //! send. Sync's own writes reach the UI through the same events the commands emit.
 use super::engine::{self, PassOutcome, SyncError};
 use super::swift::SwiftTransport;
-use super::transport::CloudSyncTransport;
+use super::transport::{CloudSyncTransport, TransportError};
 use crate::commands::tasks::UNDO_WINDOW_SECS;
 use serde::Serialize;
 use sqlx::{Pool, Sqlite};
@@ -61,6 +61,10 @@ pub struct CloudSyncStatus {
     pub syncing: bool,
     pub last_sync_at: Option<String>,
     pub error: Option<String>,
+    /// `error` is a network failure.
+    pub offline: bool,
+    /// Local changes not sent yet.
+    pub pending: i64,
 }
 
 pub async fn is_enabled(pool: &Pool<Sqlite>) -> Result<bool, sqlx::Error> {
@@ -72,11 +76,20 @@ pub async fn is_enabled(pool: &Pool<Sqlite>) -> Result<bool, sqlx::Error> {
 }
 
 pub async fn status(pool: &Pool<Sqlite>, syncing: bool) -> Result<CloudSyncStatus, sqlx::Error> {
+    let pending = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM sync_outbox) + (SELECT COUNT(*) FROM sync_tombstones)",
+    )
+    .fetch_one(pool)
+    .await?;
     Ok(CloudSyncStatus {
         enabled: is_enabled(pool).await?,
         syncing,
         last_sync_at: engine::get_meta(pool, engine::LAST_SYNC_KEY).await?,
         error: engine::get_meta(pool, engine::LAST_ERROR_KEY).await?,
+        offline: engine::get_meta(pool, engine::LAST_ERROR_OFFLINE_KEY)
+            .await?
+            .is_some(),
+        pending,
     })
 }
 
@@ -102,6 +115,7 @@ pub async fn set_enabled<T: CloudSyncTransport>(
     .await?;
     if !enabled {
         engine::delete_meta(pool, engine::LAST_ERROR_KEY).await?;
+        engine::delete_meta(pool, engine::LAST_ERROR_OFFLINE_KEY).await?;
     }
     Ok(())
 }
@@ -118,6 +132,7 @@ pub async fn sync_once<T: CloudSyncTransport>(
                 .format("%Y-%m-%dT%H:%M:%S%.3fZ")
                 .to_string();
             engine::set_meta(pool, engine::LAST_SYNC_KEY, &now).await?;
+            engine::delete_meta(pool, engine::LAST_ERROR_OFFLINE_KEY).await?;
             match outcome.problems.as_slice() {
                 [] => engine::delete_meta(pool, engine::LAST_ERROR_KEY).await?,
                 [first, rest @ ..] => {
@@ -136,6 +151,11 @@ pub async fn sync_once<T: CloudSyncTransport>(
         Err(e) => {
             tracing::warn!("iCloud Sync: pass failed: {}", e);
             engine::set_meta(pool, engine::LAST_ERROR_KEY, &e.to_string()).await?;
+            if matches!(e, SyncError::Transport(TransportError::Offline(_))) {
+                engine::set_meta(pool, engine::LAST_ERROR_OFFLINE_KEY, "true").await?;
+            } else {
+                engine::delete_meta(pool, engine::LAST_ERROR_OFFLINE_KEY).await?;
+            }
             Err(e)
         }
     }
@@ -243,7 +263,7 @@ fn emit(app: &AppHandle, event: &str) {
 mod tests {
     use super::*;
     use crate::cloud_sync::fake::{FakeServer, FakeTransport};
-    use crate::cloud_sync::transport::AccountStatus;
+    use crate::cloud_sync::transport::{AccountStatus, RecordType, SyncRecord, SINGLETON};
 
     #[tokio::test]
     async fn turning_sync_on_needs_a_usable_icloud_account() {
@@ -268,7 +288,9 @@ mod tests {
     async fn a_pass_records_the_last_sync_and_the_last_error() {
         let pool = crate::test_db().await;
         let cloud = FakeTransport::new(FakeServer::shared());
-        *cloud.fail_next.lock().unwrap() = Some("The network connection was lost".into());
+        *cloud.fail_next.lock().unwrap() = Some(TransportError::Failed(
+            "The network connection was lost".into(),
+        ));
         assert!(sync_once(&pool, &cloud, &HashSet::new()).await.is_err());
         let failed = status(&pool, false).await.unwrap();
         assert_eq!(
@@ -281,5 +303,99 @@ mod tests {
         let synced = status(&pool, false).await.unwrap();
         assert_eq!(synced.error, None);
         assert!(synced.last_sync_at.is_some_and(|at| at.ends_with('Z')));
+    }
+
+    async fn exec(pool: &Pool<Sqlite>, sql: &'static str) {
+        sqlx::raw_sql(sql).execute(pool).await.unwrap();
+    }
+
+    const TASK: &str = "INSERT INTO tasks (id, Title, CreatedAt, UpdatedAt)
+        VALUES (1, 'Call', '2026-12-08T09:00:00.000', '2026-12-08T09:00:00.000')";
+
+    #[tokio::test]
+    async fn status_counts_local_edits_and_deletes_until_a_pass_sends_them() {
+        let pool = crate::test_db().await;
+        let cloud = FakeTransport::new(FakeServer::shared());
+        let pending = || async { status(&pool, false).await.unwrap().pending };
+        assert_eq!(pending().await, 0);
+
+        exec(&pool, TASK).await;
+        assert_eq!(pending().await, 1);
+        sync_once(&pool, &cloud, &HashSet::new()).await.unwrap();
+        assert_eq!(pending().await, 0);
+
+        exec(&pool, "DELETE FROM tasks WHERE id = 1").await;
+        assert_eq!(pending().await, 1);
+        sync_once(&pool, &cloud, &HashSet::new()).await.unwrap();
+        assert_eq!(pending().await, 0);
+    }
+
+    #[tokio::test]
+    async fn a_rejected_record_stays_counted_and_is_not_offline() {
+        let pool = crate::test_db().await;
+        let server = FakeServer::shared();
+        // iCloud holds a record of another type under the note's name, so its save is refused.
+        server.lock().unwrap().put(SyncRecord {
+            record_type: RecordType::Settings,
+            name: SINGLETON.into(),
+            fields: Default::default(),
+        });
+        let cloud = FakeTransport::new(server);
+        exec(
+            &pool,
+            "INSERT INTO notes (id, Title, Body, CreatedAt, UpdatedAt, SyncId)
+             VALUES (1, 'Plan', '', 'c', 'u', 'singleton')",
+        )
+        .await;
+
+        sync_once(&pool, &cloud, &HashSet::new()).await.unwrap();
+        let after = status(&pool, false).await.unwrap();
+        assert_eq!(after.pending, 1);
+        assert!(after.last_sync_at.is_some());
+        assert!(after.error.is_some_and(|e| e.contains("couldn't sync")));
+        assert!(!after.offline);
+    }
+
+    #[tokio::test]
+    async fn only_a_network_failure_is_offline_and_a_clean_pass_clears_it() {
+        let pool = crate::test_db().await;
+        let cloud = FakeTransport::new(FakeServer::shared());
+        let fail = |error: TransportError| *cloud.fail_next.lock().unwrap() = Some(error);
+        sync_once(&pool, &cloud, &HashSet::new()).await.unwrap();
+        let synced_at = status(&pool, false).await.unwrap().last_sync_at;
+
+        fail(TransportError::Offline("No network".into()));
+        assert!(sync_once(&pool, &cloud, &HashSet::new()).await.is_err());
+        let offline = status(&pool, false).await.unwrap();
+        assert!(offline.offline);
+        assert_eq!(offline.error.as_deref(), Some("No network"));
+        assert_eq!(offline.last_sync_at, synced_at);
+
+        fail(TransportError::Failed("Quota exceeded".into()));
+        assert!(sync_once(&pool, &cloud, &HashSet::new()).await.is_err());
+        let failed = status(&pool, false).await.unwrap();
+        assert!(!failed.offline);
+        assert_eq!(failed.last_sync_at, synced_at);
+
+        fail(TransportError::Offline("No network".into()));
+        assert!(sync_once(&pool, &cloud, &HashSet::new()).await.is_err());
+        sync_once(&pool, &cloud, &HashSet::new()).await.unwrap();
+        let clean = status(&pool, false).await.unwrap();
+        assert_eq!((clean.error, clean.offline), (None, false));
+
+        fail(TransportError::Offline("No network".into()));
+        assert!(sync_once(&pool, &cloud, &HashSet::new()).await.is_err());
+        set_enabled(false, &cloud, &pool).await.unwrap();
+        let off = status(&pool, false).await.unwrap();
+        assert_eq!((off.error, off.offline), (None, false));
+    }
+
+    #[tokio::test]
+    async fn an_error_stored_without_the_offline_marker_is_not_offline() {
+        let pool = crate::test_db().await;
+        engine::set_meta(&pool, engine::LAST_ERROR_KEY, "Network down")
+            .await
+            .unwrap();
+        assert!(!status(&pool, false).await.unwrap().offline);
     }
 }

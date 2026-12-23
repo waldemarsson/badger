@@ -376,4 +376,8 @@ export interface CloudSyncStatus {
 	syncing: boolean;
 	last_sync_at: string | null;
 	error: string | null;
+	/** `error` is a network failure. */
+	offline: boolean;
+	/** Local changes not sent yet. */
+	pending: number;
 }

@@ -325,6 +325,17 @@ struct NotesRepositoryTests {
         #expect(try env.notes.tagSuggestions() == ["acme", "acme/website", "acmeish"])
     }
 
+    @Test func linkTargetsAreTheOtherNotesTitlesAndTags() throws {
+        let env = try Env()
+        try env.notes.createTitled("Plan", body: "#acme #task/3")
+        try env.notes.createTitled("Payload", body: "{}", kind: .json)
+        let own = try env.notes.createTitled("Mine", body: "#acme #own")
+        let targets = try env.notes.linkTargets(noteId: own.id)
+        #expect(Set(targets.titles.map(\.name)) == ["Plan", "Payload"])
+        #expect(targets.ownTitle == "mine")
+        #expect(targets.tags.map(\.name) == ["acme"])
+    }
+
     @Test func backlinksMatchTitleAndAliasesWithSnippets() throws {
         let env = try Env()
         let target = try env.notes.createTitled("Spec", body: "---\naliases: [Specification]\n---\nBody")

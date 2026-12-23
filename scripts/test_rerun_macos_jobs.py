@@ -147,6 +147,13 @@ class NeverRerun(unittest.TestCase):
         github.cases[0]["jobs"][0]["conclusion"] = "failure"
         self.assert_ignored(github)
 
+    def test_job_that_ran_steps_or_is_not_macos(self):
+        for change in ({"steps": [{"name": "Set up job", "conclusion": "cancelled"}]}, {"labels": ["ubuntu-latest"]}):
+            with self.subTest(change):
+                github = FakeGitHub("ios_never_acquired_1")
+                github.cases[0]["jobs"][0].update(change)
+                self.assert_ignored(github)
+
     def test_running_or_green_run(self):
         for status, conclusion in (("in_progress", None), ("queued", None), ("completed", "success")):
             with self.subTest(status=status):

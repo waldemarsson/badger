@@ -43,6 +43,7 @@ const {
 	dueEdit,
 	matchIssue,
 	planQuickAdd,
+	quickAddHighlights,
 	planInput,
 	planChips,
 	planError,
@@ -56,7 +57,7 @@ const {
 	TASKS_OPEN_EVENT,
 	UNDO_MS
 } = await import('../src/lib/tasks.ts');
-const { parseReminder } = await import('../src/lib/time-phrases.ts');
+const { analyzeReminder, parseReminder } = await import('../src/lib/time-phrases.ts');
 
 // Wednesday 2026-11-25 11:20 local time (the mockup's "now").
 const NOW = new Date(2026, 10, 25, 11, 20, 0);
@@ -523,6 +524,30 @@ test('quick add: empty and too-long titles are caught inline', () => {
 	// Counted in characters like Rust: 500 emoji fit, 501 don't.
 	assert.equal(planError(plan('🎉'.repeat(500))), '');
 	assert.equal(planError(plan('🎉'.repeat(501))), 'Title is too long (max 500 characters)');
+});
+
+test('quick add: highlights point into the text as typed, around the removed #tag', () => {
+	const lit = (s) => quickAddHighlights(s, NOW, analyzeReminder).map(([a, b]) => s.slice(a, b));
+	assert.deepEqual(lit('Call #Contoso on the 27th 15.00'), ['on the 27th', '15.00']);
+	assert.deepEqual(lit('#Contoso fredag ring Anna kl 9'), ['fredag', 'kl 9']);
+	assert.deepEqual(lit('ring Anna fredag #Contoso'), ['fredag']);
+	// A phrase the tag splits lights up on both sides of it, never on the tag.
+	assert.deepEqual(lit('ring kl #Contoso 15'), ['kl', '15']);
+	// Only the first tag is taken out; a later one is a word, and never lit.
+	assert.deepEqual(lit('#a #27e fredag'), ['fredag']);
+	assert.deepEqual(lit('no date here #Contoso'), []);
+});
+
+test('quick add: a #tag inside quotes is still a tag and does not eat the closing quote', () => {
+	const p = planQuickAdd('läs "27 dec #Contoso"', NOW, ISSUES, parseReminder);
+	assert.deepEqual([p.title, p.dueDate, p.issue?.id], ['läs 27 dec', null, 3]);
+});
+
+test('quick add: new phrases and quotes reach the task (also ⌘K, which uses the same plan)', () => {
+	const p = planQuickAdd('remind handla on the 27th 15.00', NOW, ISSUES, parseReminder);
+	assert.deepEqual([p.title, p.dueDate, p.dueTime, p.reminders], ['handla', '2026-11-27', '15:00', [{ offsetMinutes: 0 }]]);
+	const q = planQuickAdd('remind fix version "10.15"', NOW, ISSUES, parseReminder);
+	assert.deepEqual([q.title, q.dueDate, q.dueTime], ['fix version 10.15', null, null]);
 });
 
 test('undo (D21): entry passes the snapshot back unchanged and expires after the window', () => {

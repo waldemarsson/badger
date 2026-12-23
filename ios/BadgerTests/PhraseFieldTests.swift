@@ -59,4 +59,31 @@ struct PhraseFieldTests {
         field.refresh()
         #expect(field.highlightedRanges == [0..<6])
     }
+
+    /// UIKit takes pending keystrokes inside the `attributedText` setter, then writes its argument.
+    @Test func keystrokesTakenWhileRestylingSurvive() throws {
+        let (field, window) = try field()
+        defer { window.isHidden = true }
+        var edits: [String] = []
+        field.onEdit = { edits.append($0) }
+        field.text = "Call friday"
+        var typed = false
+        let restyle = field.observe(\.attributedText, options: .prior) { field, _ in
+            MainActor.assumeIsolated {
+                guard !typed else { return }
+                typed = true
+                field.insertText(" 15.00")
+            }
+        }
+        defer { restyle.invalidate() }
+
+        field.refresh()
+
+        #expect(typed)
+        #expect(field.text == "Call friday 15.00")
+        #expect(edits.last == "Call friday 15.00")
+        #expect(field.highlightedRanges == [5..<11, 12..<17])
+        let cursor = try #require(field.selectedTextRange)
+        #expect(field.offset(from: field.beginningOfDocument, to: cursor.start) == 17)
+    }
 }

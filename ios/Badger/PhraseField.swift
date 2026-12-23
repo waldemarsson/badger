@@ -27,7 +27,8 @@ struct PhraseField: UIViewRepresentable {
         field.onEdit = { text = $0 }
         field.onFocusChange = onFocusChange
         field.onSubmit = onSubmit
-        if field.text != text { field.text = text }
+        // Replacing text that is still being composed would drop the composition.
+        if field.markedTextRange == nil, field.text != text { field.text = text }
         field.refresh()
     }
 
@@ -51,8 +52,20 @@ final class PhraseTextField: UITextField, UITextFieldDelegate, UIGestureRecogniz
         [.font: font ?? .preferredFont(forTextStyle: .callout), .foregroundColor: UIColor.label]
     }
 
-    private var phrases: [TimePhrases.Phrase] {
-        TimePhrases.analyzeReminder(text ?? "", now: now).phrases
+    private var isPainting = false
+    /// The newest edit UIKit made from inside `paint`.
+    private var typedWhilePainting: (text: String, selection: Range<Int>?)?
+
+    private var phrases: [TimePhrases.Phrase] { phrases(in: text ?? "") }
+
+    private func phrases(in string: String) -> [TimePhrases.Phrase] {
+        TimePhrases.analyzeReminder(string, now: now).phrases
+    }
+
+    private var selectedOffsets: Range<Int>? {
+        selectedTextRange.map {
+            offset(from: beginningOfDocument, to: $0.start)..<offset(from: beginningOfDocument, to: $0.end)
+        }
     }
 
     override init(frame: CGRect) {
@@ -124,25 +137,35 @@ final class PhraseTextField: UITextField, UITextFieldDelegate, UIGestureRecogniz
     }
 
     private func edited() {
+        if isPainting { typedWhilePainting = (text ?? "", selectedOffsets) }
         onEdit(text ?? "")
         refresh()
     }
 
     /// Restyles only when the lit ranges change, so typing is otherwise left to UIKit.
     private func paint(_ phrases: [TimePhrases.Phrase]) {
-        let wanted = phrases.map(\.range)
-        guard wanted != highlightedRanges else { return }
-        let styled = NSMutableAttributedString(string: text ?? "", attributes: plainAttributes)
-        for range in wanted {
+        guard !isPainting, phrases.map(\.range) != highlightedRanges else { return }
+        isPainting = true
+        defer { isPainting = false }
+        var latest = (text: text ?? "", selection: selectedOffsets)
+        while true {
+            typedWhilePainting = nil
+            attributedText = styled(latest.text)
+            // UIKit takes pending keystrokes inside that setter, then writes the older string over them.
+            guard let typed = typedWhilePainting else { break }
+            latest = typed
+        }
+        if let selection = latest.selection { select(selection) }
+    }
+
+    private func styled(_ string: String) -> NSAttributedString {
+        let styled = NSMutableAttributedString(string: string, attributes: plainAttributes)
+        for phrase in phrases(in: string) {
             styled.addAttributes(
                 [.foregroundColor: accent, .backgroundColor: accentTint],
-                range: NSRange(location: range.lowerBound, length: range.count))
+                range: NSRange(location: phrase.range.lowerBound, length: phrase.range.count))
         }
-        let selection = selectedTextRange.map {
-            offset(from: beginningOfDocument, to: $0.start)..<offset(from: beginningOfDocument, to: $0.end)
-        }
-        attributedText = styled
-        if let selection { select(selection) }
+        return styled
     }
 
     var highlightedRanges: [Range<Int>] {

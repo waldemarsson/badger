@@ -8,26 +8,87 @@ public enum Theme: String, CaseIterable, Sendable {
     public var label: String { rawValue.capitalized }
 }
 
-/// What the Settings screen shows about iCloud Sync (Mac `CloudSyncStatus`).
+/// What the app shows about iCloud Sync (Mac `CloudSyncStatus` and `src/lib/cloud-sync.ts`).
 public struct CloudSyncStatus: Equatable, Sendable {
     public var enabled: Bool
     public var syncing: Bool
     /// RFC 3339 UTC.
     public var lastSyncAt: String?
     public var error: String?
+    /// `error` is a network failure.
+    public var offline: Bool
+    /// Local changes not sent yet.
+    public var pending: Int
+    /// Unsent changes have waited long enough to show (`SettingsViewModel.updateWaiting`).
+    public var waiting: Bool
 
-    public init(enabled: Bool, syncing: Bool = false, lastSyncAt: String? = nil, error: String? = nil) {
+    public init(
+        enabled: Bool, syncing: Bool = false, lastSyncAt: String? = nil, error: String? = nil,
+        offline: Bool = false, pending: Int = 0, waiting: Bool = false
+    ) {
         self.enabled = enabled
         self.syncing = syncing
         self.lastSyncAt = lastSyncAt
         self.error = error
+        self.offline = offline
+        self.pending = pending
+        self.waiting = waiting
     }
 
-    /// `Off`, `Syncing…`, `Synced` or `Needs attention` (Mac `cloudSyncLabel`).
-    public var label: String {
-        if !enabled { return "Off" }
-        if syncing || (error == nil && lastSyncAt == nil) { return "Syncing…" }
-        return error == nil ? "Synced" : "Needs attention"
+    /// How sync is doing, whether or not a pass is running.
+    public enum State: Equatable, Sendable {
+        case off, synced, waiting, offline, attention, first
+
+        public var label: String {
+            switch self {
+            case .off: "Off"
+            case .synced: "Synced"
+            case .waiting: "Changes waiting"
+            case .offline: "Offline"
+            case .attention: "Needs attention"
+            case .first: "Syncing…"
+            }
+        }
+    }
+
+    public static let offlineNote = "Changes are saved and will sync when you're back online."
+
+    /// Failures come before waiting changes.
+    public var state: State {
+        if !enabled { return .off }
+        if error != nil { return offline ? .offline : .attention }
+        if lastSyncAt == nil { return .first }
+        return waiting && pending > 0 ? .waiting : .synced
+    }
+
+    /// The popover title and Settings' status: the state, or `Syncing…` while a pass runs.
+    public var label: String { enabled && syncing ? "Syncing…" : state.label }
+
+    /// `1 change waiting`, `3 changes waiting`; `nil` when nothing is.
+    public var pendingText: String? {
+        switch pending {
+        case 0: nil
+        case 1: "1 change waiting"
+        default: "\(pending) changes waiting"
+        }
+    }
+
+    /// The toolbar icon's accessible name. A running pass doesn't change it.
+    public var indicatorLabel: String {
+        (["iCloud Sync: \(state.label)"] + (pendingText.map { [$0] } ?? [])).joined(separator: ", ")
+    }
+
+    /// `Last synced just now`, `… 5 min ago`, `… at 14:05` (today), `… on 8 Dec`.
+    public func lastSyncedText(now: Date) -> String {
+        guard let lastSyncAt, let at = try? Date(lastSyncAt, strategy: .iso8601) else { return "Not synced yet" }
+        let minutes = Int((now.timeIntervalSince(at) / 60).rounded(.down))
+        if minutes < 1 { return "Last synced just now" }
+        if minutes < 60 { return "Last synced \(minutes) min ago" }
+        let then = LocalDateTime(at)
+        if then.date == LocalDateTime(now).date {
+            return "Last synced at \(String(then.description.dropFirst(11).prefix(5)))"
+        }
+        return "Last synced on \(then.date.day) \(TaskLists.monthNames[then.date.month - 1])"
     }
 }
 
@@ -85,7 +146,9 @@ public struct SettingsRepository: Sendable {
         try setValue(Self.cloudSyncKey, enabled ? "true" : "false")
         if !enabled {
             try database.writer.write { db in
-                try db.execute(sql: "DELETE FROM sync_meta WHERE Key = ?", arguments: [SyncMeta.lastError])
+                try db.execute(
+                    sql: "DELETE FROM sync_meta WHERE Key IN (?, ?)",
+                    arguments: [SyncMeta.lastError, SyncMeta.lastErrorOffline])
             }
         }
     }
@@ -110,9 +173,12 @@ public struct SettingsRepository: Sendable {
             let meta = { (key: String) in
                 try String.fetchOne(db, sql: "SELECT Value FROM sync_meta WHERE Key = ?", arguments: [key])
             }
+            let pending = try Int.fetchOne(
+                db, sql: "SELECT (SELECT COUNT(*) FROM sync_outbox) + (SELECT COUNT(*) FROM sync_tombstones)")
             return CloudSyncStatus(
                 enabled: enabled, syncing: syncing, lastSyncAt: try meta(SyncMeta.lastSync),
-                error: try meta(SyncMeta.lastError))
+                error: try meta(SyncMeta.lastError), offline: try meta(SyncMeta.lastErrorOffline) != nil,
+                pending: pending ?? 0)
         }
     }
 

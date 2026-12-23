@@ -39,6 +39,7 @@ struct TodayView: View {
             .navigationTitle("Today")
             .navigationSubtitle(TaskLists.formatDay(today.now.date.description, now: today.now))
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar { SyncStatusToolbarItem(settings: store.settings) }
             .refreshable { await sync() }
             .contentMargins(.bottom, TabBottomOverlay.scrollClearance, for: .scrollContent)
             .overlay(alignment: .bottom) {

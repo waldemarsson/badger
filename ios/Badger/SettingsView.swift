@@ -46,7 +46,7 @@ struct SettingsView: View {
             .overlay(alignment: .bottom) {
                 TabBottomOverlay()
             }
-            .onChange(of: settings.syncProblem ?? settings.syncStatus.error) { _, _ in
+            .onChange(of: settings.syncErrorText) { _, _ in
                 copiedSyncError = false
             }
             .task(id: scenePhase) { await loadNotifications() }
@@ -104,7 +104,14 @@ struct SettingsView: View {
                 LabeledContent("Last synced", value: date.formatted(date: .abbreviated, time: .shortened))
                     .flatRow()
             }
-            if let problem = settings.syncProblem ?? settings.syncStatus.error {
+            if settings.syncStatus.state == .offline {
+                Text(CloudSyncStatus.offlineNote)
+                    .font(.theme.footnote)
+                    .foregroundStyle(Color.theme.ink2)
+                    .accessibilityIdentifier("settings.syncOffline")
+                    .flatRow(separator: false)
+            }
+            if let problem = settings.syncErrorText {
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     Banner(message: problem, systemImage: "exclamationmark.icloud", tone: .warning)
                         .textSelection(.enabled)
@@ -154,10 +161,12 @@ struct SettingsView: View {
     }
 
     private var syncTone: Tone {
-        switch settings.syncLabel {
-        case "Synced": .success
-        case "Needs attention": .warning
-        default: .muted
+        if settings.syncStatus.syncing { return .muted }
+        return switch settings.syncStatus.state {
+        case .synced: .success
+        case .waiting: .accent
+        case .attention: .warning
+        case .off, .offline, .first: .muted
         }
     }
 

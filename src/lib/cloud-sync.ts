@@ -12,18 +12,66 @@ export const INBOUND_EVENTS = {
 	settings: 'settings-changed'
 } as const;
 
-export type CloudSyncState = 'off' | 'syncing' | 'synced' | 'error';
+export type CloudSyncState = 'off' | 'synced' | 'waiting' | 'offline' | 'attention' | 'first';
 
-export function cloudSyncState(status: CloudSyncStatus): CloudSyncState {
+/**
+ * How sync is doing, whether or not a pass is running. `waiting`: changes have waited long
+ * enough to show (see `waitingGate`). Failures come before waiting changes.
+ */
+export function cloudSyncState(status: CloudSyncStatus, waiting = false): CloudSyncState {
 	if (!status.enabled) return 'off';
-	if (status.syncing || (!status.error && !status.last_sync_at)) return 'syncing';
-	return status.error ? 'error' : 'synced';
+	if (status.error) return status.offline ? 'offline' : 'attention';
+	if (!status.last_sync_at) return 'first';
+	return waiting && status.pending > 0 ? 'waiting' : 'synced';
 }
 
-const LABELS: Record<CloudSyncState, string> = { off: 'Off', syncing: 'Syncing…', synced: 'Synced', error: 'Needs attention' };
+const LABELS: Record<CloudSyncState, string> = {
+	off: 'Off',
+	synced: 'Synced',
+	waiting: 'Changes waiting',
+	offline: 'Offline',
+	attention: 'Needs attention',
+	first: 'Syncing…'
+};
 
-export function cloudSyncLabel(status: CloudSyncStatus): string {
-	return LABELS[cloudSyncState(status)];
+export const OFFLINE_NOTE = "Changes are saved and will sync when you're back online.";
+
+/** The popover title and Settings' pill: the state, or `Syncing…` while a pass runs. */
+export function cloudSyncLabel(status: CloudSyncStatus, waiting = false): string {
+	return status.enabled && status.syncing ? 'Syncing…' : LABELS[cloudSyncState(status, waiting)];
+}
+
+export function pendingText(count: number): string {
+	return count === 1 ? '1 change waiting' : `${count} changes waiting`;
+}
+
+/** The nav icon's accessible name. A running pass doesn't change it. */
+export function syncIndicatorLabel(status: CloudSyncStatus, waiting = false): string {
+	const label = `iCloud Sync: ${LABELS[cloudSyncState(status, waiting)]}`;
+	return status.pending > 0 ? `${label}, ${pendingText(status.pending)}` : label;
+}
+
+/** How long changes must wait, without a break, before the icon says so. */
+export const WAITING_DELAY_MS = 10_000;
+
+/** Calls `show(true)` once `update(true)` has held for the delay; `update(false)` resets it. */
+export function waitingGate(show: (waiting: boolean) => void) {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const stop = () => {
+		clearTimeout(timer);
+		timer = undefined;
+	};
+	return {
+		update(unsent: boolean) {
+			if (unsent) {
+				timer ??= setTimeout(() => show(true), WAITING_DELAY_MS);
+			} else {
+				stop();
+				show(false);
+			}
+		},
+		stop
+	};
 }
 
 /** "Last synced just now", "… 5 min ago", "… at 14:05" (today), "… on 8 Dec". */

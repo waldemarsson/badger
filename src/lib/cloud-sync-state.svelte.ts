@@ -5,7 +5,8 @@ import { listen } from '@tauri-apps/api/event';
 import type { CloudSyncStatus } from '#lib/types.js';
 import { CLOUD_SYNC_STATUS_EVENT, INBOUND_EVENTS } from '#lib/cloud-sync.js';
 
-export const cloudSync = $state<{ status: CloudSyncStatus | null }>({ status: null });
+/** `waiting`: unsent changes have waited long enough to show; the nav indicator keeps it. */
+export const cloudSync = $state<{ status: CloudSyncStatus | null; waiting: boolean }>({ status: null, waiting: false });
 /** Bumped when a sync pass changed notes or folders, handovers or settings. */
 export const inbound = $state({ notes: 0, handovers: 0, settings: 0 });
 

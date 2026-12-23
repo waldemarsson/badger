@@ -19,6 +19,16 @@ struct LaunchConfigTests {
         #expect(LaunchConfig.parse([executable, "-badger-disable-sync"]).disableSync)
     }
 
+    @Test func syncStateTakesAKnownName() {
+        for state in LaunchConfig.SyncState.allCases {
+            #expect(LaunchConfig.parse([executable, "-badger-sync-state", state.rawValue]).syncState == state)
+        }
+        let unknown = LaunchConfig.parse([executable, "-badger-sync-state", "broken", "-badger-ui-test"])
+        #expect(unknown.syncState == nil && unknown.isUITest)
+        #expect(unknown.problems.count == 1)
+        #expect(LaunchConfig.parse([executable, "-badger-sync-state"]).problems.count == 1)
+    }
+
     @Test func resetStoreFlag() {
         #expect(LaunchConfig.parse([executable, "-badger-reset-store"]).resetStore)
     }

@@ -1,0 +1,39 @@
+name: Rerun macOS jobs
+
+# GitHub sometimes has no macOS runner and cancels the job after about 15 minutes. This reruns
+# those jobs; docs/development-notes.md has the rules and the off switch. A schedule, not
+# `workflow_run`: a rerun started with GITHUB_TOKEN may not trigger the next `workflow_run`.
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rerun-macos-jobs
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      # This job can write to Actions: only ever run the script from main, never PR code.
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Rerun jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/rerun-macos-jobs.py

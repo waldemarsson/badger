@@ -93,6 +93,37 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         }
     }
 
+    /// The sample calc block (sum, comment, blank line, long expression, error, ⚠) in Light, Dark and
+    /// at an accessibility text size, then a copied result.
+    func testCalcBlock() {
+        let accessibilityText = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        for (name, arguments) in [
+            ("light", ["-badger-appearance", "light"]), ("dark", ["-badger-appearance", "dark"]),
+            ("accessibility-text", ["-badger-appearance", "light"] + accessibilityText),
+        ] {
+            let app = launchSample(extraArguments: arguments)
+            open(app, tab: "search")
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(appears(field))
+            field.tap()
+            field.typeText("Weekly")
+            let hit = app.buttons["search.hit.Weekly sync"]
+            XCTAssertTrue(appears(hit))
+            hit.tap()
+            let calc = element(app, "note.calc")
+            XCTAssertTrue(appears(calc))
+            if name == "accessibility-text" { app.swipeUp() }
+            shot(app, "calc-\(name)")
+            if name == "accessibility-text" { app.swipeUp() }
+            let row = calc.descendants(matching: .any)["snacks = 9 * 85, 765"]
+            scroll(app, to: row)
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: name == "accessibility-text" ? 0.8 : 0.5)).tap()
+            XCTAssertTrue(waitFor(row, value: "Copied"))
+            shot(app, "calc-\(name)-copied")
+            app.terminate()
+        }
+    }
+
     /// The note editor's keys at both ends of the bar, and its note, tag and `Create “…”` suggestions.
     func testNoteEditorKeysAndSuggestionsInLightAndDark() {
         for appearance in ["light", "dark"] {

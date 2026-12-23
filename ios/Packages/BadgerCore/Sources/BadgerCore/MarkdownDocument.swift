@@ -1,9 +1,9 @@
 import Foundation
 
 /// A note body parsed for the Read view: frontmatter, headings, paragraphs, lists with task
-/// checkboxes, quotes, code blocks (```` ```calc ```` included, as plain code), tables and rules,
-/// with inline emphasis, code, external links, `#tags` and `[[wikilinks]]`. Pure Swift, so it is
-/// tested in `BadgerCore` and the view only draws it.
+/// checkboxes, quotes, code blocks (```` ```calc ```` too, as plain code until `evaluatingCalc()`),
+/// tables and rules, with inline emphasis, code, external links, `#tags` and `[[wikilinks]]`. Pure
+/// Swift, so it is tested in `BadgerCore` and the view only draws it.
 public struct MarkdownDocument: Equatable, Sendable {
     public enum Inline: Equatable, Sendable {
         case text(String)
@@ -44,13 +44,15 @@ public struct MarkdownDocument: Equatable, Sendable {
         case list([ListItem])
         case quote([Block])
         case code(language: String?, text: String)
+        /// A calc block with its results: only `evaluatingCalc()` makes these, for display.
+        case calc(source: String, rows: [Calc.Row])
         case html(String)
         /// Header cells, then rows of cells.
         case table(header: [[Inline]], rows: [[[Inline]]])
         case rule
     }
 
-    public let blocks: [Block]
+    public private(set) var blocks: [Block]
 
     public init(parsing source: String) {
         let src = Array(source.unicodeScalars)
@@ -75,6 +77,22 @@ public struct MarkdownDocument: Equatable, Sendable {
         }
         flushQuote()
         self.blocks = blocks
+    }
+
+    /// The document with its calc blocks (in quotes too) evaluated together, top to bottom.
+    public func evaluatingCalc() -> MarkdownDocument {
+        var evaluator = CalcEvaluator()
+        func evaluated(_ block: Block) -> Block {
+            switch block {
+            case .code(let language, let text) where Calc.isCalc(info: language):
+                .calc(source: text, rows: evaluator.rows(text))
+            case .quote(let blocks): .quote(blocks.map(evaluated))
+            default: block
+            }
+        }
+        var document = self
+        document.blocks = blocks.map(evaluated)
+        return document
     }
 
     /// Joins consecutive list items into one list.
@@ -154,7 +172,7 @@ public struct MarkdownDocument: Equatable, Sendable {
             case .heading(_, let content), .paragraph(let content): lines.append(plain(content))
             case .list(let items): lines += items.map { plain($0.content) }
             case .quote(let blocks): blocks.forEach(add)
-            case .code(_, let text): lines.append(text)
+            case .code(_, let text), .calc(let text, _): lines.append(text)
             case .table(let header, let rows):
                 lines += ([header] + rows).map { $0.map(plain).joined(separator: " ") }
             case .rule: break

@@ -493,5 +493,25 @@
         { "line": "sum", "kind": "sum", "text": "12\u00a0424,50 ⚠", "copy": "12\u00a0424,50" }
       ]
     ]
+  },
+  {
+    "name": "powers of infinity are too large, and only 0-9 are digits",
+    "blocks": [
+      [
+        { "line": "1 ^ (10 ^ 400)", "kind": "error", "text": "too large", "copy": "" },
+        { "line": "(-1) ^ (10 ^ 400)", "kind": "error", "text": "too large", "copy": "" },
+        { "line": "٣ + 1", "kind": "error", "text": "can’t read “٣”", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "format: halves round up at the 15th digit too",
+    "blocks": [
+      [
+        { "line": "100 000 000 000 000,5", "kind": "value", "text": "100\u00a0000\u00a0000\u00a0000\u00a0001", "copy": "100\u00a0000\u00a0000\u00a0000\u00a0001" },
+        { "line": "1 000 000 000 000,125", "kind": "value", "text": "1\u00a0000\u00a0000\u00a0000\u00a0000,13", "copy": "1\u00a0000\u00a0000\u00a0000\u00a0000,13" },
+        { "line": "999 999 999 999 999,9", "kind": "error", "text": "too large", "copy": "" }
+      ]
+    ]
   }
 ]

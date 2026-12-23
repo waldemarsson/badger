@@ -212,7 +212,7 @@ public final class NoteEditorViewModel {
     public var isDirty: Bool { text != savedText }
 
     /// The Read view of a Markdown note.
-    public var document: MarkdownDocument { MarkdownDocument(parsing: text) }
+    public var document: MarkdownDocument { MarkdownDocument(parsing: text).evaluatingCalc() }
 
     /// Today, for the editor's date key.
     public var today: LocalDate { services.clock.localNow().date }

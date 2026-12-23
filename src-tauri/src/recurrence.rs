@@ -4,6 +4,9 @@
 //! Times are stored as `%Y-%m-%dT%H:%M:%S%.3f` local strings, so string comparison orders
 //! them and "09:00" stays 09:00 across DST and time-zone changes. A repeating series keeps
 //! its `HH:MM` anchor; every occurrence returns to it, moved out of a DST gap when needed.
+//!
+//! The iPhone's twin is `ios/Packages/BadgerCore/Sources/BadgerCore/Recurrence.swift`; both
+//! pass the case table in `tests/fixtures/recurrence-cases.json`.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Timelike};
 
@@ -274,6 +277,7 @@ pub fn latest_due_occurrence(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::Deserialize;
 
     fn at(s: &str) -> NaiveDateTime {
         parse_timestamp(s).unwrap()
@@ -283,51 +287,248 @@ mod tests {
         parse_time_of_day(s).unwrap()
     }
 
-    fn always(_: NaiveDateTime) -> bool {
-        true
+    // ── Shared case table ─────────────────────────────────────────────────────
+
+    /// `tests/fixtures/recurrence-cases.json`, which `RecurrenceTests.swift` runs too.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct Cases {
+        input: Vec<InputCase>,
+        columns: Vec<ColumnsCase>,
+        read: Vec<ReadCase>,
+        stored_weekdays: Vec<WeekdaysCase>,
+        resolve_gap: Vec<GapCase>,
+        first: Vec<OccurrenceCase>,
+        next: Vec<OccurrenceCase>,
+        latest_due: Vec<OccurrenceCase>,
     }
 
-    fn weekly(days: &[i64]) -> Rule {
-        Rule::from_input("weekly", days, None).unwrap().unwrap()
+    /// A rule as the table writes it, built directly rather than through `from_input`.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct RuleSpec {
+        repeat: String,
+        #[serde(default)]
+        weekdays: Vec<i64>,
+        month_day: Option<i64>,
     }
 
-    // 2026-11-07 is a Saturday, 2026-11-09 a Monday.
-
-    #[test]
-    fn rule_input_validation() {
-        assert_eq!(Rule::from_input("none", &[], None).unwrap(), None);
-        assert_eq!(weekly(&[4, 1, 4]), Rule::Weekly(vec![1, 4]));
-        let err = |r: Result<Option<Rule>, AppError>| r.unwrap_err().to_string();
-        assert_eq!(
-            err(Rule::from_input("weekly", &[], None)),
-            "Pick at least one weekday"
-        );
-        assert_eq!(
-            err(Rule::from_input("weekly", &[8], None)),
-            "Invalid weekday"
-        );
-        assert!(err(Rule::from_input("monthly", &[], None)).contains("day of the month"));
-        assert!(err(Rule::from_input("monthly", &[], Some(32))).contains("day of the month"));
-        assert!(err(Rule::from_input("monthly", &[], Some(0))).contains("day of the month"));
-        assert_eq!(err(Rule::from_input("hourly", &[], None)), "Invalid repeat");
-    }
-
-    #[test]
-    fn rule_columns_round_trip() {
-        for rule in [
-            None,
-            Some(Rule::Daily),
-            Some(Rule::Weekdays),
-            Some(Rule::Weekly(vec![1, 4])),
-            Some(Rule::Monthly(31)),
-        ] {
-            let r = rule.as_ref();
-            let back = Rule::from_columns(repeat_name(r), &weekdays_column(r), month_day_column(r))
-                .unwrap();
-            assert_eq!(back, rule);
+    impl RuleSpec {
+        fn rule(&self) -> Option<Rule> {
+            let number = |n: i64| u32::try_from(n).unwrap();
+            match self.repeat.as_str() {
+                "none" => None,
+                "daily" => Some(Rule::Daily),
+                "weekdays" => Some(Rule::Weekdays),
+                "weekly" => Some(Rule::Weekly(
+                    self.weekdays.iter().map(|&d| number(d)).collect(),
+                )),
+                "monthly" => Some(Rule::Monthly(number(self.month_day.unwrap()))),
+                other => panic!("no rule named {other}"),
+            }
         }
-        assert_eq!(weekdays_column(Some(&Rule::Weekly(vec![1, 4]))), "1,4");
     }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct InputCase {
+        name: String,
+        input: RuleSpec,
+        rule: Option<RuleSpec>,
+        error: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields, rename_all = "camelCase")]
+    struct Columns {
+        repeat: String,
+        weekdays: String,
+        month_day: Option<i64>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ColumnsCase {
+        name: String,
+        rule: RuleSpec,
+        columns: Columns,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct ReadCase {
+        name: String,
+        columns: Columns,
+        rule: Option<RuleSpec>,
+        error: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct WeekdaysCase {
+        name: String,
+        stored: String,
+        weekdays: Vec<u32>,
+    }
+
+    /// A simulated spring-forward: every time in `hour` on `date` is missing.
+    #[derive(Deserialize, Clone)]
+    #[serde(deny_unknown_fields)]
+    struct Gap {
+        date: String,
+        hour: u32,
+    }
+
+    fn exists_outside(gap: Option<Gap>) -> impl Fn(NaiveDateTime) -> bool {
+        let gap = gap.map(|g| (g.date.parse::<NaiveDate>().unwrap(), g.hour));
+        move |t| !gap.is_some_and(|(date, hour)| t.date() == date && t.hour() == hour)
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct GapCase {
+        name: String,
+        gap: Gap,
+        at: String,
+        expect: String,
+    }
+
+    /// `first`: at or after `from`. `next`: after `from`. `latestDue`: in `(from, now]`.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct OccurrenceCase {
+        name: String,
+        rule: RuleSpec,
+        from: String,
+        time: String,
+        now: Option<String>,
+        gap: Option<Gap>,
+        expect: Option<String>,
+    }
+
+    fn cases() -> Cases {
+        serde_json::from_str(include_str!("../../tests/fixtures/recurrence-cases.json")).unwrap()
+    }
+
+    /// What a rule-building case expects: `rule` or `error`, never both.
+    fn outcome(
+        name: &str,
+        rule: Option<RuleSpec>,
+        error: Option<String>,
+    ) -> Result<Option<Rule>, String> {
+        match (rule, error) {
+            (Some(rule), None) => Ok(rule.rule()),
+            (None, Some(error)) => Err(error),
+            _ => panic!("{name}: give either `rule` or `error`"),
+        }
+    }
+
+    #[test]
+    fn shared_table_has_cases_in_every_group() {
+        let c = cases();
+        let counts = [
+            ("input", c.input.len()),
+            ("columns", c.columns.len()),
+            ("read", c.read.len()),
+            ("storedWeekdays", c.stored_weekdays.len()),
+            ("resolveGap", c.resolve_gap.len()),
+            ("first", c.first.len()),
+            ("next", c.next.len()),
+            ("latestDue", c.latest_due.len()),
+        ];
+        let total: usize = counts.iter().map(|(_, n)| n).sum();
+        println!("recurrence-cases.json: {total} cases {counts:?}");
+        assert!(counts.iter().all(|(_, n)| *n > 0), "{counts:?}");
+    }
+
+    #[test]
+    fn rule_input_matches_shared_cases() {
+        for case in cases().input {
+            let input = case.input;
+            let got = Rule::from_input(&input.repeat, &input.weekdays, input.month_day)
+                .map_err(|e| e.to_string());
+            let want = outcome(&case.name, case.rule, case.error);
+            assert_eq!(got, want, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn rule_columns_match_shared_cases() {
+        for case in cases().columns {
+            let (rule, columns) = (case.rule.rule(), case.columns);
+            let r = rule.as_ref();
+            assert_eq!(repeat_name(r), columns.repeat, "{}", case.name);
+            assert_eq!(weekdays_column(r), columns.weekdays, "{}", case.name);
+            assert_eq!(month_day_column(r), columns.month_day, "{}", case.name);
+            let back =
+                Rule::from_columns(&columns.repeat, &columns.weekdays, columns.month_day).unwrap();
+            assert_eq!(back, rule, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn reading_columns_matches_shared_cases() {
+        for case in cases().read {
+            let c = case.columns;
+            let got = Rule::from_columns(&c.repeat, &c.weekdays, c.month_day)
+                .map_err(|e| e.to_string());
+            let want = outcome(&case.name, case.rule, case.error);
+            assert_eq!(got, want, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn stored_weekdays_match_shared_cases() {
+        for case in cases().stored_weekdays {
+            assert_eq!(
+                parse_weekdays(&case.stored),
+                case.weekdays,
+                "{}",
+                case.name
+            );
+        }
+    }
+
+    #[test]
+    fn resolve_gap_matches_shared_cases() {
+        for case in cases().resolve_gap {
+            let got = resolve_gap(at(&case.at), exists_outside(Some(case.gap)));
+            assert_eq!(got, at(&case.expect), "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn first_occurrence_matches_shared_cases() {
+        for case in cases().first {
+            let rule = case.rule.rule().unwrap();
+            let exists = exists_outside(case.gap);
+            let got = first_occurrence(&rule, at(&case.from), tod(&case.time), exists);
+            assert_eq!(got, case.expect.as_deref().map(at), "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn next_occurrence_matches_shared_cases() {
+        for case in cases().next {
+            let rule = case.rule.rule().unwrap();
+            let exists = exists_outside(case.gap);
+            let got = next_occurrence(&rule, at(&case.from), tod(&case.time), exists);
+            assert_eq!(got, case.expect.as_deref().map(at), "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn latest_due_occurrence_matches_shared_cases() {
+        for case in cases().latest_due {
+            let rule = case.rule.rule().unwrap();
+            let now = at(case.now.as_deref().expect("latestDue needs `now`"));
+            let exists = exists_outside(case.gap);
+            let got = latest_due_occurrence(&rule, at(&case.from), tod(&case.time), now, exists);
+            assert_eq!(got, case.expect.as_deref().map(at), "{}", case.name);
+        }
+    }
+
+    // ── Rust only ─────────────────────────────────────────────────────────────
 
     #[test]
     fn timestamps_parse_with_or_without_seconds_and_format_with_millis() {
@@ -347,177 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn first_occurrence_moves_onto_a_matching_day() {
-        // `every weekday 9` typed on Saturday → Monday 09:00.
-        let sat = at("2026-11-07T09:00");
-        assert_eq!(
-            first_occurrence(&Rule::Weekdays, sat, tod("09:00"), always),
-            Some(at("2026-11-09T09:00"))
-        );
-        // Already on a matching day: unchanged.
-        let mon = at("2026-11-09T09:00");
-        assert_eq!(
-            first_occurrence(&Rule::Weekdays, mon, tod("09:00"), always),
-            Some(mon)
-        );
-        // Weekly Thu from Monday → Thursday.
-        assert_eq!(
-            first_occurrence(&weekly(&[4]), mon, tod("09:00"), always),
-            Some(at("2026-11-12T09:00"))
-        );
-        // Monthly on the 15th from the 8th → the 15th; from the 20th → next month.
-        assert_eq!(
-            first_occurrence(
-                &Rule::Monthly(15),
-                at("2026-11-08T10:00"),
-                tod("10:00"),
-                always
-            ),
-            Some(at("2026-11-15T10:00"))
-        );
-        assert_eq!(
-            first_occurrence(
-                &Rule::Monthly(15),
-                at("2026-11-20T10:00"),
-                tod("10:00"),
-                always
-            ),
-            Some(at("2026-12-15T10:00"))
-        );
-    }
-
-    #[test]
-    fn next_daily() {
-        let next = next_occurrence(&Rule::Daily, at("2026-11-08T09:00"), tod("09:00"), always);
-        assert_eq!(next, Some(at("2026-11-09T09:00")));
-        // Strictly after: from 08:59 the same day's 09:00 is next.
-        let next = next_occurrence(&Rule::Daily, at("2026-11-08T08:59"), tod("09:00"), always);
-        assert_eq!(next, Some(at("2026-11-08T09:00")));
-    }
-
-    #[test]
-    fn next_weekdays_skips_the_weekend() {
-        let fri = at("2026-11-06T09:00");
-        assert_eq!(
-            next_occurrence(&Rule::Weekdays, fri, tod("09:00"), always),
-            Some(at("2026-11-09T09:00"))
-        );
-    }
-
-    #[test]
-    fn next_weekly_mon_and_thu() {
-        let rule = weekly(&[1, 4]);
-        let mon = at("2026-11-09T09:00");
-        let thu = next_occurrence(&rule, mon, tod("09:00"), always).unwrap();
-        assert_eq!(thu, at("2026-11-12T09:00"));
-        let mon2 = next_occurrence(&rule, thu, tod("09:00"), always).unwrap();
-        assert_eq!(mon2, at("2026-11-16T09:00"));
-    }
-
-    #[test]
-    fn next_monthly_on_the_15th() {
-        let rule = Rule::Monthly(15);
-        assert_eq!(
-            next_occurrence(&rule, at("2026-11-15T09:00"), tod("09:00"), always),
-            Some(at("2026-12-15T09:00"))
-        );
-        assert_eq!(
-            next_occurrence(&rule, at("2026-12-15T09:00"), tod("09:00"), always),
-            Some(at("2027-01-15T09:00"))
-        );
-    }
-
-    #[test]
-    fn monthly_on_the_31st_clamps_through_february_and_returns() {
-        let rule = Rule::Monthly(31);
-        let t = tod("09:00");
-        let step = |from: &str| next_occurrence(&rule, at(from), t, always).unwrap();
-        // Non-leap year 2027: Jan 31 → Feb 28 → Mar 31 → Apr 30 → May 31.
-        assert_eq!(step("2027-01-31T09:00"), at("2027-02-28T09:00"));
-        assert_eq!(step("2027-02-28T09:00"), at("2027-03-31T09:00"));
-        assert_eq!(step("2027-03-31T09:00"), at("2027-04-30T09:00"));
-        assert_eq!(step("2027-04-30T09:00"), at("2027-05-31T09:00"));
-        // Leap year 2028: Jan 31 → Feb 29 → Mar 31.
-        assert_eq!(step("2028-01-31T09:00"), at("2028-02-29T09:00"));
-        assert_eq!(step("2028-02-29T09:00"), at("2028-03-31T09:00"));
-    }
-
-    #[test]
-    fn next_after_a_snooze_returns_to_time_of_day() {
-        // Daily 09:00 snoozed to 10:00: the next one is tomorrow 09:00, not 10:00.
-        let next = next_occurrence(&Rule::Daily, at("2026-11-08T10:00"), tod("09:00"), always);
-        assert_eq!(next, Some(at("2026-11-09T09:00")));
-    }
-
-    #[test]
-    fn latest_due_occurrence_collapses_missed_ones() {
-        // Daily 09:00 last at Nov 5; now Nov 8 12:00 → Nov 8 09:00 (one, not three).
-        let got = latest_due_occurrence(
-            &Rule::Daily,
-            at("2026-11-05T09:00"),
-            tod("09:00"),
-            at("2026-11-08T12:00"),
-            always,
-        );
-        assert_eq!(got, Some(at("2026-11-08T09:00")));
-        // Now before today's 09:00 → yesterday's.
-        let got = latest_due_occurrence(
-            &Rule::Daily,
-            at("2026-11-05T09:00"),
-            tod("09:00"),
-            at("2026-11-08T08:00"),
-            always,
-        );
-        assert_eq!(got, Some(at("2026-11-07T09:00")));
-        // Nothing new since remind_at.
-        let got = latest_due_occurrence(
-            &Rule::Daily,
-            at("2026-11-08T09:00"),
-            tod("09:00"),
-            at("2026-11-08T12:00"),
-            always,
-        );
-        assert_eq!(got, None);
-        // A snoozed occurrence (10:00) is not moved back to that day's 09:00.
-        let got = latest_due_occurrence(
-            &Rule::Daily,
-            at("2026-11-08T10:00"),
-            tod("09:00"),
-            at("2026-11-08T10:00:30"),
-            always,
-        );
-        assert_eq!(got, None);
-        // Weekdays: Friday's fired occurrence, now Sunday → nothing new until Monday.
-        let got = latest_due_occurrence(
-            &Rule::Weekdays,
-            at("2026-11-06T09:00"),
-            tod("09:00"),
-            at("2026-11-08T12:00"),
-            always,
-        );
-        assert_eq!(got, None);
-    }
-
-    #[test]
-    fn dst_gap_time_moves_to_the_first_valid_minute() {
-        // Simulated spring-forward: 02:00–02:59 on 2027-03-28 does not exist.
-        let gap_day = NaiveDate::from_ymd_opt(2027, 3, 28).unwrap();
-        let exists = move |n: NaiveDateTime| !(n.date() == gap_day && n.hour() == 2);
-        assert_eq!(
-            resolve_gap(at("2027-03-28T02:30"), exists),
-            at("2027-03-28T03:00")
-        );
-        assert_eq!(
-            resolve_gap(at("2027-03-27T02:30"), exists),
-            at("2027-03-27T02:30")
-        );
-        // Daily 02:30: the gap day fires at 03:00, the next day returns to 02:30.
-        let t = tod("02:30");
-        let on_gap = next_occurrence(&Rule::Daily, at("2027-03-27T02:30"), t, exists).unwrap();
-        assert_eq!(on_gap, at("2027-03-28T03:00"));
-        let after = next_occurrence(&Rule::Daily, on_gap, t, exists).unwrap();
-        assert_eq!(after, at("2027-03-29T02:30"));
-        // local_exists answers for an ordinary time on the real clock.
+    fn local_exists_on_the_real_clock() {
         assert!(local_exists(at("2026-11-08T12:00")));
     }
 }

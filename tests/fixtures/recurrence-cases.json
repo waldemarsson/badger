@@ -1,0 +1,82 @@
+{
+  "input": [
+    { "name": "none is no rule", "input": { "repeat": "none" }, "rule": { "repeat": "none" } },
+    { "name": "daily", "input": { "repeat": "daily" }, "rule": { "repeat": "daily" } },
+    { "name": "weekdays", "input": { "repeat": "weekdays" }, "rule": { "repeat": "weekdays" } },
+    { "name": "weekly sorts and deduplicates", "input": { "repeat": "weekly", "weekdays": [4, 1, 4] }, "rule": { "repeat": "weekly", "weekdays": [1, 4] } },
+    { "name": "weekly takes every ISO weekday", "input": { "repeat": "weekly", "weekdays": [7, 6, 5, 4, 3, 2, 1] }, "rule": { "repeat": "weekly", "weekdays": [1, 2, 3, 4, 5, 6, 7] } },
+    { "name": "monthly on the 1st", "input": { "repeat": "monthly", "monthDay": 1 }, "rule": { "repeat": "monthly", "monthDay": 1 } },
+    { "name": "monthly on the 31st", "input": { "repeat": "monthly", "monthDay": 31 }, "rule": { "repeat": "monthly", "monthDay": 31 } },
+    { "name": "weekly without weekdays", "input": { "repeat": "weekly", "weekdays": [] }, "error": "Pick at least one weekday" },
+    { "name": "weekday 8", "input": { "repeat": "weekly", "weekdays": [8] }, "error": "Invalid weekday" },
+    { "name": "weekday 0", "input": { "repeat": "weekly", "weekdays": [0] }, "error": "Invalid weekday" },
+    { "name": "negative weekday after a valid one", "input": { "repeat": "weekly", "weekdays": [1, -1] }, "error": "Invalid weekday" },
+    { "name": "monthly without a day", "input": { "repeat": "monthly" }, "error": "Pick a day of the month (1–31)" },
+    { "name": "month day 0", "input": { "repeat": "monthly", "monthDay": 0 }, "error": "Pick a day of the month (1–31)" },
+    { "name": "month day 32", "input": { "repeat": "monthly", "monthDay": 32 }, "error": "Pick a day of the month (1–31)" },
+    { "name": "unknown repeat", "input": { "repeat": "hourly" }, "error": "Invalid repeat" }
+  ],
+  "columns": [
+    { "name": "no rule", "rule": { "repeat": "none" }, "columns": { "repeat": "none", "weekdays": "" } },
+    { "name": "daily", "rule": { "repeat": "daily" }, "columns": { "repeat": "daily", "weekdays": "" } },
+    { "name": "weekdays", "rule": { "repeat": "weekdays" }, "columns": { "repeat": "weekdays", "weekdays": "" } },
+    { "name": "weekly", "rule": { "repeat": "weekly", "weekdays": [1, 4] }, "columns": { "repeat": "weekly", "weekdays": "1,4" } },
+    { "name": "monthly", "rule": { "repeat": "monthly", "monthDay": 31 }, "columns": { "repeat": "monthly", "weekdays": "", "monthDay": 31 } }
+  ],
+  "read": [
+    { "name": "spaces around stored weekdays", "columns": { "repeat": "weekly", "weekdays": " 1, 4 " }, "rule": { "repeat": "weekly", "weekdays": [1, 4] } },
+    { "name": "invalid stored weekdays are ignored", "columns": { "repeat": "weekly", "weekdays": "0,4,8,x,1" }, "rule": { "repeat": "weekly", "weekdays": [1, 4] } },
+    { "name": "only invalid stored weekdays", "columns": { "repeat": "weekly", "weekdays": "0,8" }, "error": "Pick at least one weekday" },
+    { "name": "weekly with empty weekdays", "columns": { "repeat": "weekly", "weekdays": "" }, "error": "Pick at least one weekday" },
+    { "name": "monthly with no stored day", "columns": { "repeat": "monthly", "weekdays": "" }, "error": "Pick a day of the month (1–31)" },
+    { "name": "unknown stored repeat", "columns": { "repeat": "hourly", "weekdays": "" }, "error": "Invalid repeat" }
+  ],
+  "storedWeekdays": [
+    { "name": "empty", "stored": "", "weekdays": [] },
+    { "name": "two days", "stored": "1,4", "weekdays": [1, 4] },
+    { "name": "keeps order and skips what is not 1-7", "stored": "7,0,x,,8, 2", "weekdays": [7, 2] }
+  ],
+  "resolveGap": [
+    { "name": "time inside the gap moves to the first valid minute", "gap": { "date": "2027-03-28", "hour": 2 }, "at": "2027-03-28T02:30", "expect": "2027-03-28T03:00" },
+    { "name": "same time on the day before is unchanged", "gap": { "date": "2027-03-28", "hour": 2 }, "at": "2027-03-27T02:30", "expect": "2027-03-27T02:30" }
+  ],
+  "first": [
+    { "name": "every weekday typed on Saturday starts Monday", "rule": { "repeat": "weekdays" }, "from": "2026-11-07T09:00", "time": "09:00", "expect": "2026-11-09T09:00" },
+    { "name": "start on a matching day is unchanged", "rule": { "repeat": "weekdays" }, "from": "2026-11-09T09:00", "time": "09:00", "expect": "2026-11-09T09:00" },
+    { "name": "time already past on the start day", "rule": { "repeat": "daily" }, "from": "2026-11-09T09:00", "time": "08:00", "expect": "2026-11-10T08:00" },
+    { "name": "weekly Thursday from Monday", "rule": { "repeat": "weekly", "weekdays": [4] }, "from": "2026-11-09T09:00", "time": "09:00", "expect": "2026-11-12T09:00" },
+    { "name": "monthly 15th from the 8th", "rule": { "repeat": "monthly", "monthDay": 15 }, "from": "2026-11-08T10:00", "time": "10:00", "expect": "2026-11-15T10:00" },
+    { "name": "monthly 15th from the 20th goes to next month", "rule": { "repeat": "monthly", "monthDay": 15 }, "from": "2026-11-20T10:00", "time": "10:00", "expect": "2026-12-15T10:00" },
+    { "name": "monthly 31st in February", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2027-02-01T09:00", "time": "09:00", "expect": "2027-02-28T09:00" },
+    { "name": "monthly 31st in a leap February", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2028-02-01T09:00", "time": "09:00", "expect": "2028-02-29T09:00" },
+    { "name": "daily starting inside a DST gap", "rule": { "repeat": "daily" }, "from": "2027-03-28T00:00", "time": "02:30", "gap": { "date": "2027-03-28", "hour": 2 }, "expect": "2027-03-28T03:00" }
+  ],
+  "next": [
+    { "name": "daily is strictly after", "rule": { "repeat": "daily" }, "from": "2026-11-08T09:00", "time": "09:00", "expect": "2026-11-09T09:00" },
+    { "name": "daily from a minute before is the same day", "rule": { "repeat": "daily" }, "from": "2026-11-08T08:59", "time": "09:00", "expect": "2026-11-08T09:00" },
+    { "name": "daily after a snooze returns to the anchor time", "rule": { "repeat": "daily" }, "from": "2026-11-08T10:00", "time": "09:00", "expect": "2026-11-09T09:00" },
+    { "name": "weekdays skip the weekend", "rule": { "repeat": "weekdays" }, "from": "2026-11-06T09:00", "time": "09:00", "expect": "2026-11-09T09:00" },
+    { "name": "weekly Monday to Thursday", "rule": { "repeat": "weekly", "weekdays": [1, 4] }, "from": "2026-11-09T09:00", "time": "09:00", "expect": "2026-11-12T09:00" },
+    { "name": "weekly Thursday to Monday", "rule": { "repeat": "weekly", "weekdays": [1, 4] }, "from": "2026-11-12T09:00", "time": "09:00", "expect": "2026-11-16T09:00" },
+    { "name": "monthly 15th", "rule": { "repeat": "monthly", "monthDay": 15 }, "from": "2026-11-15T09:00", "time": "09:00", "expect": "2026-12-15T09:00" },
+    { "name": "monthly 15th into a new year", "rule": { "repeat": "monthly", "monthDay": 15 }, "from": "2026-12-15T09:00", "time": "09:00", "expect": "2027-01-15T09:00" },
+    { "name": "monthly 31st: January to February", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2027-01-31T09:00", "time": "09:00", "expect": "2027-02-28T09:00" },
+    { "name": "monthly 31st: February returns to the 31st", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2027-02-28T09:00", "time": "09:00", "expect": "2027-03-31T09:00" },
+    { "name": "monthly 31st: March to April 30", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2027-03-31T09:00", "time": "09:00", "expect": "2027-04-30T09:00" },
+    { "name": "monthly 31st: April to May 31", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2027-04-30T09:00", "time": "09:00", "expect": "2027-05-31T09:00" },
+    { "name": "monthly 31st: January to leap February", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2028-01-31T09:00", "time": "09:00", "expect": "2028-02-29T09:00" },
+    { "name": "monthly 31st: leap February to March", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2028-02-29T09:00", "time": "09:00", "expect": "2028-03-31T09:00" },
+    { "name": "daily on the gap day moves out of the gap", "rule": { "repeat": "daily" }, "from": "2027-03-27T02:30", "time": "02:30", "gap": { "date": "2027-03-28", "hour": 2 }, "expect": "2027-03-28T03:00" },
+    { "name": "daily after the gap day returns to the anchor time", "rule": { "repeat": "daily" }, "from": "2027-03-28T03:00", "time": "02:30", "gap": { "date": "2027-03-28", "hour": 2 }, "expect": "2027-03-29T02:30" }
+  ],
+  "latestDue": [
+    { "name": "missed days collapse into the latest", "rule": { "repeat": "daily" }, "from": "2026-11-05T09:00", "time": "09:00", "now": "2026-11-08T12:00", "expect": "2026-11-08T09:00" },
+    { "name": "before today's time it is yesterday's", "rule": { "repeat": "daily" }, "from": "2026-11-05T09:00", "time": "09:00", "now": "2026-11-08T08:00", "expect": "2026-11-07T09:00" },
+    { "name": "an occurrence at exactly now is due", "rule": { "repeat": "daily" }, "from": "2026-11-05T09:00", "time": "09:00", "now": "2026-11-08T09:00", "expect": "2026-11-08T09:00" },
+    { "name": "no occurrence since the last one", "rule": { "repeat": "daily" }, "from": "2026-11-08T09:00", "time": "09:00", "now": "2026-11-08T12:00", "expect": null },
+    { "name": "no occurrence: a snoozed time is not moved back", "rule": { "repeat": "daily" }, "from": "2026-11-08T10:00", "time": "09:00", "now": "2026-11-08T10:00:30", "expect": null },
+    { "name": "no occurrence over a weekend", "rule": { "repeat": "weekdays" }, "from": "2026-11-06T09:00", "time": "09:00", "now": "2026-11-08T12:00", "expect": null },
+    { "name": "monthly 31st is due at the end of February", "rule": { "repeat": "monthly", "monthDay": 31 }, "from": "2027-01-31T09:00", "time": "09:00", "now": "2027-03-01T12:00", "expect": "2027-02-28T09:00" },
+    { "name": "due occurrence moved out of a DST gap", "rule": { "repeat": "daily" }, "from": "2027-03-27T02:30", "time": "02:30", "gap": { "date": "2027-03-28", "hour": 2 }, "now": "2027-03-28T12:00", "expect": "2027-03-28T03:00" }
+  ]
+}

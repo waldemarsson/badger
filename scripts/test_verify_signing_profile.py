@@ -1,4 +1,6 @@
-"""Tests for verify-macos-signing-profile.py. Run: /usr/bin/python3 -m unittest discover -s scripts -v"""
+"""Tests for verify-macos-signing-profile.py. Run on macOS:
+/usr/bin/python3 -m unittest scripts/test_verify_signing_profile.py -v
+"""
 
 import contextlib
 import datetime

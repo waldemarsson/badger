@@ -2,7 +2,7 @@
 
 ## Gates — all must pass locally before handing off
 
-Mac CI (`mac.yml` via `mac-gates.yml`) runs these on PRs and pushes to `main`, and `release.yml` reuses them on `v*` tags; still run them locally before handing off:
+CI runs `cargo fmt --check` on Linux (`linux.yml` via `linux-gates.yml`) and `cargo test`, `cargo clippy` and the BadgerCloudKit `swift test` on macOS (`mac.yml` via `mac-gates.yml`), on PRs and pushes to `main`; `release.yml` reuses both on `v*` tags. Still run them all locally before handing off:
 
 ```bash
 cargo test                          # Rust unit tests (in-memory SQLite)
@@ -29,6 +29,7 @@ Pattern for every command module in `src-tauri/src/commands/` (see `tasks.rs` as
 
 ## Gotchas
 
+- **New `include_str!` of a file outside `src-tauri/`:** add that file to both path lists in `.github/workflows/mac.yml`, or changes to it skip the Rust tests.
 - **Register new commands in both `generate_handler!` lists** in `src-tauri/src/lib.rs` (debug and release). Missing the release list breaks only the shipped app.
 - **Argument names:** the frontend passes camelCase (`invoke('x', { projectId })`), and Tauri maps it to snake_case Rust parameters (`project_id`).
 - **Columns are PascalCase** (`ProjectId`); structs are snake_case. Alias every selected column: `ProjectId AS project_id`.

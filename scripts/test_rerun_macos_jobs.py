@@ -1,4 +1,4 @@
-"""Tests for rerun-macos-jobs.py. Run: /usr/bin/python3 -m unittest discover -s scripts -v
+"""Tests for rerun-macos-jobs.py. Run: python3 -m unittest scripts/test_rerun_macos_jobs.py -v
 
 fixtures/rerun_macos_jobs.json holds real GitHub API responses for this repo's runs, trimmed to the
 fields the script reads. GitHub does not keep past PR state, so the tests supply the open PRs.

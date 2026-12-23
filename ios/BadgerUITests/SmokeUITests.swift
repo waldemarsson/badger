@@ -236,12 +236,22 @@ final class SmokeUITests: LocalUITestCase {
         app.buttons["keyboard.checkbox"].tap()
         editor.typeText("Call Ana")
         XCTAssertEqual(editor.value as? String, "- [ ] Call Ana", "keyboard bar did not insert")
+        // A suggestion replaces what was typed; the keyboard stays, so typing goes on behind the link.
+        editor.typeText(" [[Week")
+        let suggestion = app.buttons["suggestion.Weekly sync"]
+        XCTAssertTrue(appears(suggestion), "no note suggested")
+        XCTAssertLessThanOrEqual(
+            suggestion.frame.maxY, app.buttons["keyboard.checkbox"].frame.minY + 1, "suggestions not above the bar")
+        suggestion.tap()
+        XCTAssertTrue(waitForAbsence(suggestion), "suggestions still shown after choosing")
+        editor.typeText(" today")
+        XCTAssertEqual(editor.value as? String, "- [ ] Call Ana [[Weekly sync]] today", "suggestion not inserted")
         app.buttons["keyboard.hide"].tap()
         goBack(app)
         let smoke = row(app, "notes.note.Smoke note")
         XCTAssertTrue(appears(smoke), "renamed note not in the tree")
         XCTAssertTrue(app.buttons["quickAdd.button"].exists, "Quick Add FAB did not return after Back")
-        XCTAssertTrue(smoke.staticTexts["Call Ana"].exists, "body not autosaved on Back")
+        XCTAssertTrue(smoke.staticTexts["Call Ana [[Weekly sync]] today"].exists, "body not autosaved on Back")
 
         // Pin, move into Projects, duplicate, delete the copy.
         menu(app, smoke, "Pin")

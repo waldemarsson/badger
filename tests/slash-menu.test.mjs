@@ -1,3 +1,4 @@
+import './helpers/lib-resolve.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EditorState, Text } from '@codemirror/state';
@@ -14,6 +15,7 @@ const {
 	applySlashItem
 } = await import('../src/lib/slash-menu.ts');
 const { calloutOf } = await import('../src/lib/callouts.ts');
+const { slashPreviews } = await import('../src/lib/guide.ts');
 
 const md = parser.configure(GFM);
 const item = (id) => SLASH_ITEMS.find((i) => i.id === id);
@@ -96,10 +98,20 @@ test('formatLocalDate is YYYY-MM-DD in local time, zero-padded', () => {
 	assert.equal(formatLocalDate(new Date(999, 8, 9)), '0999-09-09');
 });
 
-test('menu items are table, code block, calculation, task list, callout and date', () => {
+test('menu items come in order, the link rows after the date', () => {
 	assert.deepEqual(
-		SLASH_ITEMS.map((i) => i.id),
-		['table', 'code', 'calc', 'task', 'callout', 'date']
+		SLASH_ITEMS.map((i) => i.label),
+		[
+			'Table',
+			'Code block',
+			'Calculation',
+			'Task list',
+			'Callout',
+			"Today's date",
+			'Link to a note',
+			'Tag',
+			'Link an issue or task'
+		]
 	);
 	for (const i of SLASH_ITEMS) {
 		assert.ok(i.label, `${i.id} has a label`);
@@ -323,14 +335,79 @@ test('slashItemsAt: only inline items inside a raw table row', () => {
 	const doc = '| a | b |\n| --- | --- |\n| x | / |\n\nText /';
 	const tree = md.parse(doc);
 	const ids = (pos) => slashItemsAt(tree, pos).map((i) => i.id);
-	assert.deepEqual(ids(doc.indexOf('/ |')), ['date']);
-	assert.deepEqual(ids(doc.indexOf('a')), ['date']);
-	assert.deepEqual(ids(doc.indexOf('---')), ['date']);
-	assert.deepEqual(ids(doc.lastIndexOf('/')), ['table', 'code', 'calc', 'task', 'callout', 'date']);
+	const inline = ['date', 'note', 'tag', 'entity'];
+	assert.deepEqual(ids(doc.indexOf('/ |')), inline);
+	assert.deepEqual(ids(doc.indexOf('a')), inline);
+	assert.deepEqual(ids(doc.indexOf('---')), inline);
+	assert.deepEqual(
+		ids(doc.lastIndexOf('/')),
+		SLASH_ITEMS.map((i) => i.id)
+	);
 });
 
 test('applySlashItem: calculation inserts an empty, closed ```calc block', () => {
 	const doc = insert('Budget /calc', 'calc');
 	assert.equal(doc, 'Budget\n```calc\n\n```');
 	assert.deepEqual(nodes(doc, 'FencedCode'), ['```calc\n\n```']);
+});
+
+test('the link rows replace /query with [[ or # and name their picker', () => {
+	const cases = [
+		['note', '/link', '[[', 'note'],
+		['tag', 'See /tag', 'See #', 'tag'],
+		['entity', '| /iss', '| #', 'entity'],
+		['note', '- /', '- [[', 'note'],
+		['tag', '> /t', '> #', 'tag']
+	];
+	for (const [id, doc, expected, picker] of cases) {
+		assert.equal(insert(doc, id), expected, doc);
+		assert.equal(item(id).picker, picker);
+		assert.equal(item(id).block, false);
+	}
+	assert.deepEqual(
+		SLASH_ITEMS.filter((i) => i.picker).map((i) => i.id),
+		['note', 'tag', 'entity']
+	);
+});
+
+test('a link row leaves the cursor after the marker, apart from a following word', () => {
+	const run = (doc, id) => {
+		const slash = doc.indexOf('/');
+		const target = {
+			state: EditorState.create({ doc }),
+			dispatch(tr) {
+				this.state = tr.state;
+			}
+		};
+		applySlashItem(target, item(id), slash, slash + 1, fixedDate);
+		return [target.state.doc.toString(), target.state.selection.main.head];
+	};
+	assert.deepEqual(run('a /word', 'tag'), ['a # word', 3]);
+	assert.deepEqual(run('a /word', 'entity'), ['a # word', 3]);
+	assert.deepEqual(run('a /word', 'note'), ['a [[word', 4]);
+	assert.deepEqual(run('a / end', 'tag'), ['a # end', 3]);
+});
+
+test('every item has a preview: one line and an example', () => {
+	const previews = slashPreviews(fixedDate);
+	assert.deepEqual(Object.keys(previews).sort(), SLASH_ITEMS.map((i) => i.id).sort());
+	for (const [id, preview] of Object.entries(previews)) {
+		assert.ok(preview.about && !preview.about.includes('\n'), id);
+		assert.ok(preview.results.length, id);
+	}
+	assert.equal(previews.date.results[0].text, '2026-01-05');
+});
+
+test('the calculation preview shows what the evaluator gives', () => {
+	const [{ rows }] = slashPreviews(fixedDate).calc.results;
+	const nbsp = (s) => s.replaceAll(' ', '\u00a0');
+	assert.deepEqual(
+		rows.map((r) => [r.source, r.text, r.sum]),
+		[
+			['rent = 8 500', nbsp('8 500'), false],
+			['power = 640,50', '640,50', false],
+			['food = 4 200 kr', nbsp('4 200'), false],
+			['sum', nbsp('13 340,50'), true]
+		]
+	);
 });

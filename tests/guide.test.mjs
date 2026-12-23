@@ -182,7 +182,9 @@ test('markdown never goes into the frontmatter', () => {
 test('other blocks start on their own line', () => {
 	assert.equal(insert('^', '## January'), '## January^');
 	assert.equal(insert('Te^xt', '## January'), 'Text\n\n## January^');
-	assert.equal(insert('Text\n^', '> Worth knowing'), 'Text\n\n> Worth knowing^');
+	assert.equal(insert('Text\n^', '> [!note]\n> Worth knowing'), 'Text\n\n> [!note]\n> Worth knowing^');
+	// A quote above would take the marker in as its own text.
+	assert.equal(insert('> quo^ted', '> [!note]\n> Worth knowing'), '> quoted\n\n> [!note]\n> Worth knowing^');
 	assert.equal(insert('a^\n\nb', '```js\nconst vat = 0.25\n```'), 'a\n\n```js\nconst vat = 0.25^\n```\n\nb');
 });
 
@@ -200,4 +202,13 @@ test('a block goes after the table, code block or quote the cursor is in', () =>
 	assert.equal(insert('> qu^ote\n> more', '- Milk'), '> quote\n> more\n\n- Milk^');
 	// An unclosed fence is closed first, or the example would be code.
 	assert.equal(insert('```js\nco^de', '## January'), '```js\ncode\n```\n\n## January^');
+});
+
+test('text formatting shows a callout, still within six examples', () => {
+	const text = section('text').examples;
+	assert.equal(text.length, 6);
+	assert.deepEqual(
+		text.filter((e) => e.result.kind === 'callout').map((e) => e.input),
+		['> [!note]\n> Worth knowing']
+	);
 });

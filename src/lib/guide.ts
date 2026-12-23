@@ -3,13 +3,14 @@
 // src/lib/guide-insert.ts. Needs no DOM (testable under node:test). Calc results come from
 // the real evaluator, so they can't drift.
 import { evaluateBlocks } from '#lib/calc.js';
-import { formatLocalDate } from '#lib/slash-menu.js';
+import { formatLocalDate, type SlashItem } from '#lib/slash-menu.js';
 
 export type GuideSectionId = 'calc' | 'links' | 'blocks' | 'text' | 'code' | 'shortcuts';
 
 /** How an example looks once rendered. */
 export type GuideResult =
 	| { kind: 'table'; rows: string[][] }
+	| { kind: 'calc'; rows: { source: string; text: string; sum: boolean }[] }
 	| {
 			kind:
 				| 'value'
@@ -25,7 +26,7 @@ export type GuideResult =
 				| 'codeblock'
 				| 'heading'
 				| 'bullet'
-				| 'quote'
+				| 'callout'
 				| 'todo'
 				| 'done'
 				| 'plain';
@@ -115,6 +116,27 @@ const picker = (input: string, kind: PickerKind, result: GuideResult, help: stri
 
 const shortcut = (keys: string, does: string): GuideExample => ({ input: keys, result: { kind: 'plain', text: does } });
 
+// The examples the `/` menu previews show too.
+const noteLink = picker('[[', 'note', { kind: 'note', text: 'Electricity contract' }, 'Link a note: pick it by title');
+const tag = picker('#home', 'tag', { kind: 'tag', text: '#home' }, 'Tag a note, then search #home to find it');
+const issueLink = picker('#', 'entity', { kind: 'chip', text: 'Compare grid fees' }, 'Link an issue or task by its title');
+const table = block('| Item | Cost |\n| --- | --- |\n| Rent | 8 500 |', {
+	kind: 'table',
+	rows: [
+		['Item', 'Cost'],
+		['Rent', '8 500']
+	]
+});
+const todo = block('- [ ] Call the landlord', { kind: 'todo', text: 'Call the landlord' }, 'Click the box to tick it off', true);
+const done = block('- [x] Pay the rent', { kind: 'done', text: 'Pay the rent' }, undefined, true);
+const callout = block(
+	'> [!note]\n> Worth knowing',
+	{ kind: 'callout', text: 'Worth knowing' },
+	'Also tip, warning and more. Without [!note] it is a quote'
+);
+const jsBlock = block('```js\nconst vat = 0.25\n```', { kind: 'codeblock', text: 'const vat = 0.25' }, 'Name the language to color it');
+const todayDate = (today: string) => inline(today, { kind: 'plain', text: today }, 'Today’s date', true);
+
 /** Every section, in panel order. `now` dates the "today" example. */
 export function guideSections(now: Date): GuideSection[] {
 	const today = formatLocalDate(now);
@@ -125,9 +147,9 @@ export function guideSections(now: Date): GuideSection[] {
 			title: 'Links and tags',
 			hint: '[[  #',
 			examples: [
-				picker('[[', 'note', { kind: 'note', text: 'Electricity contract' }, 'Link a note: pick it by title'),
-				picker('#home', 'tag', { kind: 'tag', text: '#home' }, 'Tag a note, then search #home to find it'),
-				picker('#', 'entity', { kind: 'chip', text: 'Compare grid fees' }, 'Link an issue or task by its title'),
+				noteLink,
+				tag,
+				issueLink,
 				inline('[site](https://example.com)', { kind: 'weblink', text: 'site' }, 'A web link, opened from the read view')
 			]
 		},
@@ -135,18 +157,7 @@ export function guideSections(now: Date): GuideSection[] {
 			id: 'blocks',
 			title: 'Tables, tasks and dates',
 			hint: '/',
-			examples: [
-				block('| Item | Cost |\n| --- | --- |\n| Rent | 8 500 |', {
-					kind: 'table',
-					rows: [
-						['Item', 'Cost'],
-						['Rent', '8 500']
-					]
-				}),
-				block('- [ ] Call the landlord', { kind: 'todo', text: 'Call the landlord' }, 'Click the box to tick it off', true),
-				block('- [x] Pay the rent', { kind: 'done', text: 'Pay the rent' }, undefined, true),
-				inline(today, { kind: 'plain', text: today }, 'Today’s date', true)
-			]
+			examples: [table, todo, done, todayDate(today)]
 		},
 		{
 			id: 'text',
@@ -158,7 +169,7 @@ export function guideSections(now: Date): GuideSection[] {
 				inline('~~old price~~', { kind: 'strike', text: 'old price' }),
 				block('## January', { kind: 'heading', text: 'January' }, 'One # to six, biggest first'),
 				block('- Milk', { kind: 'bullet', text: 'Milk' }, 'Enter continues the list', true),
-				block('> Worth knowing', { kind: 'quote', text: 'Worth knowing' })
+				callout
 			]
 		},
 		{
@@ -167,7 +178,7 @@ export function guideSections(now: Date): GuideSection[] {
 			hint: '```',
 			examples: [
 				inline('`npm test`', { kind: 'code', text: 'npm test' }),
-				block('```js\nconst vat = 0.25\n```', { kind: 'codeblock', text: 'const vat = 0.25' }, 'Name the language to color it'),
+				jsBlock,
 				block(
 					'```json\n{"vat": 0.25}\n```',
 					{ kind: 'codeblock', text: '{"vat": 0.25}' },
@@ -189,4 +200,45 @@ export function guideSections(now: Date): GuideSection[] {
 			]
 		}
 	];
+}
+
+/** What the `/` menu shows beside the selected item. */
+export interface SlashPreview {
+	/** One line on what it does. */
+	about: string;
+	/** The rendered example. */
+	results: GuideResult[];
+	/** A line under the example. */
+	footer?: string;
+}
+
+function calcResult(): GuideResult {
+	const sources = ['rent = 8 500', 'power = 640,50', 'food = 4 200 kr', 'sum'];
+	const [results] = evaluateBlocks([sources]);
+	return {
+		kind: 'calc',
+		rows: sources.map((source, i) => ({ source, text: results[i].text, sum: results[i].kind === 'sum' }))
+	};
+}
+
+/** Every `/` item's preview. `now` dates the "today" example. */
+export function slashPreviews(now: Date): Record<SlashItem['id'], SlashPreview> {
+	return {
+		table: { about: 'Rows and columns. Tab jumps to the next cell as you fill it in.', results: [table.result] },
+		code: { about: 'Text kept as typed. Name the language after ``` to color it.', results: [jsBlock.result] },
+		calc: {
+			about: 'Type sums, see results on the right. Names work across the whole note.',
+			results: [calcResult()],
+			footer: 'Click a result to copy it.'
+		},
+		task: { about: 'Checkboxes you can tick off. Enter adds the next one.', results: [todo.result, done.result] },
+		callout: {
+			about: 'A box that stands out. Also tip, important, warning and caution.',
+			results: [callout.result]
+		},
+		date: { about: 'Writes today’s date.', results: [todayDate(formatLocalDate(now)).result] },
+		note: { about: 'Pick a note by its title, or create one. ⌘-click follows the link.', results: [noteLink.result] },
+		tag: { about: 'Tag the note, then search for the tag to find it.', results: [tag.result] },
+		entity: { about: 'Pick an issue or task by its title. It shows as a chip.', results: [issueLink.result] }
+	};
 }

@@ -1071,6 +1071,15 @@
     @apply border-emerald-500 bg-emerald-500 text-white dark:border-emerald-500;
   }
 
+  /* The `/` menu's preview (SlashPreview.svelte), inside CodeMirror's info panel. */
+  .slash-preview {
+    @apply w-[21.875rem] max-w-full rounded-xl bg-white p-3.5 text-sm text-slate-500 shadow-lg ring-1 ring-slate-200 dark:bg-neutral-900 dark:text-neutral-400 dark:shadow-black/50 dark:ring-neutral-700;
+  }
+
+  .slash-preview > div {
+    @apply text-slate-800 dark:text-neutral-200;
+  }
+
   /* Tags, #issue/#task chips and [[wikilinks]]: read view links (<a>, which `.note-prose a`
      would otherwise style) and editor live preview (<span>). */
   .note-tag,

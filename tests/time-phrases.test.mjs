@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const {
+	analyzeReminder,
 	parseReminder,
 	snoozeUntil,
 	formatRemindAt,
@@ -337,3 +339,36 @@ test('isPast compares against now', () => {
 	assert.equal(isPast('2026-11-08T14:31:00.000', SUN), false);
 	assert.equal(isPast('garbage', SUN), false);
 });
+
+test('words that are object properties are not weekdays', () => {
+	assert.deepEqual(parse('fix the constructor'), { error: 'no_time', text: 'fix the constructor' });
+});
+
+// The phrase table iOS runs too (`tests/fixtures/`). Titles keep `#tags`; `time` is null
+// unless typed; `highlights` are the recognised phrases as typed.
+const table = JSON.parse(readFileSync(new URL('./fixtures/time-phrases-cases.json', import.meta.url), 'utf8'));
+
+for (const [group, cases] of Object.entries(table)) {
+	test(`shared phrase table: ${group}`, async (t) => {
+		for (const c of cases) {
+			await t.test(`${c.input} (${c.now})`, () => {
+				const { parsed, phrases } = analyzeReminder(c.input, parseLocalTimestamp(c.now));
+				const due = 'error' in parsed ? null : parsed;
+				assert.deepEqual(
+					{
+						now: c.now,
+						input: c.input,
+						title: parsed.text,
+						date: due?.remindAt.slice(0, 10) ?? null,
+						time: due?.hasTime ? due.remindAt.slice(11, 16) : null,
+						repeat: due?.repeat ?? 'none',
+						...(due?.weekdays.length ? { weekdays: due.weekdays } : {}),
+						...(due?.monthDay ? { monthDay: due.monthDay } : {}),
+						highlights: phrases.map(([start, end]) => c.input.slice(start, end))
+					},
+					c
+				);
+			});
+		}
+	});
+}

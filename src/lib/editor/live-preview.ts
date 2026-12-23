@@ -1,5 +1,7 @@
 // Obsidian-style live preview for the visible part of the document: styles inline and
 // line-level markdown and hides its markers, except on lines the selection touches.
+// Callouts (quotes starting with `[!type]`, see callouts.ts) get a tint, and an icon with
+// the title or type name in place of the marker.
 // Multi-line replacements (tables, setext underlines) live in blocks.ts.
 import { isolateHistory } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
@@ -13,6 +15,7 @@ import {
 	type ViewUpdate
 } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { calloutOf } from '#lib/callouts.js';
 import { focusField, revealedLines, selectionTouchesLines } from '#lib/editor/focus.js';
 import { togglesTask } from '#lib/editor/task-keys.js';
 import { parseFrontmatter } from '#lib/frontmatter.js';
@@ -116,6 +119,25 @@ class CheckboxWidget extends WidgetType {
 	}
 }
 
+/** A callout's icon (CSS), and the type's name when it has no title. */
+class CalloutWidget extends WidgetType {
+	constructor(readonly label: string) {
+		super();
+	}
+	eq(other: CalloutWidget): boolean {
+		return other.label === this.label;
+	}
+	toDOM(): HTMLElement {
+		const el = document.createElement('span');
+		el.className = 'callout-title';
+		el.textContent = this.label;
+		return el;
+	}
+	ignoreEvent(): boolean {
+		return false; // a click puts the cursor on the line, which shows the source
+	}
+}
+
 const bullet = new BulletWidget();
 const rule = new RuleWidget();
 const checked = new CheckboxWidget(true);
@@ -143,6 +165,8 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
 	const decos: Range<Decoration>[] = [];
 	const atomic: Range<Decoration>[] = [];
 	const seen = new Map<string, boolean>(); // node key → descend into children
+	// Line start → classes. A line has one callout look: the innermost, visited last.
+	const calloutLines = new Map<number, string>();
 
 	const hide = (from: number, to: number) => {
 		if (to <= from) return;
@@ -183,8 +207,13 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
 		if (setext) {
 			const underline = node.lastChild;
 			const end = underline?.name === 'HeaderMark' ? underline.from - 1 : node.to;
+			// A callout's marker line is its title, not a heading.
+			const markerLine =
+				node.parent?.name === 'Blockquote' && calloutOf(state.doc, node.parent)
+					? state.doc.lineAt(node.parent.from).number
+					: 0;
 			for (const start of lineStarts(state, node.from, Math.max(node.from, end))) {
-				decos.push(line(`cm-md-h${setext[1]}`, start));
+				if (state.doc.lineAt(start).number !== markerLine) decos.push(line(`cm-md-h${setext[1]}`, start));
 			}
 			return;
 		}
@@ -219,7 +248,21 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
 				return false;
 			}
 			case 'Blockquote': {
-				for (const start of lineStarts(state, node.from, node.to)) decos.push(line('cm-md-quote', start));
+				const starts = lineStarts(state, node.from, node.to);
+				for (const start of starts) decos.push(line('cm-md-quote', start));
+				const callout = calloutOf(state.doc, node);
+				if (!callout) return;
+				starts.forEach((start, i) => {
+					let cls = `cm-md-callout ${callout.className}`;
+					if (i === 0) cls += ' cm-md-callout-first';
+					if (i === starts.length - 1) cls += ' cm-md-callout-last';
+					calloutLines.set(start, cls);
+				});
+				if (!isRevealed(node.from)) replaceWith(new CalloutWidget(callout.title ? '' : callout.label), callout.from, callout.to);
+				if (callout.title) {
+					const end = state.doc.lineAt(node.from).to;
+					decos.push(Decoration.mark({ class: 'cm-md-callout-title' }).range(callout.to, end));
+				}
 				return;
 			}
 			case 'QuoteMark':
@@ -312,6 +355,7 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
 	for (const { from, to } of view.visibleRanges) {
 		tree.iterate({ from, to, enter: (n) => (n.from < bodyFrom && n.name !== 'Document' ? n.to > bodyFrom : visit(n.node)) });
 	}
+	for (const [start, cls] of calloutLines) decos.push(line(cls, start));
 
 	return { decorations: Decoration.set(decos, true), atomic: Decoration.set(atomic, true) };
 }

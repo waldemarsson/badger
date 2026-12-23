@@ -296,7 +296,7 @@ One list replaced the old Todos kanban and Reminders page. A task is open or don
 
 **Highlighting** (`/tasks` quick add only; ⌘K reads the same phrases without it). `PhraseInput.svelte` keeps a plain `<input>` and draws two hidden-from-screen-readers copies of its text: a tint behind it and a `mix-blend-mode` layer above it that recolors the input's own glyphs, so text, caret and selection stay native; both follow the input's horizontal scroll. `quickAddHighlights` (`src/lib/tasks.ts`) maps the positions around the first `#tag`. A plain click on a phrase puts straight quotes around it with `setRangeText` (WebKit curls typed quotes); dragging, double and shift-clicks only select. ⌘Z does not promise to undo the click; deleting the quotes does.
 
-`tests/fixtures/time-phrases-cases.json` is the phrase table (now, input, title, date, time, repeat, highlighted pieces) that the Mac tests run and iOS is meant to run too.
+`tests/fixtures/time-phrases-cases.json` is the phrase table (now, input, title, date, time, repeat, highlighted pieces) that both the Mac tests and `BadgerCore` run. The iPhone app's grammar is the same (`TimePhrases.swift`); its highlighting is described in `docs/ios-design/DESIGN-CONTRACT.md` §3.
 
 **Notifications plugin.** `tauri-plugin-notification` is a Rust-only dependency: there is no `@tauri-apps/plugin-notification` package, notifications are sent and clicks handled in Rust, and the dock badge is set from Rust (`WebviewWindow::set_badge_count`). The only capability entry is the read-only `notification:allow-is-permission-granted`, which silences a rejection from the plugin's JS shim; JS still cannot send notifications.
 

@@ -1,12 +1,14 @@
 name: iOS
 
-# Only iOS paths: Mac-only Rust/Svelte changes never start a macOS simulator job. The push run
-# catches breakage from two PRs that each passed alone.
+# Only iOS paths: Mac-only Rust/Svelte changes never start a macOS simulator job. `tests/fixtures`
+# holds case tables BadgerCore runs too. The push run catches breakage from two PRs that each passed
+# alone.
 on:
   pull_request:
     paths:
       - 'ios/**'
       - 'shared/BadgerCloudKit/**'
+      - 'tests/fixtures/**'
       - '.swift-format'
       - '.github/workflows/ios.yml'
   push:
@@ -14,6 +16,7 @@ on:
     paths:
       - 'ios/**'
       - 'shared/BadgerCloudKit/**'
+      - 'tests/fixtures/**'
       - '.swift-format'
       - '.github/workflows/ios.yml'
 

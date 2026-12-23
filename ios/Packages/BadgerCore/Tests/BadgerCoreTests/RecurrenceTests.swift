@@ -3,11 +3,8 @@ import Testing
 
 @testable import BadgerCore
 
-/// Test vectors ported from `src-tauri/src/recurrence.rs`. 2026-11-07 is a Saturday, 2026-11-09 a Monday.
+/// Repeat rules run from `tests/fixtures/recurrence-cases.json`, which `recurrence.rs` runs too.
 struct RecurrenceTests {
-    private let always: (LocalDateTime) -> Bool = { _ in true }
-    private let nine = TimeOfDay(checkedHour: 9, minute: 0)
-
     @Test func localDateMath() throws {
         let date = try #require(LocalDate("2026-11-09"))
         #expect(date.isoWeekday == 1)
@@ -34,110 +31,85 @@ struct RecurrenceTests {
         #expect(utcStamp(Date(timeIntervalSince1970: 1_796_895_000.25)) == "2026-12-10T09:30:00.250Z")
     }
 
-    @Test func ruleInputValidation() throws {
-        #expect(try RepeatRule.from(repeat: "none", weekdays: [], monthDay: nil) == nil)
-        #expect(try RepeatRule.from(repeat: "weekly", weekdays: [4, 1, 4], monthDay: nil) == .weekly([1, 4]))
-        expectError("Pick at least one weekday") {
-            _ = try RepeatRule.from(repeat: "weekly", weekdays: [], monthDay: nil)
+    // MARK: - Shared case table
+
+    @Test(arguments: try table().input)
+    func ruleInputMatchesSharedCase(_ c: InputCase) throws {
+        let build = {
+            try RepeatRule.from(repeat: c.input.repeat, weekdays: c.input.weekdays ?? [], monthDay: c.input.monthDay)
         }
-        expectError("Invalid weekday") { _ = try RepeatRule.from(repeat: "weekly", weekdays: [8], monthDay: nil) }
-        expectError("Pick a day of the month (1–31)") {
-            _ = try RepeatRule.from(repeat: "monthly", weekdays: [], monthDay: 32)
+        if let error = c.error {
+            #expect(c.rule == nil)
+            expectError(error) { _ = try build() }
+        } else {
+            let want = try #require(c.rule).rule()
+            #expect(try build() == want)
         }
-        expectError("Pick a day of the month (1–31)") {
-            _ = try RepeatRule.from(repeat: "monthly", weekdays: [], monthDay: 0)
+    }
+
+    @Test(arguments: try table().columns)
+    func ruleColumnsMatchSharedCase(_ c: ColumnsCase) throws {
+        let rule = try c.rule.rule()
+        #expect(RepeatRule.name(rule) == c.columns.repeat)
+        #expect(RepeatRule.weekdaysColumn(rule) == c.columns.weekdays)
+        #expect(RepeatRule.monthDayColumn(rule) == c.columns.monthDay)
+        let back = try RepeatRule.from(
+            columns: c.columns.repeat, weekdays: c.columns.weekdays, monthDay: c.columns.monthDay)
+        #expect(back == rule)
+    }
+
+    @Test(arguments: try table().read)
+    func readingColumnsMatchesSharedCase(_ c: ReadCase) throws {
+        let read = {
+            try RepeatRule.from(
+                columns: c.columns.repeat, weekdays: c.columns.weekdays, monthDay: c.columns.monthDay)
         }
-        expectError("Invalid repeat") { _ = try RepeatRule.from(repeat: "hourly", weekdays: [], monthDay: nil) }
-    }
-
-    @Test func ruleColumnsRoundTrip() throws {
-        for rule in [nil, RepeatRule.daily, .weekdays, .weekly([1, 4]), .monthly(31)] {
-            let back = try RepeatRule.from(
-                columns: RepeatRule.name(rule), weekdays: RepeatRule.weekdaysColumn(rule),
-                monthDay: RepeatRule.monthDayColumn(rule))
-            #expect(back == rule)
+        if let error = c.error {
+            #expect(c.rule == nil)
+            expectError(error) { _ = try read() }
+        } else {
+            let want = try #require(c.rule).rule()
+            #expect(try read() == want)
         }
-        #expect(RepeatRule.weekdaysColumn(.weekly([1, 4])) == "1,4")
     }
 
-    @Test func firstOccurrenceMovesOntoAMatchingDay() {
-        let sat = local("2026-11-07T09:00")
-        #expect(RepeatRule.weekdays.firstOccurrence(from: sat, at: nine, exists: always) == local("2026-11-09T09:00"))
-        let mon = local("2026-11-09T09:00")
-        #expect(RepeatRule.weekdays.firstOccurrence(from: mon, at: nine, exists: always) == mon)
-        #expect(
-            RepeatRule.weekly([4]).firstOccurrence(from: mon, at: nine, exists: always) == local("2026-11-12T09:00"))
-        let ten = TimeOfDay(checkedHour: 10, minute: 0)
-        #expect(
-            RepeatRule.monthly(15).firstOccurrence(from: local("2026-11-20T10:00"), at: ten, exists: always)
-                == local("2026-12-15T10:00"))
+    @Test(arguments: try table().storedWeekdays)
+    func storedWeekdaysMatchSharedCase(_ c: WeekdaysCase) {
+        #expect(RepeatRule.parseWeekdays(c.stored) == c.weekdays)
     }
 
-    @Test func nextDailyIsStrictlyAfter() {
-        #expect(
-            RepeatRule.daily.nextOccurrence(after: local("2026-11-08T09:00"), at: nine) == local("2026-11-09T09:00"))
-        #expect(
-            RepeatRule.daily.nextOccurrence(after: local("2026-11-08T08:59"), at: nine) == local("2026-11-08T09:00"))
+    @Test(arguments: try table().resolveGap)
+    func resolveGapMatchesSharedCase(_ c: GapCase) {
+        #expect(resolveGap(local(c.at), exists: Self.existsOutside(c.gap)) == local(c.expect))
     }
 
-    @Test func nextWeekdaysSkipsTheWeekend() {
-        #expect(
-            RepeatRule.weekdays.nextOccurrence(after: local("2026-11-06T09:00"), at: nine) == local("2026-11-09T09:00"))
+    @Test(arguments: try table().first)
+    func firstOccurrenceMatchesSharedCase(_ c: OccurrenceCase) throws {
+        let rule = try #require(try c.rule.rule())
+        let time = try #require(TimeOfDay(c.time))
+        let got = rule.firstOccurrence(from: local(c.from), at: time, exists: Self.existsOutside(c.gap))
+        #expect(got == c.expect.map { local($0) })
     }
 
-    @Test func nextWeeklyMonAndThu() throws {
-        let rule = RepeatRule.weekly([1, 4])
-        let thu = try #require(rule.nextOccurrence(after: local("2026-11-09T09:00"), at: nine))
-        #expect(thu == local("2026-11-12T09:00"))
-        #expect(rule.nextOccurrence(after: thu, at: nine) == local("2026-11-16T09:00"))
+    @Test(arguments: try table().next)
+    func nextOccurrenceMatchesSharedCase(_ c: OccurrenceCase) throws {
+        let rule = try #require(try c.rule.rule())
+        let time = try #require(TimeOfDay(c.time))
+        let got = rule.nextOccurrence(after: local(c.from), at: time, exists: Self.existsOutside(c.gap))
+        #expect(got == c.expect.map { local($0) })
     }
 
-    @Test func monthlyOnThe31stClampsThroughFebruaryAndReturns() {
-        let rule = RepeatRule.monthly(31)
-        let step = { (from: String) in rule.nextOccurrence(after: local(from), at: nine, exists: always) }
-        #expect(step("2027-01-31T09:00") == local("2027-02-28T09:00"))
-        #expect(step("2027-02-28T09:00") == local("2027-03-31T09:00"))
-        #expect(step("2027-03-31T09:00") == local("2027-04-30T09:00"))
-        #expect(step("2027-04-30T09:00") == local("2027-05-31T09:00"))
-        #expect(step("2028-01-31T09:00") == local("2028-02-29T09:00"))
-        #expect(step("2028-02-29T09:00") == local("2028-03-31T09:00"))
+    @Test(arguments: try table().latestDue)
+    func latestDueOccurrenceMatchesSharedCase(_ c: OccurrenceCase) throws {
+        let rule = try #require(try c.rule.rule())
+        let time = try #require(TimeOfDay(c.time))
+        let now = local(try #require(c.now))
+        let got = rule.latestDueOccurrence(
+            since: local(c.from), at: time, now: now, exists: Self.existsOutside(c.gap))
+        #expect(got == c.expect.map { local($0) })
     }
 
-    @Test func nextAfterASnoozeReturnsToTimeOfDay() {
-        #expect(
-            RepeatRule.daily.nextOccurrence(after: local("2026-11-08T10:00"), at: nine) == local("2026-11-09T09:00"))
-    }
-
-    @Test func latestDueOccurrenceCollapsesMissedOnes() {
-        let daily = RepeatRule.daily
-        #expect(
-            daily.latestDueOccurrence(since: local("2026-11-05T09:00"), at: nine, now: local("2026-11-08T12:00"))
-                == local("2026-11-08T09:00"))
-        #expect(
-            daily.latestDueOccurrence(since: local("2026-11-05T09:00"), at: nine, now: local("2026-11-08T08:00"))
-                == local("2026-11-07T09:00"))
-        #expect(
-            daily.latestDueOccurrence(since: local("2026-11-08T09:00"), at: nine, now: local("2026-11-08T12:00")) == nil
-        )
-        #expect(
-            daily.latestDueOccurrence(since: local("2026-11-08T10:00"), at: nine, now: local("2026-11-08T10:00:30"))
-                == nil)
-        #expect(
-            RepeatRule.weekdays.latestDueOccurrence(
-                since: local("2026-11-06T09:00"), at: nine, now: local("2026-11-08T12:00")) == nil)
-    }
-
-    @Test func simulatedDSTGapMovesToTheFirstValidMinute() throws {
-        let gapDay = try #require(LocalDate("2027-03-28"))
-        let exists = { (t: LocalDateTime) in !(t.date == gapDay && t.hour == 2) }
-        #expect(resolveGap(local("2027-03-28T02:30"), exists: exists) == local("2027-03-28T03:00"))
-        #expect(resolveGap(local("2027-03-27T02:30"), exists: exists) == local("2027-03-27T02:30"))
-        let half = TimeOfDay(checkedHour: 2, minute: 30)
-        let onGap = try #require(
-            RepeatRule.daily.nextOccurrence(after: local("2027-03-27T02:30"), at: half, exists: exists))
-        #expect(onGap == local("2027-03-28T03:00"))
-        #expect(RepeatRule.daily.nextOccurrence(after: onGap, at: half, exists: exists) == local("2027-03-29T02:30"))
-    }
+    // MARK: - iOS only
 
     @Test func realAucklandDSTGap() throws {
         // New Zealand springs forward at 02:00 on the last Sunday of September (2026-09-27).
@@ -149,4 +121,111 @@ struct RecurrenceTests {
         #expect(onGap == local("2026-09-27T03:00"))
         #expect(RepeatRule.daily.nextOccurrence(after: onGap, at: half) == local("2026-09-28T02:30"))
     }
+}
+
+// MARK: - Shared case table types
+
+extension RecurrenceTests {
+    struct Cases: Decodable {
+        let input: [InputCase]
+        let columns: [ColumnsCase]
+        let read: [ReadCase]
+        let storedWeekdays: [WeekdaysCase]
+        let resolveGap: [GapCase]
+        let first: [OccurrenceCase]
+        let next: [OccurrenceCase]
+        let latestDue: [OccurrenceCase]
+    }
+
+    static func table() throws -> Cases {
+        try ParserFixtureTests.load("recurrence-cases.json", as: Cases.self)
+    }
+
+    /// A rule as the table writes it, built directly rather than through `RepeatRule.from`.
+    struct RuleSpec: Decodable, Sendable {
+        let `repeat`: String
+        let weekdays: [Int]?
+        let monthDay: Int?
+
+        func rule() throws -> RepeatRule? {
+            switch self.repeat {
+            case "none": nil
+            case "daily": .daily
+            case "weekdays": .weekdays
+            case "weekly": .weekly(weekdays ?? [])
+            case "monthly": .monthly(try #require(monthDay))
+            default: throw BadgerError("no rule named \(self.repeat)")
+            }
+        }
+    }
+
+    struct Columns: Decodable, Sendable {
+        let `repeat`: String
+        let weekdays: String
+        let monthDay: Int?
+    }
+
+    /// A case is named in test output by its `name`.
+    protocol NamedCase: Decodable, Sendable, CustomTestStringConvertible {
+        var name: String { get }
+    }
+
+    struct InputCase: NamedCase {
+        let name: String
+        let input: RuleSpec
+        let rule: RuleSpec?
+        let error: String?
+    }
+
+    struct ColumnsCase: NamedCase {
+        let name: String
+        let rule: RuleSpec
+        let columns: Columns
+    }
+
+    struct ReadCase: NamedCase {
+        let name: String
+        let columns: Columns
+        let rule: RuleSpec?
+        let error: String?
+    }
+
+    struct WeekdaysCase: NamedCase {
+        let name: String
+        let stored: String
+        let weekdays: [Int]
+    }
+
+    /// A simulated spring-forward: every time in `hour` on `date` is missing.
+    struct Gap: Decodable, Sendable {
+        let date: String
+        let hour: Int
+    }
+
+    static func existsOutside(_ gap: Gap?) -> (LocalDateTime) -> Bool {
+        let date = gap.map { local($0.date + "T00:00").date }
+        return { !($0.date == date && $0.hour == gap?.hour) }
+    }
+
+    struct GapCase: NamedCase {
+        let name: String
+        let gap: Gap
+        let at: String
+        let expect: String
+    }
+
+    /// `first`: at or after `from`. `next`: after `from`. `latestDue`: in `(from, now]`.
+    struct OccurrenceCase: NamedCase {
+        let name: String
+        let rule: RuleSpec
+        let from: String
+        let time: String
+        let now: String?
+        let gap: Gap?
+        let expect: String?
+    }
+}
+
+extension RecurrenceTests.NamedCase {
+    var testDescription: String { name }
 }

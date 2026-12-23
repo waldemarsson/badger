@@ -29,6 +29,15 @@ public enum Calc {
         public var accessibilityLabel: String {
             result.text.isEmpty ? expression : "\(expression), \(result.text)"
         }
+
+        /// The row's line in the block's selectable text: what is drawn, so nothing for a blank row
+        /// (an indented comment counts as one).
+        public var selectableText: String { result.kind == .blank ? "" : expression }
+    }
+
+    /// The text a selection in the block copies from: one line per row, without results.
+    public static func selectableText(_ rows: [Row]) -> String {
+        rows.map(\.selectableText).joined(separator: "\n")
     }
 
     /// Whether a code block's info string (or its first word) names a calc block, in any case.

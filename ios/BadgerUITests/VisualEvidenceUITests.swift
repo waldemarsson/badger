@@ -187,6 +187,34 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         }
     }
 
+    /// A calc block's selection over several lines, with its handles and edit menu, then without it: a
+    /// tap on a result copies that and ends the selection.
+    func testCalcSelection() {
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            open(app, tab: "search")
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(appears(field))
+            field.tap()
+            field.typeText("Weekly")
+            let hit = app.buttons["search.hit.Weekly sync"]
+            XCTAssertTrue(appears(hit))
+            hit.tap()
+            let calc = element(app, "note.calc")
+            XCTAssertTrue(appears(calc))
+            let rooms = calc.descendants(matching: .any)["rooms = 9 * 1 380,50, 12\u{a0}424,50"]
+            let snacks = calc.descendants(matching: .any)["snacks = 9 * 85, 765"]
+            scroll(app, to: snacks)
+            selectCalc(app, from: rooms, to: snacks)
+            XCTAssertTrue(appears(app.menuItems["Copy"]))
+            shot(app, "calc-\(appearance)-selection")
+            snacks.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            XCTAssertTrue(waitFor(snacks, value: "Copied"))
+            shot(app, "calc-\(appearance)-selection-ended")
+            app.terminate()
+        }
+    }
+
     /// The note editor's keys at both ends of the bar, and its note, tag and `Create “…”` suggestions.
     func testNoteEditorKeysAndSuggestionsInLightAndDark() {
         for appearance in ["light", "dark"] {

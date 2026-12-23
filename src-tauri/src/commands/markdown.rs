@@ -10,7 +10,12 @@
 //! `data-unresolved` for wikilinks. `#issue/<id>` and `#task/<id>` render as chips with
 //! the entity's title (`note-chip-task` also carries `data-status`, `open` or `done`);
 //! unknown ids stay plain tags. Copy mode writes all of them as plain text.
+//!
+//! A callout (see `callouts`) is a `<blockquote class="callout callout-<style>">` whose
+//! first paragraph, `callout-title`, holds the title or the type's name. Copy mode writes a
+//! plain quote with that paragraph in bold.
 
+use crate::callouts::{self, Marker};
 use crate::note_links::{self, EntityKind, Ref, RefKind};
 use crate::AppError;
 use pulldown_cmark::{html, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
@@ -226,6 +231,41 @@ fn ref_event(markdown: &str, r: &Ref, mode: RenderMode, resolver: &Resolver) -> 
     }
 }
 
+/// A callout's title line while its events are collected.
+struct TitleLine<'a> {
+    marker: Marker,
+    /// The paragraph or setext heading the line is in; its other lines are the body's.
+    block: Tag<'a>,
+    /// Index of the title's first event.
+    start: usize,
+}
+
+/// Closes a title line, writing the type's name when it has no text.
+fn end_title(events: &mut Vec<Event>, title: &TitleLine, mode: RenderMode) {
+    if events.len() == title.start {
+        events.push(Event::Text(CowStr::from(title.marker.label())));
+    }
+    events.push(Event::Html(CowStr::Borrowed(match mode {
+        RenderMode::Read => "</p>\n",
+        RenderMode::Copy => "</strong></p>\n",
+    })));
+}
+
+/// The inline tags opened in `events` and not closed yet, outermost first.
+fn open_tags<'a>(events: &[Event<'a>]) -> Vec<Tag<'a>> {
+    let mut open = Vec::new();
+    for event in events {
+        match event {
+            Event::Start(tag) => open.push(tag.clone()),
+            Event::End(_) => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    open
+}
+
 /// Renders note markdown (tables, strikethrough, task lists) to safe HTML; `refs` (from
 /// `note_links::extract(markdown)`) are rendered per `mode` and resolved by `resolver`.
 pub fn render(markdown: &str, refs: &[Ref], mode: RenderMode, resolver: &Resolver) -> String {
@@ -238,6 +278,9 @@ pub fn render(markdown: &str, refs: &[Ref], mode: RenderMode, resolver: &Resolve
     // The open heading (its start event's index, its text so far) and the anchors used.
     let mut heading: Option<(usize, String)> = None;
     let mut slugs: HashMap<String, usize> = HashMap::new();
+    // The marker of the quote just opened, then the title line being collected.
+    let mut callout: Option<Marker> = None;
+    let mut title: Option<TitleLine> = None;
     // Number of `<a>` currently open; a nested anchor would be invalid HTML.
     let anchors = |open: &[Open]| {
         open.iter()
@@ -260,8 +303,64 @@ pub fn render(markdown: &str, refs: &[Ref], mode: RenderMode, resolver: &Resolve
     }
 
     for (event, range) in Parser::new_ext(&markdown[offset..], options).into_offset_iter() {
-        let range = range.start + offset..range.end + offset;
+        let mut range = range.start + offset..range.end + offset;
+        let mut event = event;
+        // A quote is a callout when its first block is the one the marker starts.
+        if let Some(marker) = callout.take() {
+            if let Event::Start(block @ (Tag::Paragraph | Tag::Heading { .. })) = &event {
+                events.push(Event::Html(CowStr::from(match mode {
+                    RenderMode::Read => format!(
+                        "<blockquote class=\"callout callout-{}\">\n<p class=\"callout-title\">",
+                        marker.style()
+                    ),
+                    RenderMode::Copy => "<blockquote>\n<p><strong>".to_string(),
+                })));
+                title = Some(TitleLine {
+                    marker,
+                    block: block.clone(),
+                    start: events.len(),
+                });
+                continue;
+            }
+            events.push(Event::Start(Tag::BlockQuote(None)));
+        }
+        if let Some(line) = &title {
+            let marker_end = line.marker.range.end;
+            if range.end <= marker_end {
+                continue;
+            }
+            if range.start < marker_end && matches!(event, Event::Text(_)) {
+                range.start = marker_end;
+                event = Event::Text(CowStr::from(&markdown[range.clone()]));
+            }
+            match event {
+                Event::SoftBreak | Event::HardBreak => {
+                    // Formatting that runs past the line closes here and reopens below.
+                    let open_inline = open_tags(&events[line.start..]);
+                    for tag in open_inline.iter().rev() {
+                        events.push(Event::End(tag.to_end()));
+                    }
+                    end_title(&mut events, line, mode);
+                    events.push(Event::Start(line.block.clone()));
+                    events.extend(open_inline.into_iter().map(Event::Start));
+                    title = None;
+                    continue;
+                }
+                Event::End(TagEnd::Paragraph | TagEnd::Heading(_)) => {
+                    end_title(&mut events, line, mode);
+                    title = None;
+                    continue;
+                }
+                _ => {}
+            }
+        }
         match event {
+            Event::Start(Tag::BlockQuote(kind)) => {
+                callout = callouts::marker(markdown, range.start);
+                if callout.is_none() {
+                    events.push(Event::Start(Tag::BlockQuote(kind)));
+                }
+            }
             // Text in a tag or wikilink: pulldown-cmark may split one ref over several
             // text events (`[`, `[`, `Foo`, `]`, `]`); the ref is emitted where it starts.
             Event::Text(text) => {
@@ -847,5 +946,137 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(copy, "<p>ÅSA Ship</p>\n");
+    }
+
+    // ── Callouts ──────────────────────────────────────────────────────────────
+
+    /// The visible text of an HTML fragment, whitespace collapsed.
+    fn shown(html: &str) -> String {
+        let mut text = String::new();
+        let mut in_tag = false;
+        for c in html.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                c if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// (style, title line, body) of each callout in `html`, in source order.
+    fn callouts_in(html: &str) -> Vec<(String, String, String)> {
+        const OPEN: &str = "<blockquote class=\"callout callout-";
+        html.match_indices(OPEN)
+            .map(|(at, _)| {
+                let quote = &html[at..];
+                // Up to the `</blockquote>` that closes this one.
+                let mut depth = 0;
+                let (end, _) = quote
+                    .match_indices('<')
+                    .find(|(i, _)| {
+                        if quote[*i..].starts_with("<blockquote") {
+                            depth += 1;
+                        } else if quote[*i..].starts_with("</blockquote>") {
+                            depth -= 1;
+                        }
+                        depth == 0
+                    })
+                    .unwrap();
+                let (open, rest) = quote[..end]
+                    .split_once("<p class=\"callout-title\">")
+                    .unwrap();
+                let (title, body) = rest.split_once("</p>").unwrap();
+                let style = open[OPEN.len()..].split('"').next().unwrap();
+                (style.to_string(), shown(title), shown(body))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn callouts_match_the_shared_cases() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/fixtures/callout-cases.json"))
+                .unwrap();
+        for case in cases["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let md = case["md"].as_str().unwrap();
+            let html = render_with(md, RenderMode::Read);
+            let expected: Vec<_> = case["callouts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let title = c["title"].as_str().unwrap();
+                    let fallback = if title.is_empty() {
+                        c["label"].as_str().unwrap()
+                    } else {
+                        title
+                    };
+                    (
+                        c["style"].as_str().unwrap().to_string(),
+                        c["shown"].as_str().unwrap_or(fallback).to_string(),
+                        c["body"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect();
+            assert_eq!(callouts_in(&html), expected, "{name}: {html}");
+            if expected.is_empty() {
+                assert!(shown(&html).contains("[!"), "{name}: {html}");
+            }
+        }
+    }
+
+    #[test]
+    fn callout_read_markup() {
+        assert_eq!(
+            to_html("> [!Important] Sign it\n> Today.\n\n> [!foo]\n"),
+            "<blockquote class=\"callout callout-important\">\n<p class=\"callout-title\">Sign it</p>\n\
+             <p>Today.</p>\n</blockquote>\n\
+             <blockquote class=\"callout callout-note\">\n<p class=\"callout-title\">Foo</p>\n</blockquote>\n"
+        );
+    }
+
+    #[test]
+    fn callouts_work_with_windows_line_endings_and_after_frontmatter() {
+        let html = to_html("---\na: b\n---\n> [!tip]\r\n> x\r\n");
+        assert!(
+            html.contains("<p class=\"callout-title\">Tip</p>\n<p>x</p>"),
+            "{html}"
+        );
+    }
+
+    #[test]
+    fn copy_mode_writes_a_callout_as_a_quote_with_a_bold_title() {
+        assert_eq!(
+            render_with(
+                "> [!warning] Ask #acme and [[plan]]\n> Body.\n\n> [!note]-\n> More.",
+                RenderMode::Copy
+            ),
+            "<blockquote>\n<p><strong>Ask #acme and plan</strong></p>\n<p>Body.</p>\n</blockquote>\n\
+             <blockquote>\n<p><strong>Note</strong></p>\n<p>More.</p>\n</blockquote>\n"
+        );
+    }
+
+    #[test]
+    fn callout_titles_are_escaped_and_follow_the_link_rules() {
+        for mode in [RenderMode::Read, RenderMode::Copy] {
+            let html = render_with(
+                "> [!note] <img src=x onerror=alert(1)> \"q\" & [x](javascript:alert(1))",
+                mode,
+            );
+            assert!(!html.contains("<img"), "{html}");
+            assert!(!html.contains("<a"), "{html}");
+            assert!(!html.contains("javascript"), "{html}");
+            assert!(
+                html.contains("&lt;img src=x onerror=alert(1)&gt; \"q\" &amp; x"),
+                "{html}"
+            );
+        }
+        // The type can't carry markup into the class or the label.
+        let html = to_html("> [!\"><script>]\n");
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("callout"), "{html}");
     }
 }

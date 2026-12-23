@@ -265,9 +265,9 @@ fn is_setext_underline(line: &str) -> bool {
 /// Plain-text preview: the first non-empty body line that is not a code fence, table
 /// delimiter row or setext underline, with leading markers stripped, at most 120 chars.
 /// A leading heading that repeats the title is skipped, so the list doesn't show it twice.
-/// Frontmatter is skipped too.
+/// Frontmatter and callout markers are skipped too.
 pub fn excerpt(body: &str, title: &str) -> String {
-    let body = &body[crate::frontmatter::body_start(body)..];
+    let body = crate::callouts::strip_markers(&body[crate::frontmatter::body_start(body)..]);
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
     let mut first = true;
     for (i, &line) in lines.iter().enumerate() {
@@ -1958,6 +1958,21 @@ mod tests {
         assert_eq!(excerpt("~~~\ncode\n~~~", ""), "code");
         assert_eq!(excerpt("|---|:-:|\n| a | b |", ""), "a | b");
         assert_eq!(excerpt("---\nafter rule", ""), "after rule");
+    }
+
+    #[test]
+    fn excerpt_skips_callout_markers() {
+        assert_eq!(excerpt("> [!note]\n> Body line", ""), "Body line");
+        assert_eq!(excerpt("> [!note] The title\n> Body", ""), "The title");
+        assert_eq!(excerpt("> [!FOO]-\n> \n> - item", ""), "item");
+        assert_eq!(excerpt("- > [!tip]\n  > in a list", ""), "in a list");
+        assert_eq!(excerpt("> > [!tip]\n> > nested", ""), "nested");
+        assert_eq!(excerpt("> [!note]\n\nafter", ""), "after");
+        assert_eq!(excerpt("---\na: b\n---\n> [!note]\n> Body", ""), "Body");
+        assert_eq!(excerpt("> \\[!note] kept", ""), "\\[!note] kept");
+        assert_eq!(excerpt("> first\n> [!note]", ""), "first");
+        assert_eq!(excerpt("```\n> [!note]\n```", ""), "[!note]");
+        assert_eq!(excerpt("[!note] no quote", ""), "[!note] no quote");
     }
 
     #[test]

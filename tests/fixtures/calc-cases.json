@@ -1,0 +1,497 @@
+[
+  {
+    "name": "mockup sample",
+    "blocks": [
+      [
+        { "line": "// Fixed costs", "kind": "comment", "text": "", "copy": "" },
+        { "line": "flights = 2 * 8 450", "kind": "value", "text": "16\u00a0900", "copy": "16\u00a0900" },
+        { "line": "hotel = 9 * 1 380,50", "kind": "value", "text": "12\u00a0424,50", "copy": "12\u00a0424,50" },
+        { "line": "rail = 2 * 3 200 kr", "kind": "value", "text": "6\u00a0400", "copy": "6\u00a0400" },
+        { "line": "fixed = sum", "kind": "sum", "text": "35\u00a0724,50", "copy": "35\u00a0724,50" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" },
+        { "line": "// Daily", "kind": "comment", "text": "", "copy": "" },
+        { "line": "food = 9 * 650", "kind": "value", "text": "5\u00a0850", "copy": "5\u00a0850" },
+        { "line": "extras = 4 000 kr", "kind": "value", "text": "4\u00a0000", "copy": "4\u00a0000" },
+        { "line": "daily = sum", "kind": "sum", "text": "9\u00a0850", "copy": "9\u00a0850" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" },
+        { "line": "total = fixed + daily", "kind": "value", "text": "45\u00a0574,50", "copy": "45\u00a0574,50" },
+        { "line": "share = total / 2", "kind": "value", "text": "22\u00a0787,25", "copy": "22\u00a0787,25" },
+        { "line": "with_buffer = total + 10%", "kind": "value", "text": "50\u00a0131,95", "copy": "50\u00a0131,95" },
+        { "line": "souvenirs = 1 500 + gifts", "kind": "error", "text": "unknown: gifts", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "operators, precedence and right-associative power",
+    "blocks": [
+      [
+        { "line": "1 + 2", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "5 - 8", "kind": "value", "text": "-3", "copy": "-3" },
+        { "line": "4 * 2,5", "kind": "value", "text": "10", "copy": "10" },
+        { "line": "7 / 2", "kind": "value", "text": "3,50", "copy": "3,50" },
+        { "line": "2 ^ 10", "kind": "value", "text": "1\u00a0024", "copy": "1\u00a0024" },
+        { "line": "1 + 2 * 3", "kind": "value", "text": "7", "copy": "7" },
+        { "line": "(1 + 2) * 3", "kind": "value", "text": "9", "copy": "9" },
+        { "line": "10 - 4 - 3", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "24 / 4 / 2", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "2 ^ 3 ^ 2", "kind": "value", "text": "512", "copy": "512" },
+        { "line": "2 * 3 ^ 2", "kind": "value", "text": "18", "copy": "18" },
+        { "line": "-2 ^ 2", "kind": "value", "text": "-4", "copy": "-4" },
+        { "line": "2 ^ -1", "kind": "value", "text": "0,50", "copy": "0,50" },
+        { "line": "-(3 + 4)", "kind": "value", "text": "-7", "copy": "-7" },
+        { "line": "--5", "kind": "value", "text": "5", "copy": "5" },
+        { "line": "+5", "kind": "value", "text": "5", "copy": "5" },
+        { "line": "3 \u2212 5", "kind": "value", "text": "-2", "copy": "-2" },
+        { "line": "((2))", "kind": "value", "text": "2", "copy": "2" }
+      ]
+    ]
+  },
+  {
+    "name": "percent forms",
+    "blocks": [
+      [
+        { "line": "200 + 10%", "kind": "value", "text": "220", "copy": "220" },
+        { "line": "200 - 10%", "kind": "value", "text": "180", "copy": "180" },
+        { "line": "20% of 50", "kind": "value", "text": "10", "copy": "10" },
+        { "line": "200 * 10%", "kind": "value", "text": "20", "copy": "20" },
+        { "line": "200 / 10%", "kind": "value", "text": "2\u00a0000", "copy": "2\u00a0000" },
+        { "line": "10%", "kind": "value", "text": "0,10", "copy": "0,10" },
+        { "line": "20% of 50 + 1", "kind": "value", "text": "11", "copy": "11" }
+      ]
+    ]
+  },
+  {
+    "name": "percent forms on variables",
+    "blocks": [
+      [
+        { "line": "x = 1 000", "kind": "value", "text": "1\u00a0000", "copy": "1\u00a0000" },
+        { "line": "x + 25%", "kind": "value", "text": "1\u00a0250", "copy": "1\u00a0250" },
+        { "line": "5% of x", "kind": "value", "text": "50", "copy": "50" }
+      ]
+    ]
+  },
+  {
+    "name": "format: two decimals unless whole, U+00A0 grouping, comma, ASCII minus, no -0",
+    "blocks": [
+      [
+        { "line": "16900", "kind": "value", "text": "16\u00a0900", "copy": "16\u00a0900" },
+        { "line": "12424.5", "kind": "value", "text": "12\u00a0424,50", "copy": "12\u00a0424,50" },
+        { "line": "0.1 * 3 * 10", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "0.1 + 0.2", "kind": "value", "text": "0,30", "copy": "0,30" },
+        { "line": "1.005", "kind": "value", "text": "1,01", "copy": "1,01" },
+        { "line": "2.999", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "-1234567.891", "kind": "value", "text": "-1\u00a0234\u00a0567,89", "copy": "-1\u00a0234\u00a0567,89" },
+        { "line": "0 * -1", "kind": "value", "text": "0", "copy": "0" },
+        { "line": "-0.001", "kind": "value", "text": "0", "copy": "0" },
+        { "line": "0.000001", "kind": "value", "text": "0", "copy": "0" },
+        { "line": "999", "kind": "value", "text": "999", "copy": "999" },
+        { "line": "1000", "kind": "value", "text": "1\u00a0000", "copy": "1\u00a0000" },
+        { "line": "10 ^ 15", "kind": "error", "text": "too large", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "numbers: both decimal separators, grouping spaces, mixed separators",
+    "blocks": [
+      [
+        { "line": "1.5", "kind": "value", "text": "1,50", "copy": "1,50" },
+        { "line": "1,5", "kind": "value", "text": "1,50", "copy": "1,50" },
+        { "line": "1,200", "kind": "value", "text": "1,20", "copy": "1,20" },
+        { "line": "1 380,50", "kind": "value", "text": "1\u00a0380,50", "copy": "1\u00a0380,50" },
+        { "line": "1\u00a0380,50", "kind": "value", "text": "1\u00a0380,50", "copy": "1\u00a0380,50" },
+        { "line": "1\u202f380.50", "kind": "value", "text": "1\u00a0380,50", "copy": "1\u00a0380,50" },
+        { "line": "12 345 678", "kind": "value", "text": "12\u00a0345\u00a0678", "copy": "12\u00a0345\u00a0678" },
+        { "line": "2 300", "kind": "value", "text": "2\u00a0300", "copy": "2\u00a0300" },
+        { "line": "1.200,50", "kind": "value", "text": "1\u00a0200,50", "copy": "1\u00a0200,50" },
+        { "line": "1,200.50", "kind": "value", "text": "1\u00a0200,50", "copy": "1\u00a0200,50" },
+        { "line": "1.234.567,5", "kind": "value", "text": "1\u00a0234\u00a0567,50", "copy": "1\u00a0234\u00a0567,50" }
+      ]
+    ]
+  },
+  {
+    "name": "numbers: strict grouping",
+    "blocks": [
+      [
+        { "line": "1 2", "kind": "error", "text": "can’t read “2”", "copy": "" },
+        { "line": "1 2345", "kind": "error", "text": "can’t read “2345”", "copy": "" },
+        { "line": "1234 567", "kind": "error", "text": "can’t read “567”", "copy": "" },
+        { "line": "1.2.3", "kind": "error", "text": "can’t read “1.2.3”", "copy": "" },
+        { "line": "1.20,5", "kind": "error", "text": "can’t read “1.20,5”", "copy": "" },
+        { "line": "1 200.300,5", "kind": "error", "text": "can’t read “1 200.300,5”", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "sum adds from the block start",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "sum", "kind": "sum", "text": "3", "copy": "3" }
+      ]
+    ]
+  },
+  {
+    "name": "sum stops at a blank line",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "3", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "sum", "kind": "sum", "text": "5", "copy": "5" }
+      ]
+    ]
+  },
+  {
+    "name": "sum stops at the previous sum",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "sum", "kind": "sum", "text": "3", "copy": "3" },
+        { "line": "4", "kind": "value", "text": "4", "copy": "4" },
+        { "line": "sum", "kind": "sum", "text": "4", "copy": "4" }
+      ]
+    ]
+  },
+  {
+    "name": "comments do not break a sum",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "// note", "kind": "comment", "text": "", "copy": "" },
+        { "line": "# note", "kind": "comment", "text": "", "copy": "" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "sum", "kind": "sum", "text": "3", "copy": "3" }
+      ]
+    ]
+  },
+  {
+    "name": "sum of nothing",
+    "blocks": [
+      [
+        { "line": "sum", "kind": "sum", "text": "0", "copy": "0" }
+      ]
+    ]
+  },
+  {
+    "name": "a sum in an expression is still a sum line and is not counted",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "sum * 2", "kind": "sum", "text": "6", "copy": "6" },
+        { "line": "5", "kind": "value", "text": "5", "copy": "5" },
+        { "line": "sum", "kind": "sum", "text": "5", "copy": "5" }
+      ]
+    ]
+  },
+  {
+    "name": "a sum can be assigned",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "x = sum", "kind": "sum", "text": "3", "copy": "3" },
+        { "line": "x + 1", "kind": "value", "text": "4", "copy": "4" }
+      ]
+    ]
+  },
+  {
+    "name": "sum does not reach into the previous block",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" }
+      ],
+      [
+        { "line": "3", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "sum", "kind": "sum", "text": "3", "copy": "3" }
+      ]
+    ]
+  },
+  {
+    "name": "sum skips errored lines and flags itself, and the flag carries through",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "oops", "kind": "error", "text": "unknown: oops", "copy": "" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "a = sum", "kind": "sum", "text": "3 ⚠", "copy": "3" },
+        { "line": "a * 2", "kind": "value", "text": "6 ⚠", "copy": "6" },
+        { "line": "b = 4", "kind": "value", "text": "4", "copy": "4" },
+        { "line": "b + 1", "kind": "value", "text": "5", "copy": "5" }
+      ]
+    ]
+  },
+  {
+    "name": "a flagged line counted by a later sum flags that sum",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "x", "kind": "error", "text": "unknown: x", "copy": "" },
+        { "line": "sum", "kind": "sum", "text": "1 ⚠", "copy": "1" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" },
+        { "line": "sum * 1", "kind": "sum", "text": "0", "copy": "0" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "a flagged variable flags the sum that counts it",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "x", "kind": "error", "text": "unknown: x", "copy": "" },
+        { "line": "s = sum", "kind": "sum", "text": "1 ⚠", "copy": "1" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" },
+        { "line": "s", "kind": "value", "text": "1 ⚠", "copy": "1" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "sum", "kind": "sum", "text": "3 ⚠", "copy": "3" }
+      ]
+    ]
+  },
+  {
+    "name": "a flagged variable stays flagged in a later block",
+    "blocks": [
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "x", "kind": "error", "text": "unknown: x", "copy": "" },
+        { "line": "s = sum", "kind": "sum", "text": "1 ⚠", "copy": "1" }
+      ],
+      [
+        { "line": "s + 1", "kind": "value", "text": "2 ⚠", "copy": "2" }
+      ]
+    ]
+  },
+  {
+    "name": "an error does not flag a sum in the next block",
+    "blocks": [
+      [
+        { "line": "x", "kind": "error", "text": "unknown: x", "copy": "" }
+      ],
+      [
+        { "line": "1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "sum", "kind": "sum", "text": "1", "copy": "1" }
+      ]
+    ]
+  },
+  {
+    "name": "variables span blocks top to bottom",
+    "blocks": [
+      [
+        { "line": "a = 2", "kind": "value", "text": "2", "copy": "2" }
+      ],
+      [
+        { "line": "b = a * 3", "kind": "value", "text": "6", "copy": "6" }
+      ],
+      [
+        { "line": "a + b", "kind": "value", "text": "8", "copy": "8" }
+      ]
+    ]
+  },
+  {
+    "name": "a variable used before its definition is an error",
+    "blocks": [
+      [
+        { "line": "b * 2", "kind": "error", "text": "unknown: b", "copy": "" }
+      ],
+      [
+        { "line": "b = 1", "kind": "value", "text": "1", "copy": "1" }
+      ]
+    ]
+  },
+  {
+    "name": "redefinition applies below",
+    "blocks": [
+      [
+        { "line": "x = 1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "x", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "x = 5", "kind": "value", "text": "5", "copy": "5" },
+        { "line": "x", "kind": "value", "text": "5", "copy": "5" }
+      ]
+    ]
+  },
+  {
+    "name": "a variable can build on itself",
+    "blocks": [
+      [
+        { "line": "x = 1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "x = x + 1", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "x", "kind": "value", "text": "2", "copy": "2" }
+      ]
+    ]
+  },
+  {
+    "name": "names take non-ASCII letters, digits and _",
+    "blocks": [
+      [
+        { "line": "hyra_år = 3", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "hyra_år * 2", "kind": "value", "text": "6", "copy": "6" },
+        { "line": "café2 = 1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "café2", "kind": "value", "text": "1", "copy": "1" }
+      ]
+    ]
+  },
+  {
+    "name": "names are case-sensitive",
+    "blocks": [
+      [
+        { "line": "A = 1", "kind": "value", "text": "1", "copy": "1" },
+        { "line": "a", "kind": "error", "text": "unknown: a", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "a precomposed name is found from its decomposed form",
+    "blocks": [
+      [
+        { "line": "mál = 4", "kind": "value", "text": "4", "copy": "4" },
+        { "line": "ma\u0301l * 2", "kind": "value", "text": "8", "copy": "8" }
+      ]
+    ]
+  },
+  {
+    "name": "a decomposed name is found from its precomposed form",
+    "blocks": [
+      [
+        { "line": "ma\u0301l = 4", "kind": "value", "text": "4", "copy": "4" },
+        { "line": "mál + 1", "kind": "value", "text": "5", "copy": "5" }
+      ]
+    ]
+  },
+  {
+    "name": "a failed assignment marks the variable",
+    "blocks": [
+      [
+        { "line": "x = 1 / 0", "kind": "error", "text": "÷ 0", "copy": "" },
+        { "line": "x + 1", "kind": "error", "text": "x has an error", "copy": "" },
+        { "line": "y = x", "kind": "error", "text": "x has an error", "copy": "" },
+        { "line": "y", "kind": "error", "text": "y has an error", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "a failed variable can be redefined",
+    "blocks": [
+      [
+        { "line": "x = nope", "kind": "error", "text": "unknown: nope", "copy": "" },
+        { "line": "x = 2", "kind": "value", "text": "2", "copy": "2" },
+        { "line": "x", "kind": "value", "text": "2", "copy": "2" }
+      ]
+    ]
+  },
+  {
+    "name": "labels: one trailing word, currency symbols before or after",
+    "blocks": [
+      [
+        { "line": "1200 kr", "kind": "value", "text": "1\u00a0200", "copy": "1\u00a0200" },
+        { "line": "2 * 3 200 kr", "kind": "value", "text": "6\u00a0400", "copy": "6\u00a0400" },
+        { "line": "€ 120", "kind": "value", "text": "120", "copy": "120" },
+        { "line": "$5", "kind": "value", "text": "5", "copy": "5" },
+        { "line": "€120", "kind": "value", "text": "120", "copy": "120" },
+        { "line": "120 €", "kind": "value", "text": "120", "copy": "120" },
+        { "line": "120€", "kind": "value", "text": "120", "copy": "120" },
+        { "line": "£3 + 4£", "kind": "value", "text": "7", "copy": "7" },
+        { "line": "(2 + 3) apples", "kind": "value", "text": "5", "copy": "5" }
+      ]
+    ]
+  },
+  {
+    "name": "a defined variable is not a label",
+    "blocks": [
+      [
+        { "line": "kr = 10", "kind": "value", "text": "10", "copy": "10" },
+        { "line": "1200 kr", "kind": "error", "text": "kr is a variable", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "only one label word, and a lone currency symbol is not one",
+    "blocks": [
+      [
+        { "line": "5 apples pears", "kind": "error", "text": "can’t read “apples”", "copy": "" },
+        { "line": "5 sum", "kind": "error", "text": "can’t read “sum”", "copy": "" },
+        { "line": "€", "kind": "error", "text": "can’t read “€”", "copy": "" },
+        { "line": "5 + €", "kind": "error", "text": "can’t read “€”", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "a word glued to a number or ) is an error",
+    "blocks": [
+      [
+        { "line": "1e3", "kind": "error", "text": "can’t read “e3”", "copy": "" },
+        { "line": "2x", "kind": "error", "text": "can’t read “x”", "copy": "" },
+        { "line": "1200kr", "kind": "error", "text": "can’t read “kr”", "copy": "" },
+        { "line": "(2 + 3)apples", "kind": "error", "text": "can’t read “apples”", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "a glued variable name is an error too",
+    "blocks": [
+      [
+        { "line": "kr = 10", "kind": "value", "text": "10", "copy": "10" },
+        { "line": "5kr", "kind": "error", "text": "can’t read “kr”", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "comments and blanks",
+    "blocks": [
+      [
+        { "line": "// a", "kind": "comment", "text": "", "copy": "" },
+        { "line": "# b", "kind": "comment", "text": "", "copy": "" },
+        { "line": "", "kind": "blank", "text": "", "copy": "" },
+        { "line": "   ", "kind": "blank", "text": "", "copy": "" },
+        { "line": "3 // three", "kind": "value", "text": "3", "copy": "3" },
+        { "line": "4 # four", "kind": "error", "text": "can’t read “#”", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "error messages",
+    "blocks": [
+      [
+        { "line": "gifts", "kind": "error", "text": "unknown: gifts", "copy": "" },
+        { "line": "5 / 0", "kind": "error", "text": "÷ 0", "copy": "" },
+        { "line": "5 / (2 - 2)", "kind": "error", "text": "÷ 0", "copy": "" },
+        { "line": "5 / 0%", "kind": "error", "text": "÷ 0", "copy": "" },
+        { "line": "5 +", "kind": "error", "text": "incomplete", "copy": "" },
+        { "line": "(5 + 1", "kind": "error", "text": "incomplete", "copy": "" },
+        { "line": "x =", "kind": "error", "text": "incomplete", "copy": "" },
+        { "line": "20% of", "kind": "error", "text": "incomplete", "copy": "" },
+        { "line": "5 @ 2", "kind": "error", "text": "can’t read “@”", "copy": "" },
+        { "line": "2 = 3", "kind": "error", "text": "can’t read “=”", "copy": "" },
+        { "line": "x == 3", "kind": "error", "text": "can’t read “=”", "copy": "" },
+        { "line": "5 )", "kind": "error", "text": "can’t read “)”", "copy": "" },
+        { "line": "of", "kind": "error", "text": "can’t read “of”", "copy": "" },
+        { "line": "10 ^ 400", "kind": "error", "text": "too large", "copy": "" },
+        { "line": "(0 - 8) ^ 0,5", "kind": "error", "text": "too large", "copy": "" },
+        { "line": "sum = 3", "kind": "error", "text": "sum is reserved", "copy": "" },
+        { "line": "of = 3", "kind": "error", "text": "of is reserved", "copy": "" }
+      ]
+    ]
+  },
+  {
+    "name": "other lines still evaluate after an error",
+    "blocks": [
+      [
+        { "line": "1 +", "kind": "error", "text": "incomplete", "copy": "" },
+        { "line": "2", "kind": "value", "text": "2", "copy": "2" }
+      ]
+    ]
+  },
+  {
+    "name": "the copied text is the shown number without the flag",
+    "blocks": [
+      [
+        { "line": "1 380,50 * 9", "kind": "value", "text": "12\u00a0424,50", "copy": "12\u00a0424,50" },
+        { "line": "nope", "kind": "error", "text": "unknown: nope", "copy": "" },
+        { "line": "sum", "kind": "sum", "text": "12\u00a0424,50 ⚠", "copy": "12\u00a0424,50" }
+      ]
+    ]
+  }
+]

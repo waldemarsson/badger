@@ -7,6 +7,8 @@
 // ` // text` is a comment. Variables apply to the whole note, top to bottom, across blocks.
 // `sum` adds the results above it, back to the previous sum line, a blank line or the
 // block start; lines that error are skipped and flag the sum with ⚠.
+//
+// The evaluator's case table is tests/fixtures/calc-cases.json, shared with the iPhone app.
 import type { Text } from '@codemirror/state';
 import { IterMode, type SyntaxNode, type Tree } from '@lezer/common';
 export type CalcKind = 'value' | 'sum' | 'error' | 'comment' | 'blank';

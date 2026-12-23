@@ -2,7 +2,13 @@
 // completion, live-preview decorations, and ⌘-click to follow. What links resolve to (note
 // titles, issue and task titles) lives in a StateField the page fills through
 // `setLinkData`, which also redraws the decorations. The rules live in src/lib/note-links.ts.
-import { pickedCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import {
+	pickedCompletion,
+	startCompletion,
+	type Completion,
+	type CompletionContext,
+	type CompletionResult
+} from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
 import { Facet, Prec, StateEffect, StateField, type EditorState, type Range, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
@@ -11,10 +17,8 @@ import { focusField, revealedLines } from '#lib/editor/focus.js';
 import {
 	chipFor,
 	extractRefs,
-	filterTagOptions,
 	indexLinkTargets,
 	tagCompletion,
-	tagTrigger,
 	wikilinkCompletion,
 	wikilinkOptions,
 	wikilinkTrigger,
@@ -25,7 +29,9 @@ import {
 	type TextRange,
 	type TagOption
 } from '#lib/note-links.js';
+import type { PickerKind } from '#lib/guide.js';
 import { isCodeAt } from '#lib/slash-menu.js';
+import { setTagPicker, tagMenu, tagMenuOptions, tagPickerField } from '#lib/tag-picker.js';
 
 // ── Resolution data ───────────────────────────────────────────────────────────
 
@@ -112,11 +118,9 @@ function tagOptionCompletion(option: TagOption): Completion {
 
 function tagSource(context: CompletionContext): CompletionResult | null {
 	const { state, pos } = context;
-	const line = state.doc.lineAt(pos);
-	const trigger = tagTrigger(line.text.slice(0, pos - line.from));
-	if (!trigger) return null;
-	const hash = line.from + trigger.from;
-	if (isCodeAt(syntaxTree(state), hash)) return null;
+	const menu = tagMenu(state, pos);
+	if (!menu || isCodeAt(syntaxTree(state), menu.from)) return null;
+	const hash = menu.from;
 
 	// Tags written in this note but not saved yet are offered too.
 	const { suggestions } = state.field(linkDataField);
@@ -127,7 +131,8 @@ function tagSource(context: CompletionContext): CompletionResult | null {
 		known.add(ref.target);
 		local.push({ kind: 'tag', tag: ref.target, label: ref.target, detail: null, status: null });
 	}
-	const options = filterTagOptions([...local, ...suggestions], trigger.query).map(tagOptionCompletion);
+	const options = tagMenuOptions([...local, ...suggestions], menu.query, menu.entities).map(tagOptionCompletion);
+	if (!options.length) return null;
 	// Not filtered or re-sorted by CodeMirror: issues and tasks match on their title too.
 	return { from: hash, options, filter: false };
 }
@@ -165,6 +170,15 @@ function wikilinkSource(context: CompletionContext): CompletionResult | null {
 }
 
 export const linkCompletionSources = [tagSource, wikilinkSource];
+
+/** Opens the `[[` or `#` menu for the marker just before the cursor. */
+export function openPicker(view: EditorView, kind: PickerKind): void {
+	if (kind !== 'note') {
+		view.dispatch({ effects: setTagPicker.of({ from: view.state.selection.main.head - 1, entities: kind === 'entity' }) });
+	}
+	view.focus();
+	startCompletion(view);
+}
 
 /** Badge text and class per completion kind (literal class names, for Tailwind). */
 const badges: Record<string, [text: string, className: string]> = {
@@ -423,5 +437,5 @@ export function linkState(scope: LinkFollowScope = 'all') {
 
 /** Decorations and ⌘-click (markdown mode). Completion sources are wired in slash.ts. */
 export function noteLinks(onFollow: (link: LinkFollow) => void) {
-	return [linkPreview, following(onFollow)];
+	return [tagPickerField, linkPreview, following(onFollow)];
 }

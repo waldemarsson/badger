@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import type { LinkData, LinkFollowScope } from '#lib/editor/links.js';
 	import { NoteView } from '#lib/editor/note-view.js';
+	import type { GuideInsert, GuideSectionId } from '#lib/guide.js';
 	import type { JsonFormatMode } from '#lib/json-format.js';
 	import type { LinkFollow } from '#lib/note-links.js';
 	import type { NoteKind } from '#lib/types.js';
@@ -12,6 +13,7 @@
 		onchange,
 		onfollow,
 		onformat,
+		oncursor,
 		followScope = 'all',
 		class: className = ''
 	}: {
@@ -21,6 +23,8 @@
 		onfollow: (link: LinkFollow) => void;
 		/** ⇧⌥F in a JSON note: an "Invalid JSON: …" message, or null when it formatted. */
 		onformat?: (error: string | null) => void;
+		/** The cursor, text or shown note changed, so `section()` may differ. */
+		oncursor?: () => void;
 		/** What ⌘-click can follow (read once, at mount): everything, or resolved wikilinks only. */
 		followScope?: LinkFollowScope;
 		class?: string;
@@ -49,6 +53,16 @@
 	/** Shows nothing (no note selected). */
 	export function close(): void {
 		editor?.close();
+	}
+
+	/** The notes guide section for what the cursor is in. */
+	export function section(): GuideSectionId {
+		return editor?.section() ?? 'text';
+	}
+
+	/** Puts a notes guide example in at the cursor and focuses the editor. */
+	export function insertExample(example: GuideInsert): void {
+		editor?.insertExample(example);
 	}
 
 	/** Drops a note's cached state (deleted, or rewritten by a rename). */
@@ -87,7 +101,8 @@
 			(id, body) => onchange(id, body),
 			(link) => onfollow(link),
 			followScope,
-			(error) => onformat?.(error)
+			(error) => onformat?.(error),
+			() => oncursor?.()
 		);
 		if (links) editor.setLinks(links);
 		return () => {

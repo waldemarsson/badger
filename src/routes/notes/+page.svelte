@@ -39,13 +39,17 @@
 	import NoteEditor from '#lib/components/NoteEditor.svelte';
 	import NoteReader from '#lib/components/NoteReader.svelte';
 	import NoteTree from '#lib/components/NoteTree.svelte';
+	import NotesGuide from '#lib/components/NotesGuide.svelte';
+	import { guideSections, type GuideSectionId } from '#lib/guide.js';
 	import MoveToDialog from '#lib/components/MoveToDialog.svelte';
 	import TaskRemindDialog from '#lib/components/TaskRemindDialog.svelte';
 	import { formatWhen } from '#lib/tasks.js';
+	import { clock } from '#lib/tasks-state.svelte.js';
 	import { showToast } from '#lib/palette-state.svelte.js';
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import Braces from '@lucide/svelte/icons/braces';
 	import Check from '@lucide/svelte/icons/check';
+	import CircleHelp from '@lucide/svelte/icons/circle-question-mark';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import CircleAlert from '@lucide/svelte/icons/circle-exclamation-point';
 	import Copy from '@lucide/svelte/icons/copy';
@@ -246,6 +250,68 @@
 		copied = true;
 		clearTimeout(copiedTimer);
 		copiedTimer = setTimeout(() => (copied = false), 2000);
+	}
+
+	// ── Notes guide (⇧⌘H) ─────────────────────────────────────────────────────────
+
+	/** Below this editor width the panel overlays the editor instead of pushing it (rem). */
+	const GUIDE_EDITOR_MIN = 30;
+	const GUIDE_WIDTH = 21.875; // `.guide-panel` in app.css
+
+	let guideOpen = $state(false); // survives note switches, not page loads
+	/** The section last opened or clicked; it never follows the cursor. */
+	let guideExpanded = $state<GuideSectionId | null>(null);
+	let cursorMoves = $state(0);
+	let paneWidth = $state(0);
+
+	const guideOverlay = $derived(paneWidth < (GUIDE_WIDTH + GUIDE_EDITOR_MIN) * 16);
+	/** With the panel beside a narrower editor, the header's dates would squeeze out the title. */
+	const guideHidesDates = $derived(guideOpen && paneWidth < (GUIDE_WIDTH + 60) * 16);
+	/** Rebuilt as the shared clock ticks: "today" stays today while the app runs for days. */
+	const guideAll = $derived(guideOpen ? guideSections(new Date(clock.ms)) : []);
+	/** JSON notes: only what works in them. */
+	const guideShown = $derived(current?.kind === 'json' ? guideAll.filter((s) => s.id === 'code' || s.id === 'shortcuts') : guideAll);
+	const guideCursor = $derived.by(() => {
+		void cursorMoves;
+		return guideOpen && current && !readView ? (editor?.section() ?? null) : null;
+	});
+	/** A section a JSON note hides stays remembered; "Code and JSON" shows meanwhile. */
+	const guideOpenSection = $derived(
+		guideExpanded === null || guideShown.some((s) => s.id === guideExpanded) ? guideExpanded : 'code'
+	);
+
+	function openGuide(): void {
+		guideOpen = true;
+		guideExpanded = guideCursor ?? 'calc';
+	}
+
+	/** Focus goes back to the note when it was in the panel. */
+	async function closeGuide(): Promise<void> {
+		const hadFocus = !!document.activeElement?.closest('.guide-panel');
+		guideOpen = false;
+		if (!hadFocus) return;
+		await tick();
+		(readView ? reader : editor)?.focus();
+	}
+
+	function toggleGuide(): void {
+		if (guideOpen) void closeGuide();
+		else openGuide();
+	}
+
+	/**
+	 * Esc closes the panel unless something used it first: menus, snippet fields and inputs
+	 * prevent the default. An open delete confirmation is cancelled first.
+	 */
+	function onGuideEscape(e: KeyboardEvent): void {
+		if (!guideOpen || e.defaultPrevented || e.isComposing || moving || reminding) return;
+		e.preventDefault();
+		if (confirmingDelete || treeConfirmNoteId !== null) {
+			confirmingDelete = false;
+			treeConfirmNoteId = null;
+			return;
+		}
+		void closeGuide();
 	}
 
 	// ── Links: tags, wikilinks, backlinks ─────────────────────────────────────────
@@ -763,6 +829,7 @@
 
 	function onSearchKeydown(e: KeyboardEvent): void {
 		if (e.key === 'Escape') {
+			if (query) e.preventDefault(); // used here: the notes guide stays
 			query = '';
 		} else if (e.key === 'ArrowDown') {
 			e.preventDefault();
@@ -836,6 +903,12 @@
 	}
 
 	function onWindowKeydown(e: KeyboardEvent): void {
+		if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) return onGuideEscape(e);
+		if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.code === 'KeyH') {
+			e.preventDefault();
+			if (!e.repeat) toggleGuide();
+			return;
+		}
 		if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
 		if (e.code === 'KeyF') {
 			e.preventDefault();
@@ -1287,8 +1360,12 @@
 				</div>
 			</aside>
 
-			<!-- Editor -->
-			<section class="notes-pane">
+			<!-- Editor, and the notes guide beside it (over it when narrow). -->
+			<section
+				class="notes-pane relative"
+				bind:clientWidth={paneWidth}
+				style:padding-right={guideOpen && !guideOverlay ? `${GUIDE_WIDTH}rem` : null}
+			>
 				{#if current}
 					<!-- min-h-14 (border included) matches the search bar's h-14. -->
 					<header class="flex min-h-14 shrink-0 flex-col justify-center border-b border-slate-100 px-6 dark:border-neutral-800">
@@ -1306,7 +1383,7 @@
 								onkeydown={onTitleKeydown}
 								onblur={() => void commitTitle(true)}
 							/>
-							<span class="note-dates" title="Created {current.created_at.replace('T', ' ').slice(0, 16)} · Modified {current.updated_at.replace('T', ' ').slice(0, 16)}">
+							<span class={['note-dates', guideHidesDates && '!hidden']} title="Created {current.created_at.replace('T', ' ').slice(0, 16)} · Modified {current.updated_at.replace('T', ' ').slice(0, 16)}">
 								Created {formatNoteDate(current.created_at, new Date())}
 								<span aria-hidden="true">·</span>
 								Modified {formatNoteDate(current.updated_at, new Date())}
@@ -1361,6 +1438,17 @@
 											{#if reading}<PencilLine size={16} />{:else}<BookOpen size={16} />{/if}
 										</button>
 									{/if}
+									<button
+										type="button"
+										class="btn-icon-ghost {guideOpen ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400' : ''}"
+										title="Notes guide (⇧⌘H)"
+										aria-label="Notes guide"
+										aria-pressed={guideOpen}
+										onmousedown={(e) => e.preventDefault()}
+										onclick={toggleGuide}
+									>
+										<CircleHelp size={16} />
+									</button>
 									<button
 										type="button"
 										class="btn-icon-ghost"
@@ -1438,6 +1526,19 @@
 						</button>
 					</div>
 				{/if}
+				<!-- Before the editor in the DOM: Tab from the header reaches it, the editor keeps Tab. -->
+				{#if guideOpen}
+					<NotesGuide
+						sections={guideShown}
+						expanded={guideOpenSection}
+						cursor={guideCursor}
+						canInsert={current?.kind === 'markdown' && !readView}
+						ontoggle={(id) => (guideExpanded = guideOpenSection === id ? null : id)}
+						oninsert={(insert) => editor?.insertExample(insert)}
+						onclose={() => void closeGuide()}
+						class={guideOverlay ? 'shadow-xl' : ''}
+					/>
+				{/if}
 				{#if current && readView}
 					{#if renderError}
 						<div class="px-6 pt-4">{@render dismissible(`Couldn't show the read view: ${renderError}`, () => void toggleReading())}</div>
@@ -1451,6 +1552,7 @@
 					onchange={onBodyChange}
 					onfollow={follow}
 					onformat={(error) => (formatError = error ?? '')}
+					oncursor={() => cursorMoves++}
 					class={current && !readView ? 'min-h-0 flex-1' : 'hidden'}
 				/>
 				{#if current}

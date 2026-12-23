@@ -11,9 +11,9 @@
 <div class="slash-preview" onmousedown={(e) => e.preventDefault()}>
 	<p class="font-semibold text-slate-950 dark:text-neutral-50">{name}</p>
 	<p class="text-[13px] leading-snug">{preview.about}</p>
-	<div class="mt-2.5 flex flex-col items-start gap-1 *:max-w-full">
+	<div class="mt-2.5 flex flex-col gap-1">
 		{#each preview.results as result, i (i)}
-			<GuideResultView {result} />
+			<div><GuideResultView {result} /></div>
 		{/each}
 	</div>
 	{#if preview.footer}<p class="mt-2.5 text-[13px]">{preview.footer}</p>{/if}

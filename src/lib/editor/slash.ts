@@ -14,7 +14,7 @@ import {
 	type CompletionResult
 } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
-import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { ViewPlugin, type EditorView, type Rect, type ViewUpdate } from '@codemirror/view';
 import { mount, unmount } from 'svelte';
 import SlashPreviewCard from '#lib/components/SlashPreview.svelte';
 import { linkCompletionSources, linkKindBadge, openPicker } from '#lib/editor/links.js';
@@ -26,8 +26,34 @@ import { tagPickerField } from '#lib/tag-picker.js';
 /** CodeMirror's side panel for the selected item, built only when one is selected. */
 function previewInfo(name: string, preview: SlashPreview) {
 	const dom = document.createElement('div');
+	dom.className = 'flex min-h-0 flex-col';
 	const card = mount(SlashPreviewCard, { target: dom, props: { name, preview } });
 	return { dom, destroy: () => void unmount(card) };
+}
+
+/**
+ * Where the preview goes: beside the menu on the side with room, else over the menu below or
+ * above the selected row. CodeMirror's own placement does the same, but can push the latter
+ * out of a short window; here it takes the roomier side and scrolls if that is still too low.
+ */
+function placePreview(view: EditorView, list: Rect, option: Rect, info: Rect, space: Rect) {
+	const width = info.right - info.left;
+	// The card's full height, also while it is capped.
+	const height = view.dom.querySelector('.slash-preview')?.scrollHeight ?? info.bottom - info.top;
+	const spaceLeft = list.left - space.left;
+	const spaceRight = space.right - list.right;
+	const left = spaceRight < Math.min(width, spaceLeft);
+	const beside = left ? spaceLeft : spaceRight;
+	if (width <= beside) {
+		const top = Math.max(space.top, Math.min(option.top, space.bottom - height)) - list.top;
+		return { style: `top: ${top}px; max-width: ${beside}px`, class: `cm-completionInfo-${left ? 'left' : 'right'}` };
+	}
+	const roomBelow = space.bottom - option.bottom;
+	const roomAbove = option.top - space.top;
+	const below = roomBelow >= height || roomBelow >= roomAbove;
+	const edge = below ? `top: ${option.bottom - list.top}px` : `bottom: ${list.bottom - option.top}px`;
+	const size = `max-width: ${space.right - list.left - 30}px; max-height: ${below ? roomBelow : roomAbove}px`;
+	return { style: `${edge}; ${size}`, class: 'cm-completionInfo-right-narrow' };
 }
 
 function slashSource(context: CompletionContext): CompletionResult | null {
@@ -98,7 +124,8 @@ export const slashMenu = [
 		icons: false,
 		addToOptions: [linkKindBadge],
 		closeOnBlur: true,
-		selectOnOpen: false
+		selectOnOpen: false,
+		positionInfo: placePreview
 	}),
 	preselect
 ];

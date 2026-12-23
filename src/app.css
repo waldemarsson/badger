@@ -1073,7 +1073,7 @@
 
   /* The `/` menu's preview (SlashPreview.svelte), inside CodeMirror's info panel. */
   .slash-preview {
-    @apply w-[21.875rem] max-w-full rounded-xl bg-white p-3.5 text-sm text-slate-500 shadow-lg ring-1 ring-slate-200 dark:bg-neutral-900 dark:text-neutral-400 dark:shadow-black/50 dark:ring-neutral-700;
+    @apply min-h-0 w-[21.875rem] max-w-full overflow-y-auto rounded-xl bg-white p-3.5 text-sm text-slate-500 shadow-lg ring-1 ring-slate-200 dark:bg-neutral-900 dark:text-neutral-400 dark:shadow-black/50 dark:ring-neutral-700;
   }
 
   .slash-preview > div {

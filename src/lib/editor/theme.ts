@@ -262,6 +262,8 @@ const editorTheme = EditorView.theme({
 	},
 	// The `/` preview: the card is .slash-preview (app.css), this only keeps it off the menu.
 	'.cm-tooltip.cm-completionInfo': {
+		display: 'flex',
+		flexDirection: 'column',
 		border: 'none',
 		background: 'none',
 		padding: '0 0.5rem',

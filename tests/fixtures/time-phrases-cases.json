@@ -230,5 +230,26 @@
 		{"now": "2026-12-22T10:00", "input": "påminn mig att ringa Anna imorgon", "title": "ringa Anna", "date": "2026-12-23", "time": null, "repeat": "none", "highlights": ["imorgon"]},
 		{"now": "2026-12-22T10:00", "input": "call Anna #27e", "title": "call Anna #27e", "date": null, "time": null, "repeat": "none", "highlights": []},
 		{"now": "2026-12-22T10:00", "input": "handla on the 27th, kl. 15.", "title": "handla", "date": "2026-12-27", "time": "15:00", "repeat": "none", "highlights": ["on the 27th", "kl. 15"]}
+	],
+	"recognised before, still recognised": [
+		{"now": "2026-12-22T10:00", "input": "call Anna in 20 min", "title": "call Anna", "date": "2026-12-22", "time": "10:20", "repeat": "none", "highlights": ["in 20 min"]},
+		{"now": "2026-12-22T10:00", "input": "ring Anna om 2 tim", "title": "ring Anna", "date": "2026-12-22", "time": "12:00", "repeat": "none", "highlights": ["om 2 tim"]},
+		{"now": "2026-12-22T10:00", "input": "review in 3 days", "title": "review", "date": "2026-12-25", "time": null, "repeat": "none", "highlights": ["in 3 days"]},
+		{"now": "2026-12-22T10:00", "input": "granska om 3 dagar kl 10", "title": "granska", "date": "2026-12-25", "time": "10:00", "repeat": "none", "highlights": ["om 3 dagar", "kl 10"]},
+		{"now": "2026-12-22T10:00", "input": "send today 4 pm", "title": "send", "date": "2026-12-22", "time": "16:00", "repeat": "none", "highlights": ["today", "4 pm"]},
+		{"now": "2026-12-22T10:00", "input": "skicka idag klockan 20", "title": "skicka", "date": "2026-12-22", "time": "20:00", "repeat": "none", "highlights": ["idag", "klockan 20"]},
+		{"now": "2026-12-22T10:00", "input": "skicka i dag 17", "title": "skicka", "date": "2026-12-22", "time": "17:00", "repeat": "none", "highlights": ["i dag", "17"]},
+		{"now": "2026-12-22T10:00", "input": "skicka i morgon", "title": "skicka", "date": "2026-12-23", "time": null, "repeat": "none", "highlights": ["i morgon"]},
+		{"now": "2026-12-22T10:00", "input": "plan next monday", "title": "plan", "date": "2026-12-28", "time": null, "repeat": "none", "highlights": ["next monday"]},
+		{"now": "2026-12-22T10:00", "input": "planera nästa måndag", "title": "planera", "date": "2026-12-28", "time": null, "repeat": "none", "highlights": ["nästa måndag"]},
+		{"now": "2026-12-22T10:00", "input": "report on 2026-12-30 at 15:00", "title": "report", "date": "2026-12-30", "time": "15:00", "repeat": "none", "highlights": ["on 2026-12-30", "at 15:00"]},
+		{"now": "2026-12-22T10:00", "input": "rapport den 30/12", "title": "rapport", "date": "2026-12-30", "time": null, "repeat": "none", "highlights": ["den 30/12"]},
+		{"now": "2026-12-22T10:00", "input": "water daily", "title": "water", "date": "2026-12-23", "time": null, "repeat": "daily", "highlights": ["daily"]},
+		{"now": "2026-12-22T10:00", "input": "vattna dagligen kl 20", "title": "vattna", "date": "2026-12-22", "time": "20:00", "repeat": "daily", "highlights": ["dagligen", "kl 20"]},
+		{"now": "2026-12-22T10:00", "input": "standup every weekday 9", "title": "standup", "date": "2026-12-23", "time": "09:00", "repeat": "weekdays", "highlights": ["every weekday", "9"]},
+		{"now": "2026-12-22T10:00", "input": "standup varje vardag kl 9", "title": "standup", "date": "2026-12-23", "time": "09:00", "repeat": "weekdays", "highlights": ["varje vardag", "kl 9"]},
+		{"now": "2026-12-22T10:00", "input": "sync every week on fri", "title": "sync", "date": "2026-12-25", "time": null, "repeat": "weekly", "weekdays": [5], "highlights": ["every week on fri"]},
+		{"now": "2026-12-22T10:00", "input": "synk varje vecka på fre", "title": "synk", "date": "2026-12-25", "time": null, "repeat": "weekly", "weekdays": [5], "highlights": ["varje vecka på fre"]},
+		{"now": "2026-12-22T10:00", "input": "call Anna", "title": "call Anna", "date": null, "time": null, "repeat": "none", "highlights": []}
 	]
 }

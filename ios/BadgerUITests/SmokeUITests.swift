@@ -173,8 +173,6 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertFalse(app.staticTexts["today.hours.target"].exists, "Hours section still on Today")
 
         open(app, tab: "settings")
-        XCTAssertEqual(target.value as? String, "7.5", "daily target did not persist across tab switch")
-
         // Turning one on needs iOS's permission prompt: see VisualEvidenceUITests.
         for name in ["morningDigest", "handoverReminder"] {
             let daily = app.switches["settings.\(name)"]
@@ -182,6 +180,10 @@ final class SmokeUITests: LocalUITestCase {
             XCTAssertEqual(daily.value as? String, "0", "\(name) is not off by default")
             XCTAssertFalse(app.datePickers["settings.\(name).time"].exists, "time shown while \(name) is off")
         }
+        // The tab kept its scroll position, too far down for the list to have loaded the target.
+        app.swipeDown()
+        XCTAssertTrue(appears(target), "daily target row not reached")
+        XCTAssertEqual(target.value as? String, "7.5", "daily target did not persist across tab switch")
     }
 
     /// Notes (AC1): the tree in Mac order, expand/collapse, new folder and note, rename, pin, move,

@@ -32,8 +32,8 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 ## Wave 4: iOS notes polish (second iOS priority) · SWF-128
 
 10. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · Plan · SWF-144: port the evaluator to `BadgerCore`, checked against the shared fixtures.
-11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133
-12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134: done. `New task…` and `Link a task…` in the note's `⋯` menu; no tasks from checkboxes or selected text.
+11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133: done, see Done (iPhone note editor keys and suggestions).
+12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134: done, see Done (iPhone tasks from notes).
 13. **iOS: morning digest + end-of-day handover reminder** · iOS · Plan · SWF-135: opt-in local notifications, left out of SWF-107 on purpose.
 
 ## Wave 5: macOS QoL · SWF-130
@@ -83,6 +83,8 @@ Not planned; don't propose these again.
 
 ## Done
 
+- iPhone tasks from notes — a note's `⋯` menu has `New task…` (the New task sheet, with the new task linked to the note) and `Link a task…` (a searchable list of open tasks where a tap links, moves a link from another note, or unlinks); links sync through the existing `noteSyncId` field; no tasks from checkboxes or selected text, and one note per task; no new dependencies
+- iPhone note editor keys and suggestions — the bar above the keyboard scrolls sideways and has checkbox, `#`, `[[`, code block, bold, italic, heading, bullet list, quote, calc block and today's date, with hide keyboard fixed at the right; formatting keys toggle, and work on every selected line. Typing `[[` or `#` plus a character shows matching notes (and `Create “…”`) or tags in a row above the bar, ranked as on the Mac; customers, projects, issues and tasks are not offered; no new dependencies
 - Visible sync status — while iCloud Sync is on, a cloud icon in the Mac nav bar and in the iPhone's Today, Tasks and Notes toolbars shows synced, changes waiting, offline or needs attention, with the last sync, the waiting count and Sync now one click or tap away; see `docs/architecture.md`, iCloud Sync. Not verified: a real offline round trip, which needs signed builds and an iCloud account
 - Menu bar and global shortcut — a menu-bar item whose menu shows today's logged hours and the tasks needing attention (click opens one) and New Task…, Log Time…, Open Badger and Quit Badger; plus an optional system-wide shortcut (Settings › Preferences) that opens a floating ⌘K over the current app without bringing up the main window; `tauri-plugin-global-shortcut` and (macOS-only) `tauri-nspanel` are new dependencies and `tauri` gained the `tray-icon` and `macos-private-api` features. On macOS, closing the window hides it to the menu bar, so reminders and the global shortcut keep working (⌘Q and Quit Badger still save and quit), and the menu-bar icon is a monochrome template image. Full-screen close, the real Dock and notification clicks and the icon in a live menu bar are not verified by hand yet; see `docs/architecture.md`, Menu bar and global shortcut
 - Note frontmatter — Obsidian-style YAML frontmatter at the top of a markdown note is recognised everywhere (muted source in the editor, a muted block in the read view, dropped from Copy as HTML, the list excerpt and embeddings); `tags:` values are real tags (indexed, renamed with customers and projects) and `aliases:` values resolve wikilinks and backlinks; no new dependencies; see `docs/architecture.md`, Frontmatter

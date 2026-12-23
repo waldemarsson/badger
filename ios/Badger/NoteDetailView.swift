@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// One note, pushed over the tab bar (DESIGN-CONTRACT §3 "Note reader" / "Note editor"): title,
-/// toolbar `Edit`/`Done` (Markdown) and `⋯` kind switch, then the Read view or a plain `TextEditor`.
+/// toolbar `Edit`/`Done` (Markdown) and `⋯` kind switch, then the Read view or the source editor (`MarkdownEditor`).
 /// Edits save after a pause and right away on Back, `Done`, another note or the app leaving the
 /// foreground.
 struct NoteDetailView: View {
@@ -239,7 +239,9 @@ private struct NoteEditorScreen: View {
                     text: $editor.text, error: editor.errorMessage ?? editor.jsonError?.message, prefix: "note")
             }
         case (.markdown, .edit):
-            MarkdownEditor(text: $editor.text, identifier: "note.editor")
+            MarkdownEditor(
+                text: $editor.text, linkTargets: editor.linkTargets, today: { editor.today },
+                identifier: "note.editor")
         case (.markdown, .read):
             NoteReaderView(
                 document: editor.document, backlinks: editor.backlinks, linkedTasks: editor.linkedTasks,
@@ -350,73 +352,6 @@ private struct NoteEditorScreen: View {
 }
 
 // MARK: Editors
-
-/// Markdown source in a plain `TextEditor` with the keyboard accessory bar: `- [ ]`, `#`, `[[`,
-/// a code fence, bold and hide keyboard.
-struct MarkdownEditor: View {
-    @Binding var text: String
-    let identifier: String
-    @State private var selection: TextSelection?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        TextEditor(text: $text, selection: $selection)
-            .font(.theme.body)
-            .foregroundStyle(Color.theme.ink)
-            .scrollContentBackground(.hidden)
-            .background(Color.theme.bg)
-            .focused($focused)
-            .padding(.horizontal, Spacing.rowX - 5)
-            .accessibilityIdentifier(identifier)
-            .toolbar {
-                // One item: separate items overflow into a More menu on a 402 pt wide iPhone.
-                ToolbarItem(placement: .keyboard) {
-                    if focused {
-                        HStack(spacing: 0) {
-                            key("- [ ]", label: "Checkbox", id: "checkbox") { insert("- [ ] ") }
-                            key("#", label: "Tag", id: "tag") { insert("#") }
-                            key("[[", label: "Wikilink", id: "wikilink") { wrap("[[", "]]") }
-                            key("{ }", label: "Code block", id: "code") { wrap("```\n", "\n```") }
-                            key("B", label: "Bold", id: "bold") { wrap("**", "**") }
-                            Spacer(minLength: Spacing.sm)
-                            Button {
-                                focused = false
-                            } label: {
-                                Image(systemName: "keyboard.chevron.compact.down").minimumHitTarget()
-                            }
-                            .accessibilityLabel("Hide keyboard")
-                            .accessibilityIdentifier("keyboard.hide")
-                        }
-                    }
-                }
-            }
-    }
-
-    private func key(_ title: String, label: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.theme.body.weight(title == "B" ? .bold : .regular).monospaced())
-                .padding(.horizontal, Spacing.xs)
-                .minimumHitTarget()
-        }
-        .accessibilityLabel(label)
-        .accessibilityIdentifier("keyboard.\(id)")
-    }
-
-    private func insert(_ snippet: String) { wrap(snippet, "") }
-
-    /// Puts `before` and `after` around the selection (or at the cursor; at the end without one).
-    private func wrap(_ before: String, _ after: String) {
-        var range = text.endIndex..<text.endIndex
-        if case .selection(let selected)? = selection?.indices, selected.upperBound <= text.endIndex {
-            range = selected
-        }
-        let inner = String(text[range])
-        text.replaceSubrange(range, with: before + inner + after)
-        let lower = text.index(range.lowerBound, offsetBy: before.count + inner.count, limitedBy: text.endIndex)
-        if let lower { selection = TextSelection(insertionPoint: lower) }
-    }
-}
 
 /// JSON source: a full-height plain monospace `TextEditor` on `codeBg` under the lint banner.
 struct JSONEditor: View {

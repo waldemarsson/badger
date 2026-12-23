@@ -156,6 +156,45 @@ final class VisualEvidenceUITests: ScreenshotUITestCase {
         empty.terminate()
     }
 
+    /// The note editor's keys at both ends of the bar, and its note, tag and `Create “…”` suggestions.
+    func testNoteEditorKeysAndSuggestionsInLightAndDark() {
+        for appearance in ["light", "dark"] {
+            let app = launchSample(extraArguments: ["-badger-appearance", appearance])
+            XCTAssertTrue(element(app, "screen.today").waitForExistence(timeout: 30))
+            open(app, tab: "notes")
+            app.buttons["quickAdd.button"].tap()
+            app.buttons["quickAdd.newNote"].tap()
+            let editor = textInput(app, "note.editor")
+            XCTAssertTrue(appears(editor))
+            editor.tap()
+            editor.typeText("Agenda for Thursday")
+            shot(app, "ac1-\(appearance)-bar-start")
+            for key in [
+                "checkbox", "tag", "wikilink", "code", "bold", "italic", "heading", "list", "quote", "calc", "date",
+                "hide",
+            ] {
+                let frame = app.buttons["keyboard.\(key)"].frame
+                XCTAssertGreaterThanOrEqual(min(frame.width, frame.height).rounded(), 44, "\(key) is too small")
+            }
+            app.buttons["keyboard.bold"].swipeLeft()
+            shot(app, "ac1-\(appearance)-bar-end")
+            app.buttons["keyboard.list"].swipeRight()
+
+            editor.typeText("\n[[We")
+            XCTAssertTrue(appears(app.buttons["suggestion.Weekly sync"]))
+            shot(app, "ac5-\(appearance)-notes")
+            editor.typeText("dnesday plan")
+            XCTAssertTrue(appears(app.buttons["suggestion.Create “Wednesday plan”"]))
+            shot(app, "ac6-\(appearance)-create")
+            app.buttons["suggestion.Create “Wednesday plan”"].tap()
+            editor.typeText("\n")
+            app.buttons["keyboard.tag"].tap()
+            XCTAssertTrue(appears(app.buttons["suggestion.#meeting"]))
+            shot(app, "ac7-\(appearance)-tags")
+            app.terminate()
+        }
+    }
+
     /// Light: the reminders strip expanded, a task detail at 10 of 10 reminders, presets counted
     /// from an unsaved due date, and the Undo toast.
     func testStatesInLight() {

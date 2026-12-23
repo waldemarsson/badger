@@ -237,6 +237,15 @@ public enum TaskLists {
         return "\(dayNames[date.isoWeekday - 1]) \(date.day) \(monthNames[date.month - 1])\(year)"
     }
 
+    /// The due date in quick add's preview: `Today`, `Tomorrow · 09:00` or `Fri 13 Nov · 10:15`.
+    /// `fallback` replaces the day when it wasn't typed or picked.
+    public static func previewDue(_ day: String, time: String?, fallback: String?, now: LocalDateTime) -> String {
+        let tomorrow = now.date.adding(days: 1).description
+        let dated = day == now.date.description ? "Today" : day == tomorrow ? "Tomorrow" : formatDay(day, now: now)
+        let label = fallback ?? dated
+        return time.map { "\(label) · \($0)" } ?? label
+    }
+
     /// `Today 09:00`, `Tomorrow 09:00`, `Yesterday 09:00` or `Fri 27 Nov 10:00`.
     public static func formatWhen(_ stamp: String, now: LocalDateTime) -> String {
         let day = String(stamp.prefix(10))

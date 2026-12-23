@@ -49,9 +49,11 @@ final class TasksUITests: LocalUITestCase {
 
         let add = app.textFields["tasks.addField"]
         add.tap()
-        add.typeText("Standup tomorrow at 9")
+        add.typeText("Standup")
         let hint = app.staticTexts["tasks.addHint"]
         XCTAssertTrue(appears(hint), "NLP live preview missing")
+        XCTAssertTrue(wait(forLabel: hint, contains: "No due date"), hint.label)
+        add.typeText(" tomorrow at 9")
         XCTAssertTrue(wait(forLabel: hint, contains: "Tomorrow · 09:00"), hint.label)
         XCTAssertTrue(hint.label.contains("Reminder at due time"), hint.label)
         add.typeText("\n")

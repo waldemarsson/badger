@@ -212,6 +212,13 @@ struct TaskListsTests {
         #expect(TaskLists.completionMessage(title: "x", after: task(1, done: true), now: now) == "Completed “x”")
     }
 
+    @Test func previewDue() {
+        #expect(TaskLists.previewDue("2026-11-11", time: "14:00", fallback: nil, now: now) == "Today · 14:00")
+        #expect(TaskLists.previewDue("2026-11-12", time: "09:00", fallback: nil, now: now) == "Tomorrow · 09:00")
+        #expect(TaskLists.previewDue("2026-11-15", time: nil, fallback: nil, now: now) == "Sun 15 Nov")
+        #expect(TaskLists.previewDue("2026-11-11", time: nil, fallback: "Due today", now: now) == "Due today")
+    }
+
     @Test func reminderPresets() {
         var t = task(1, due: "2026-11-12", time: "14:00")
         t.reminders = [ReminderItem(id: 1, taskId: 1, offsetMinutes: 15)]

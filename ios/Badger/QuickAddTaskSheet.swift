@@ -46,8 +46,8 @@ struct QuickAddPreview: View {
 
     @ViewBuilder private var dueChip: some View {
         if let dueDate {
-            let dayText = Self.dayLabel(dueDate, now: now, matchedPhrase: matchedPhrase, fallbackLabel: fallbackLabel)
-            let label = dueTime.map { "\(dayText) · \($0)" } ?? dayText
+            let label = TaskLists.previewDue(
+                dueDate, time: dueTime, fallback: matchedPhrase ? nil : fallbackLabel, now: now)
             HStack(spacing: 4) {
                 Image(systemName: dueTime == nil ? "calendar" : "clock")
                 Text(label)
@@ -62,15 +62,6 @@ struct QuickAddPreview: View {
             .foregroundStyle(Color.theme.ink2)
             .lineLimit(1)
         }
-    }
-
-    private static func dayLabel(
-        _ dueDate: String, now: LocalDateTime, matchedPhrase: Bool, fallbackLabel: String
-    ) -> String {
-        if !matchedPhrase { return fallbackLabel }
-        if dueDate == now.date.description { return "Today" }
-        if dueDate == now.date.adding(days: 1).description { return "Tomorrow" }
-        return TaskLists.formatDay(dueDate, now: now)
     }
 }
 

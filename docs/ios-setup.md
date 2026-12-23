@@ -9,8 +9,8 @@ ios/
   Badger.xcodeproj/          committed project; folders are synchronized, so new files need no project edit
   Badger/                    app target: thin SwiftUI shell, Info.plist, entitlements, privacy manifest, icon
   BadgerTests/               hosted unit tests: bundle metadata that App Store Connect checks
-  BadgerUITests/             XCUITests: smoke (PR CI) and opt-in screenshots
-  TestPlans/                 BadgerUnit, BadgerCI, BadgerScreenshots
+  BadgerUITests/             XCUITests: smoke (PR CI), journeys per screen (main) and opt-in screenshots
+  TestPlans/                 BadgerUnit, BadgerCI, BadgerFull, BadgerScreenshots
   Packages/BadgerCore/       logic and view models; tested with `swift test`, no simulator
   ci_scripts/                Xcode Cloud hooks
   scripts/                   CI helpers
@@ -30,13 +30,25 @@ Run from the repo root. Put a test in the lowest tier that can catch the bug.
 | 1. CloudKit records and sync transport | `cd shared/BadgerCloudKit && TZ=Pacific/Auckland swift test` | no |
 | 2. Unit (bundle metadata) | `xcodebuild test -project ios/Badger.xcodeproj -scheme Badger -testPlan BadgerUnit -destination "platform=iOS Simulator,id=<UDID>"` | yes |
 | 3. PR CI: unit + UI smoke | same, with `-testPlan BadgerCI -parallel-testing-enabled NO` | yes |
-| 4. Screenshots (on demand) | same, with `-testPlan BadgerScreenshots`, then `xcrun xcresulttool export attachments --path <bundle>.xcresult --output-path <dir>` | yes |
+| 4. Full: unit + all UI journeys (CI on `main`) | same, with `-testPlan BadgerFull -parallel-testing-enabled NO`; add `-only-testing:BadgerUITests/<class>` for one screen | yes |
+| 5. Screenshots (on demand) | same, with `-testPlan BadgerScreenshots`, then `xcrun xcresulttool export attachments --path <bundle>.xcresult --output-path <dir>` | yes |
 
 Create your own simulator rather than using whichever one is booted: `xcrun simctl create badger-test "iPhone 17"` prints the UDID; `xcrun simctl delete <UDID>` when done. `swift-format` reads the repo-root `.swift-format`; `xcrun swift-format format -i -r ios/` fixes most findings.
 
 ### Why tests go into `BadgerCore` first
 
-Every XCUITest is a cold app launch on a simulator: seconds each, and slow and flaky on CI runners. Logic in `BadgerCore` is tested by `swift test` in about two seconds with no simulator. So the app target stays a thin shell, view models and parsing live in the package, and UI tests only prove journeys that cross screens. PR CI runs `BadgerCI`; screenshots for PR evidence come from `BadgerScreenshots`, which CI never runs.
+Every XCUITest is a cold app launch on a simulator: seconds each, and slow and flaky on CI runners. Logic in `BadgerCore` is tested by `swift test` in about two seconds with no simulator. So the app target stays a thin shell, view models and parsing live in the package, and UI tests only prove journeys that cross screens.
+
+### What CI runs
+
+`.github/workflows/ios.yml` has two tiers. Both run lint, the package tests and the unit tests first.
+
+- **A PR** runs `BadgerCI`: a UI smoke of at most 3 tests and 4 launches. The app launches, every tab opens, one item is added, edited and survives a relaunch, and the store-error recovery screen appears.
+- **A push to `main`** runs `BadgerFull`: every UI journey. Start it by hand with `gh workflow run ios.yml --ref <branch>`. A newer push doesn't cancel it, and a red run is a failed GitHub run; nothing else reports it.
+
+Because a PR doesn't run the journeys, run the ones your change can affect locally first; [`ios/AGENTS.md`](../ios/AGENTS.md) lists which journeys belong to which screens, and where a new test goes. A change to Markdown under `ios/` alone starts no iOS job.
+
+A UI test that failed, or never finished because the test runner restarted, runs once more (`ios/scripts/ci-test.sh`). The job summary names it, and the results are uploaded even when the job ends green. Screenshots for PR evidence come from `BadgerScreenshots`, which CI never runs.
 
 ## One-time owner setup
 

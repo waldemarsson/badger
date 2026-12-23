@@ -8,9 +8,12 @@ The iPhone app lives under `ios/`; layout, test tiers, and owner setup are in `d
 xcrun swift-format lint --strict -r ios/ shared/
 (cd ios/Packages/BadgerCore && TZ=Pacific/Auckland swift test)
 ios/scripts/test-ci-post-clone.sh
+ios/scripts/test-ci-post-xcodebuild.sh
 xcodebuild test -project ios/Badger.xcodeproj -scheme Badger -testPlan BadgerCI \
   -destination "platform=iOS Simulator,id=<UDID>" -parallel-testing-enabled NO
 ```
+
+Then the UI journeys your change can affect (table below).
 
 ## Testing pyramid
 
@@ -18,8 +21,29 @@ Put each test in the lowest tier that can catch the bug:
 
 1. **`BadgerCore` (`swift test`, no simulator):** all logic, parsing and view models. Keep the app target a thin shell so this tier stays the biggest.
 2. **`BadgerTests` (`BadgerUnit` plan):** only what needs the built app bundle, such as `BundleMetadataTests`.
-3. **`BadgerUITests` smoke (`BadgerCI` plan, every PR):** journeys across screens, not one test per view or per copy variant. Every test is a cold launch (~5–20 s on CI): add one only when no lower tier can catch the bug, and extend an existing journey before adding a class. Never assert absence with `waitForExistence(timeout:)` (it burns the whole timeout); check `exists` after the screen is known to be loaded.
-4. **Screenshots (`BadgerScreenshots` plan, on demand):** subclass `ScreenshotUITestCase`; it skips itself unless the plan sets `BADGER_SCREENSHOT_RUN=1`, and `BadgerCI` also lists screenshot classes in `skippedTests`. Never put PR-evidence screenshots in smoke tests.
+3. **UI smoke (`SmokeUITests`, `BadgerCI` plan, every PR):** only what no lower tier can catch: the app launches, every tab opens, one item is added, edited and survives a relaunch, and the recovery screen appears. Budget: at most 3 tests and 4 launches. It is full enough: a new check goes into tier 1, or into a journey.
+4. **UI journeys (`BadgerFull` plan, every push to `main` and on manual start):** the other `*UITests` classes, one per screen (table below). They cover wiring across screens, not copy, formatting or rules (those are tier 1). Extend the test of that screen before adding one: each is a cold launch. Split a test that takes over 2 min on CI (180 s is the limit), so one failure doesn't hide the rest.
+5. **Screenshots (`BadgerScreenshots` plan, on demand):** subclass `ScreenshotUITestCase`; it skips itself unless the plan sets `BADGER_SCREENSHOT_RUN=1`, and `BadgerFull` also lists screenshot classes in `skippedTests`. Never put PR-evidence screenshots in the other tiers.
+
+PR CI does not run the journeys, so run the ones your change can affect before handing off, with `-testPlan BadgerFull -only-testing:BadgerUITests/<class>`:
+
+| Changed | Run |
+| --- | --- |
+| Today, handovers | `TodayUITests` |
+| Tasks, task rows, task sheet, quick add | `TasksUITests`, `TodayUITests` |
+| Notes, reader, editor, calc, note tasks | `NotesUITests` |
+| Search, tags | `SearchUITests`, `NotesUITests/testEditView` |
+| Settings, sync status | `SettingsUITests` |
+| Notification taps, `RootView`, navigation | `DeepLinkUITests`, `SmokeUITests` |
+| Shared components, theme, store, `UITestSupport` | all of `BadgerFull` |
+
+`ios/scripts/ci-test.sh` runs each UI test that failed or never finished once more; the job summary names it. A test that keeps showing up there needs fixing, not a longer timeout.
+
+### Writing UI tests
+
+- Wait with `appears`, `waitFor` and `waitForAbsence`: they look at once, while XCTest's own waits sleep a second first. Never assert absence with `waitForExistence(timeout:)` (it burns the whole timeout); check `exists` after the screen is known to be loaded.
+- Use typed queries (`app.buttons[…]`); `descendants(matching: .any)` can take 20 s on the CI runner.
+- Find tabs with `open(_:tab:)` or `tab(_:_:)`, by label: on some launches SwiftUI leaves the tabs' identifiers out.
 
 ## Debug launch arguments
 

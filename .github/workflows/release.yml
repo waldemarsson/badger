@@ -138,6 +138,27 @@ jobs:
             '{bundle: {macOS: {signingIdentity: $id, entitlements: $ent, files: {"embedded.provisionprofile": $profile}}}}' \
             > "$RUNNER_TEMP/signing.conf.json"
 
+      # Read the annotated tag message (if any) so both the GitHub Release body
+      # and the updater's latest.json `notes` field carry the release notes.
+      - name: Read release notes from tag
+        id: notes
+        run: |
+          notes=""
+          if [[ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME" 2>/dev/null || true)" == "tag" ]]; then
+            notes=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | awk '
+              NF { if (!started) { started = 1 } else { while (blanks > 0) { print ""; blanks-- } } print; next }
+              started { blanks++ }
+            ')
+          fi
+          delimiter="EOF_$(openssl rand -hex 12)"
+          {
+            echo "body<<${delimiter}"
+            if [[ -n "$notes" ]]; then
+              printf '%s\n' "$notes"
+            fi
+            echo "${delimiter}"
+          } >> "$GITHUB_OUTPUT"
+
       # Also signs the updater bundle (Badger.app.tar.gz + .sig) and uploads latest.json,
       # whose version comes from tauri.conf.json.
       - name: Build and release .dmg
@@ -152,6 +173,7 @@ jobs:
           args: --target aarch64-apple-darwin --config ${{ runner.temp }}/signing.conf.json
           tagName: ${{ github.ref_name }}
           releaseName: Badger ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
 

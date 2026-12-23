@@ -287,4 +287,40 @@ import Testing
         let tooLong = TimePhrases.planQuickAdd(String(repeating: "a", count: 501), now: Self.sun)
         #expect(tooLong.validationError == "Title is too long (max 500 characters)")
     }
+
+    @Test func keepingAPhraseQuotesItAndPutsTheCursorBehindTheQuote() throws {
+        // The emoji is two UTF-16 units, which is what a text field counts.
+        let input = "🎉 fix version 10.15 fredag"
+        let plan = TimePhrases.planQuickAdd(input, now: Self.sun)
+        #expect(plan.phrases.map(\.text) == ["10.15", "fredag"])
+        let phrase = try #require(plan.phrases.first)
+        #expect(phrase.range == 15..<20)
+        #expect(phrase.keepActionName == "Keep “10.15” as text")
+
+        let kept = phrase.keeping(in: input)
+        #expect(kept == "🎉 fix version \"10.15\" fredag")
+        #expect(phrase.cursorAfterKeeping == 22)
+        let after = TimePhrases.planQuickAdd(kept, now: Self.sun)
+        #expect(after.phrases.map(\.text) == ["fredag"])
+        #expect(after.title == "🎉 fix version 10.15")
+        #expect(after.dueTime == nil)
+    }
+
+    @Test func quotingEveryPhraseLeavesTheDefaultDueDate() throws {
+        let fallback = try #require(LocalDate("2026-11-20"))
+        let plan = TimePhrases.planQuickAdd("call \"tomorrow\" \"15.00\"", now: Self.sun, fallbackDueDate: fallback)
+        #expect(plan.dueDate == "2026-11-20")
+        #expect(plan.dueTime == nil)
+        #expect(!plan.matchedPhrase)
+        #expect(plan.phrases.isEmpty)
+        #expect(plan.title == "call tomorrow 15.00")
+    }
+
+    @Test(arguments: [
+        "x in 9223372036854775807 h", "x in 9223372036854775807 weeks", "x om 99999999999999 dagar",
+        "x in 9223372036854775807min",
+    ])
+    func absurdCountsStayText(_ input: String) {
+        #expect(TimePhrases.parseReminder(input, now: Self.sun) == .noTime(text: input))
+    }
 }

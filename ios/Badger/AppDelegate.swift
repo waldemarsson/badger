@@ -57,9 +57,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return [.banner, .list, .sound, .badge]
     }
 
-    /// Tapping a reminder opens the task; buttons and swipe-to-dismiss update the store and sync.
+    /// Tapping a reminder opens the task, a daily notification Today; buttons and swipe-to-dismiss
+    /// update the store and sync.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if let daily = (info[NotificationScheduler.dailyKey] as? String).flatMap(DailyNotification.init) {
+            guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+            await openStore()
+            store.requestOpen(daily)
+            return
+        }
         guard let task = info[NotificationScheduler.taskKey] as? String else { return }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             await openStore()

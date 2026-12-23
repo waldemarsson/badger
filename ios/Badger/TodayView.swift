@@ -14,6 +14,14 @@ struct TodayView: View {
     @State private var savedHandover: (date: String, result: Result<Note, BadgerError>)?
 
     var body: some View {
+        ScrollViewReader { proxy in
+            screen.onChange(of: nav.todayHandoverRequests) {
+                proxy.scrollTo(TodayHandoverEditor.rowId, anchor: .top)
+            }
+        }
+    }
+
+    private var screen: some View {
         NavigationStack {
             List {
                 reminderStrip
@@ -267,6 +275,7 @@ private struct HandoverLine: View {
 /// Today's handover, saved as you type (and on leaving the field, the tab or the app). Clearing
 /// it deletes it. An edit that runs past midnight is saved to the day it was started on.
 private struct TodayHandoverEditor: View {
+    static let rowId = "todayHandover"
     let today: TodayViewModel
     @State private var draft = ""
     @State private var draftDate = ""
@@ -289,6 +298,7 @@ private struct TodayHandoverEditor: View {
                             focused ? Color.theme.accent : Color.theme.controlBorder, lineWidth: focused ? 1.5 : 1)
                 )
                 .flatRow(top: Spacing.xs, bottom: Spacing.md, separator: false)
+                .id(Self.rowId)
         } header: {
             SectionHeader(title: "Today's handover", tone: .muted)
         }

@@ -30,15 +30,19 @@ struct RootView: View {
             .task {
                 await open()
                 #if DEBUG
-                    if !appliedLaunchDeepLink, let title = AppLaunchConfig.current.openTaskTitle {
+                    if !appliedLaunchDeepLink {
                         appliedLaunchDeepLink = true
-                        store.requestOpenTask(title: title)
+                        if let title = AppLaunchConfig.current.openTaskTitle { store.requestOpenTask(title: title) }
+                        if let daily = AppLaunchConfig.current.openDaily { store.requestOpen(daily) }
                     }
                 #endif
                 await store.syncNow()
             }
             .task(id: pendingTaskTrigger) {
                 await handlePendingTask()
+            }
+            .task(id: pendingDailyTrigger) {
+                await handlePendingDaily()
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -149,6 +153,28 @@ struct RootView: View {
         let taskId: Int64?
     }
 
+    private var pendingDailyTrigger: PendingDailyTrigger {
+        PendingDailyTrigger(isReady: store.phase == .ready && tabsAppeared, daily: store.pendingDaily)
+    }
+
+    /// Shows Today (closing any open sheet), and for the handover reminder today's handover.
+    private func handlePendingDaily() async {
+        guard store.phase == .ready, tabsAppeared, let daily = store.pendingDaily else { return }
+        await store.flushEdits()
+        nav.sheet = nil
+        nav.selection = .today
+        // As for a task: let the tab settle, or the scroll is dropped.
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled, store.pendingDaily == daily else { return }
+        store.consumePendingDaily()
+        if daily == .handoverReminder { nav.todayHandoverRequests += 1 }
+    }
+
+    private struct PendingDailyTrigger: Equatable {
+        let isReady: Bool
+        let daily: DailyNotification?
+    }
+
     private func showAllTasks() {
         store.tasks?.scope = .all
         nav.selection = .tasks
@@ -200,6 +226,8 @@ final class AppNavigator {
     var notesPath: [NoteRoute] = []
     var searchPath: [NoteRoute] = []
     var sheet: RootSheet?
+    /// Incremented to make Today scroll to today's handover.
+    var todayHandoverRequests = 0
 
     /// Opens the task detail sheet at the root level.
     func openTask(id: Int64) {

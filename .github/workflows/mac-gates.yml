@@ -7,7 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  # The AGENTS.md gates. Shared by mac.yml (PRs/main) and release.yml (v* tags).
+  # The AGENTS.md gates that need macOS; linux-gates.yml has the rest. Shared by mac.yml (PRs/main)
+  # and release.yml (v* tags).
   gates:
     runs-on: xcode-27
     timeout-minutes: 30
@@ -26,15 +27,6 @@ jobs:
           fi
           xcodebuild -version
 
-      # Installed apps only accept updates signed by the key behind this pubkey; the
-      # placeholder verifies nothing, so never ship it.
-      - name: Check updater public key is set
-        run: |
-          if jq -e '.plugins.updater.pubkey | test("^REPLACE_")' src-tauri/tauri.conf.json > /dev/null; then
-            echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is still the placeholder"
-            exit 1
-          fi
-
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -51,7 +43,7 @@ jobs:
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
-          components: clippy, rustfmt
+          components: clippy
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -63,26 +55,15 @@ jobs:
           key: ort-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: ort-${{ runner.os }}-
 
-      - name: cargo fmt
-        run: cargo fmt --check
-
       - name: cargo clippy
         run: cargo clippy --all -- -D warnings
 
       - name: cargo test
         run: cargo test
 
-      - name: npm run check
-        run: npm run check
-
-      - name: npm run lint
-        run: npm run lint
-
-      - name: Frontend unit tests
-        run: node --test tests/*.mjs
-
-      - name: Release script tests
-        run: /usr/bin/python3 -m unittest discover -s scripts -v
+      # On stock macOS Python and openssl, which release.yml runs the script with.
+      - name: Signing profile script tests
+        run: /usr/bin/python3 -m unittest scripts/test_verify_signing_profile.py -v
 
       - name: Test BadgerCloudKit
         working-directory: shared/BadgerCloudKit

@@ -8,12 +8,17 @@ permissions:
   contents: read
 
 jobs:
-  # The AGENTS.md gates. A tag publishes nothing unless they all pass.
-  gates:
+  # The AGENTS.md gates. A tag publishes nothing unless both pass.
+  linux-gates:
+    uses: ./.github/workflows/linux-gates.yml
+
+  mac-gates:
     uses: ./.github/workflows/mac-gates.yml
 
+  # No `if:` here: the default needs every gate to succeed, so one that never got a runner
+  # (result `abandoned`) blocks the release too.
   release-macos:
-    needs: gates
+    needs: [linux-gates, mac-gates]
     runs-on: xcode-27
     permissions:
       contents: write

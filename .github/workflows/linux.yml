@@ -1,0 +1,102 @@
+name: Linux
+
+# The Mac app's checks that need no Mac: frontend, cargo fmt, scripts and dependency audits.
+# mac.yml has the rest. A separate workflow, so frontend-only changes never start mac.yml. The push
+# run catches breakage from two PRs that each passed alone.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package*.json'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'clippy.toml'
+      - 'deny.toml'
+      - 'eslint.config.js'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - 'tailwind.config.js'
+      - 'postcss.config.cjs'
+      - '.github/workflows/linux.yml'
+      - '.github/workflows/linux-gates.yml'
+      - '.github/workflows/mac.yml'
+      - '.github/workflows/mac-gates.yml'
+      - '.github/workflows/release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'package*.json'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'clippy.toml'
+      - 'deny.toml'
+      - 'eslint.config.js'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - 'tailwind.config.js'
+      - 'postcss.config.cjs'
+      - '.github/workflows/linux.yml'
+      - '.github/workflows/linux-gates.yml'
+      - '.github/workflows/mac.yml'
+      - '.github/workflows/mac-gates.yml'
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    uses: ./.github/workflows/linux-gates.yml
+
+  # Warning-only dependency audits that never fail PRs. Not in linux-gates.yml: v* tags skip them.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node
+        continue-on-error: true
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install cargo-deny
+        continue-on-error: true
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-deny@0.22.3
+
+      - name: cargo deny
+        run: |
+          if ! command -v cargo-deny > /dev/null 2>&1; then
+            echo "::warning title=cargo deny::cargo-deny could not be installed; see the Install cargo-deny step log"
+            exit 0
+          fi
+          if ! cargo deny check; then
+            echo "::warning title=cargo deny::cargo deny check reported findings or failed to run (see job log)"
+          fi
+
+      - name: npm audit
+        run: |
+          if ! command -v npm > /dev/null 2>&1; then
+            echo "::warning title=npm audit::npm is unavailable; see the Setup Node step log"
+            exit 0
+          fi
+          if ! npm audit --omit=dev; then
+            echo "::warning title=npm audit::npm audit --omit=dev reported findings or failed to run (see job log)"
+          fi

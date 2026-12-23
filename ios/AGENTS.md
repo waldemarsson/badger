@@ -42,7 +42,8 @@ PR CI does not run the journeys, so run the ones your change can affect before h
 ### Writing UI tests
 
 - Wait with `appears`, `waitFor` and `waitForAbsence`: they look at once, while XCTest's own waits sleep a second first. Never assert absence with `waitForExistence(timeout:)` (it burns the whole timeout); check `exists` after the screen is known to be loaded.
-- Use typed queries (`app.buttons[…]`); `descendants(matching: .any)` can take 20 s on the CI runner.
+- Use typed queries (`app.buttons[…]`); `descendants(matching: .any)` reads every element, and is slow on the CI runner.
+- Launch through `LocalUITestCase.launch`. It keeps the app's log off stderr (`OS_ACTIVITY_DT_MODE`); without that, XCTest's own logging can hang a query for up to two minutes on CI.
 - Find tabs with `open(_:tab:)` or `tab(_:_:)`, by label: on some launches SwiftUI leaves the tabs' identifiers out.
 
 ## Debug launch arguments

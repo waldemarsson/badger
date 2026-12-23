@@ -31,6 +31,10 @@ class LocalUITestCase: XCTestCase {
         app.launchArguments += extraArguments
         // The test plans' TZ reaches the test runner, not the app: dates must match `now`'s day.
         app.launchEnvironment["TZ"] = "Pacific/Auckland"
+        // XCTest answers element queries on the app's main thread and logs every attribute it reads.
+        // xcodebuild has the app copy its log to stderr (tens of MB per run), and on a busy CI runner
+        // that write blocked, so single queries hung for up to two minutes. The log itself is kept.
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         app.launch()
         return app
     }

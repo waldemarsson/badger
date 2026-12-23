@@ -16,3 +16,5 @@ test('plural pluralises everything except one', () => {
 	assert.equal(plural(1, 'project'), '1 project');
 	assert.equal(plural(2, 'customer'), '2 customers');
 });
+
+// AC2 probe

@@ -88,7 +88,6 @@ struct QuickAddTaskSheet: View {
     /// `nil` = follow NLP, `.some(nil)` = explicitly cleared, `.some(.some(t))` = picked `t`.
     @State private var dueTimeOverride: TimeOfDay??
     @State private var errorMessage: String?
-    @FocusState private var titleFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -99,12 +98,9 @@ struct QuickAddTaskSheet: View {
                 }
                 Section {
                     VStack(alignment: .leading, spacing: Spacing.sm) {
-                        TextField("Add a task (e.g. Call Martin on Sunday)", text: $rawTitle)
-                            .font(.theme.body)
-                            .focused($titleFocused)
-                            .submitLabel(.done)
-                            .onSubmit(save)
-                            .accessibilityIdentifier("quickAdd.task.title")
+                        PhraseField(
+                            placeholder: "Add a task (e.g. Call Martin on Sunday)", text: $rawTitle, now: tasks.now,
+                            identifier: "quickAdd.task.title", focusOnAppear: true, onSubmit: save)
                         preview
                     }
                     .flatRow(top: Spacing.xs, bottom: Spacing.sm)
@@ -164,7 +160,6 @@ struct QuickAddTaskSheet: View {
                         .accessibilityIdentifier("quickAdd.task.save")
                 }
             }
-            .onAppear { titleFocused = true }
             .onChange(of: rawTitle) { _, _ in errorMessage = nil }
         }
         .presentationDetents([.medium, .large])

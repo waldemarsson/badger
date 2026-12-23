@@ -11,7 +11,7 @@ struct TasksView: View {
     @State private var newTitle = ""
     @State private var quickAddError: String?
     @State private var showCompleted = false
-    @FocusState private var addFocused: Bool
+    @State private var addFocused = false
 
     var body: some View {
         NavigationStack {
@@ -127,12 +127,9 @@ struct TasksView: View {
                 Image(systemName: "plus")
                     .foregroundStyle(addFocused ? Color.theme.accent : Color.theme.ink3)
                     .accessibilityHidden(true)
-                TextField("Add a task", text: $newTitle)
-                    .font(.theme.body)
-                    .focused($addFocused)
-                    .submitLabel(.done)
-                    .onSubmit(add)
-                    .accessibilityIdentifier("tasks.addField")
+                PhraseField(
+                    placeholder: "Add a task", text: $newTitle, now: tasks.now, identifier: "tasks.addField",
+                    onFocusChange: { addFocused = $0 }, onSubmit: add)
             }
             .padding(.horizontal, Spacing.md)
             .frame(minHeight: HitTarget.minimum)

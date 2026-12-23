@@ -1426,7 +1426,9 @@
 
   /* Recolors the input's dark glyphs sky (light glyphs in dark mode) and leaves the
      background, caret position and selection to the input itself. */
+  /* Never past the wrapper's background: blending with nothing paints the mark solid. */
   .task-phrases-ink {
+    @apply inset-x-0 px-0;
     mix-blend-mode: lighten;
   }
 

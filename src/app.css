@@ -1284,6 +1284,15 @@
     margin-top: 0;
   }
 
+  /* Over the base `p` color, which would mute the text and gray the title in dark. */
+  .note-prose .callout p {
+    color: inherit;
+  }
+
+  .note-prose .callout p.callout-title {
+    color: var(--callout-fg);
+  }
+
   .note-prose .callout-title strong {
     color: inherit;
   }

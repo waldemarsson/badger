@@ -116,10 +116,11 @@ const editorTheme = EditorView.theme({
 		borderLeft: '3px solid var(--callout-accent)',
 		backgroundColor: 'var(--callout-bg)',
 		margin: '0 2rem',
-		paddingLeft: '0.9rem'
+		paddingLeft: '0.9rem',
+		borderRadius: '0'
 	},
-	'.cm-md-callout-first': { paddingTop: '0.5rem', borderTopRightRadius: '0.5rem' },
-	'.cm-md-callout-last': { paddingBottom: '0.5rem', borderBottomRightRadius: '0.5rem' },
+	'.cm-md-quote.cm-md-callout.cm-md-callout-first': { paddingTop: '0.5rem', borderTopRightRadius: '0.5rem' },
+	'.cm-md-quote.cm-md-callout.cm-md-callout-last': { paddingBottom: '0.5rem', borderBottomRightRadius: '0.5rem' },
 	// Also reaches the quote highlighting's spans, through --note-quote-fg.
 	'.cm-md-callout-title': {
 		'--note-quote-fg': 'var(--callout-fg)',
@@ -128,6 +129,8 @@ const editorTheme = EditorView.theme({
 		fontWeight: '600'
 	},
 	'.cm-md-callout-title .cm-md-strong': { color: 'inherit' },
+	// Links and tags keep their own color, as in the read view (quote highlighting would take it).
+	'.cm-md-callout :is(.cm-md-link, .note-tag, .note-wikilink) span': { color: 'inherit' },
 	'.cm-md-hr': {
 		display: 'inline-block',
 		width: '100%',

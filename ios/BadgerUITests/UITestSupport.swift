@@ -19,11 +19,14 @@ class LocalUITestCase: XCTestCase {
     /// Wednesday 11 November 2026, 10:00 in Auckland: the clock every seeded launch runs on.
     static let now = "2026-11-11T10:00:00+13:00"
 
-    /// - Parameter sync: keep iCloud Sync available, to show the simulator's real (no account) state.
-    func launch(extraArguments: [String] = [], sync: Bool = false) -> XCUIApplication {
+    /// - Parameters:
+    ///   - sync: keep iCloud Sync available, to show the simulator's real (no account) state.
+    ///   - reset: `false` keeps what an earlier launch saved.
+    func launch(extraArguments: [String] = [], sync: Bool = false, reset: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         // Debug-only: no animations, no sync (test simulators have no iCloud account), clean store.
-        app.launchArguments += ["-badger-ui-test", "-badger-reset-store"]
+        app.launchArguments.append("-badger-ui-test")
+        if reset { app.launchArguments.append("-badger-reset-store") }
         if !sync { app.launchArguments.append("-badger-disable-sync") }
         app.launchArguments += extraArguments
         // The test plans' TZ reaches the test runner, not the app: dates must match `now`'s day.
@@ -157,6 +160,37 @@ class LocalUITestCase: XCTestCase {
         XCTAssertTrue(appears(element(app, "screen.\(name)")), "no \(name) content")
     }
 
+    /// A tree row (a `NavigationLink` note or a folder button).
+    func row(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.buttons[identifier]
+    }
+
+    /// Long-presses `row` and picks `item` from its context menu.
+    func menu(_ app: XCUIApplication, _ row: XCUIElement, _ item: String) {
+        row.press(forDuration: 1.2)
+        let button = app.buttons[item].firstMatch
+        XCTAssertTrue(appears(button), "no \(item) in the context menu")
+        button.tap()
+    }
+
+    /// A short right drag on a list row to reveal its leading swipe action without triggering full swipe.
+    func revealLeadingSwipe(_ row: XCUIElement) {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)))
+    }
+
+    func wait(for element: XCUIElement, contains text: String) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", text), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: Self.patience) == .completed
+    }
+
+    func wait(forLabel element: XCUIElement, contains text: String) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)
+        return XCTWaiter().wait(for: [expectation], timeout: Self.patience) == .completed
+    }
+
     /// The pushed screen's back button.
     func goBack(_ app: XCUIApplication) {
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -165,7 +199,7 @@ class LocalUITestCase: XCTestCase {
 
 /// Base class for opt-in screenshot suites. They run only under `BadgerScreenshots.xctestplan`,
 /// which sets `BADGER_SCREENSHOT_RUN=1`; anywhere else they skip themselves, so a new screenshot class
-/// that nobody adds to `BadgerCI`'s `skippedTests` still never runs in PR CI.
+/// that nobody adds to `BadgerFull`'s `skippedTests` still never runs in CI.
 @MainActor
 class ScreenshotUITestCase: LocalUITestCase {
     override func setUpWithError() throws {

@@ -28,7 +28,8 @@ jobs:
   # logic failure reports before the slow simulator build and boot.
   ios:
     runs-on: xcode-27
-    timeout-minutes: 30
+    # Usually 20-30 min, but a slow runner needs over 30: testTasksJourney alone takes 3-10 min.
+    timeout-minutes: 45
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true

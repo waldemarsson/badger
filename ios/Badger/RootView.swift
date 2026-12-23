@@ -20,7 +20,12 @@ struct RootView: View {
                 if let tasks = store.tasks {
                     switch sheet {
                     case .quickAdd(let draft):
-                        QuickAddTaskSheet(tasks: tasks, defaultDueDate: draft.defaultDueDate)
+                        QuickAddTaskSheet(
+                            tasks: tasks, defaultDueDate: draft.defaultDueDate, noteSyncId: draft.noteSyncId)
+                    case .linkTask(let noteSyncId):
+                        LinkTaskSheet(tasks: tasks, noteSyncId: noteSyncId) {
+                            nav.newTask(noteSyncId: noteSyncId)
+                        }
                     case .task(let id):
                         TaskDetailView(tasks: tasks, taskId: id)
                             .id(id)
@@ -193,20 +198,24 @@ struct RootView: View {
     }
 }
 
-/// Identifies a fresh Quick Add Task sheet presentation with its opening tab's default due date.
+/// Identifies a fresh Quick Add Task sheet presentation with its opening tab's default due date, or
+/// the note the task will link.
 struct QuickAddDraft: Identifiable, Equatable {
     let id = UUID()
-    let defaultDueDate: LocalDate?
+    var defaultDueDate: LocalDate?
+    var noteSyncId: String?
 }
 
 /// Unified root sheet so a notification tap replaces any open task or quick-add sheet cleanly.
 enum RootSheet: Identifiable, Equatable {
     case quickAdd(QuickAddDraft)
+    case linkTask(noteSyncId: String)
     case task(id: Int64)
 
     var id: String {
         switch self {
         case .quickAdd(let draft): "quickAdd-\(draft.id.uuidString)"
+        case .linkTask(let noteSyncId): "linkTask-\(noteSyncId)"
         case .task(let id): "task-\(id)"
         }
     }
@@ -232,6 +241,11 @@ final class AppNavigator {
     /// Opens the task detail sheet at the root level.
     func openTask(id: Int64) {
         sheet = .task(id: id)
+    }
+
+    /// Opens the New task sheet for a task linked to the note, without a default due date.
+    func newTask(noteSyncId: String) {
+        sheet = .quickAdd(QuickAddDraft(noteSyncId: noteSyncId))
     }
 
     /// Shows the note on the Notes tab (from a task or a handover).

@@ -33,7 +33,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 10. **iOS: evaluate ```` ```calc ```` blocks in the reader** · iOS · SWF-144: done, see Done (Note formulas).
 11. **iOS: editor toolbar + `#tag` / `[[wikilink]]` autocomplete** · iOS · Plan · SWF-133: done, see Done (iPhone note editor keys and suggestions).
-12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134
+12. **iOS: create or link a task from a note** · iOS · Chores · SWF-134: done, see Done (iPhone tasks from notes).
 13. **iOS: morning digest + end-of-day handover reminder** · iOS · SWF-135: done, see Done (iOS daily notifications).
 
 ## Wave 5: macOS QoL · SWF-130
@@ -83,6 +83,7 @@ Not planned; don't propose these again.
 
 ## Done
 
+- iPhone tasks from notes — a note's `⋯` menu has `New task…` (the New task sheet, with the new task linked to the note) and `Link a task…` (a searchable list of open tasks where a tap links, moves a link from another note, or unlinks); links sync through the existing `noteSyncId` field; no tasks from checkboxes or selected text, and one note per task; no new dependencies
 - iOS daily notifications — two opt-in local notifications in Settings › Notifications: a morning digest (every day, 08:30 by default: overdue and due-today counts, up to three task titles, a waiting handover; skipped when there is nothing) and a handover reminder (Monday to Friday, 16:45 by default, only while the day's handover is empty); scheduled seven days ahead, settings stay on the iPhone, no new dependencies; see `docs/architecture.md`, iPhone local notifications
 - iPhone note editor keys and suggestions — the bar above the keyboard scrolls sideways and has checkbox, `#`, `[[`, code block, bold, italic, heading, bullet list, quote, calc block and today's date, with hide keyboard fixed at the right; formatting keys toggle, and work on every selected line. Typing `[[` or `#` plus a character shows matching notes (and `Create “…”`) or tags in a row above the bar, ranked as on the Mac; customers, projects, issues and tasks are not offered; no new dependencies
 - Visible sync status — while iCloud Sync is on, a cloud icon in the Mac nav bar and in the iPhone's Today, Tasks and Notes toolbars shows synced, changes waiting, offline or needs attention, with the last sync, the waiting count and Sync now one click or tap away; see `docs/architecture.md`, iCloud Sync. Not verified: a real offline round trip, which needs signed builds and an iCloud account

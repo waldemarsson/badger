@@ -399,16 +399,18 @@ public final class SearchViewModel {
     static func matchingTasks(_ all: [TaskItem], query: String) -> [TaskItem] {
         let terms = terms(query)
         guard !terms.isEmpty, !terms.contains(where: { NoteLinksExtractor.tagTerm($0) != nil }) else { return [] }
-        return all.filter { task in
-            !task.done
-                && terms.allSatisfy { term in
-                    task.title.localizedCaseInsensitiveContains(term)
-                        || (task.notes?.localizedCaseInsensitiveContains(term) ?? false)
-                }
+        return all.filter { !$0.done && contains($0, terms) }
+    }
+
+    /// Whether the task's title or notes contain every term (case-insensitively).
+    static func contains(_ task: TaskItem, _ terms: [String]) -> Bool {
+        terms.allSatisfy { term in
+            task.title.localizedCaseInsensitiveContains(term)
+                || (task.notes?.localizedCaseInsensitiveContains(term) ?? false)
         }
     }
 
-    private static func terms(_ query: String) -> [String] {
+    static func terms(_ query: String) -> [String] {
         query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
     }
 }

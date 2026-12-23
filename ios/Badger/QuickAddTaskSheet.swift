@@ -74,11 +74,14 @@ struct QuickAddPreview: View {
     }
 }
 
-/// Compact bottom sheet for creating a task from the global Quick Add FAB, powered by the
-/// English + Swedish natural-language parser with optional explicit Due date / Due time / Notes.
+/// Compact bottom sheet for creating a task from the global Quick Add FAB or a note's `⋯` menu,
+/// powered by the English + Swedish natural-language parser with optional explicit Due date / Due
+/// time / Notes.
 struct QuickAddTaskSheet: View {
     let tasks: TasksViewModel
     let defaultDueDate: LocalDate?
+    /// The note the task will link.
+    var noteSyncId: String?
     @Environment(\.dismiss) private var dismiss
 
     @State private var rawTitle = ""
@@ -102,6 +105,18 @@ struct QuickAddTaskSheet: View {
                             placeholder: "Add a task (e.g. Call Martin on Sunday)", text: $rawTitle, now: tasks.now,
                             identifier: "quickAdd.task.title", focusOnAppear: true, onSubmit: save)
                         preview
+                        // Gone if the note is deleted meanwhile: the task is then saved without a link.
+                        if let noteTitle = noteSyncId.flatMap({ tasks.noteTitlesBySyncId[$0] }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "link").accessibilityHidden(true)
+                                Text("Linked to “\(noteTitle)”")
+                                    .lineLimit(2)
+                                    .accessibilityIdentifier("quickAdd.task.linkedNote")
+                            }
+                            .font(.theme.footnote)
+                            .foregroundStyle(Color.theme.link)
+                            .imageScale(.small)
+                        }
                     }
                     .flatRow(top: Spacing.xs, bottom: Spacing.sm)
                 }
@@ -252,6 +267,6 @@ struct QuickAddTaskSheet: View {
         }
         let reminders = effectiveReminders
         dismiss()
-        Task { await tasks.create(input, reminders: reminders) }
+        Task { await tasks.create(input, reminders: reminders, noteSyncId: noteSyncId) }
     }
 }

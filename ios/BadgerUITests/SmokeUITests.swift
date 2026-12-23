@@ -351,12 +351,45 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertTrue(appears(element(app, "note.reader")))
         XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign v2"), "Done did not save title rename")
         XCTAssertEqual(toggleMode.label, "Edit")
-        // Restore original title for the rest of the journey.
+        // Restore original title for the rest of the journey: opening New task from the `⋯` menu
+        // saves it first, and the new task shows as a chip.
         toggleMode.tap()
         XCTAssertTrue(appears(title))
         title.clearAndType("Checkout redesign notes")
+        app.buttons["note.menu"].tap()
+        let newTask = app.buttons["note.newTask"]
+        XCTAssertTrue(appears(newTask), "no New task… menu item")
+        newTask.tap()
+        let taskTitle = app.textFields["quickAdd.task.title"]
+        XCTAssertTrue(appears(taskTitle), "New task sheet did not open")
+        XCTAssertEqual(
+            app.staticTexts["quickAdd.task.linkedNote"].label, "Linked to “Checkout redesign notes”")
+        taskTitle.typeText("Email the draft")
+        app.buttons["quickAdd.task.save"].tap()
+        XCTAssertTrue(waitForAbsence(taskTitle), "New task sheet did not close")
         toggleMode.tap()
         XCTAssertTrue(waitFor(readTitle, label: "Checkout redesign notes"))
+        let chip = app.buttons["note.task.Email the draft"]
+        XCTAssertTrue(appears(chip), "new task not among the note's chips")
+
+        // Link a task…: search, unlink the new task, link another; the sheet stays until Done.
+        app.buttons["note.menu"].tap()
+        app.buttons["note.linkTask"].tap()
+        let linkedRow = app.buttons["linkTask.row.Email the draft"]
+        XCTAssertTrue(appears(linkedRow), "picker did not open")
+        XCTAssertTrue(linkedRow.isSelected, "linked task not ticked")
+        let taskSearch = app.searchFields.firstMatch
+        taskSearch.tap()
+        taskSearch.typeText("e")
+        linkedRow.tap()
+        let dentistRow = app.buttons["linkTask.row.Book dentist"]
+        dentistRow.tap()
+        XCTAssertTrue(dentistRow.isSelected, "tapped task not ticked")
+        XCTAssertFalse(linkedRow.isSelected, "unlinked task still ticked")
+        app.buttons["linkTask.done"].tap()
+        XCTAssertTrue(waitForAbsence(linkedRow), "picker did not close")
+        XCTAssertTrue(appears(app.buttons["note.task.Book dentist"]), "linked task not among the chips")
+        XCTAssertFalse(chip.exists, "unlinked task still among the chips")
 
         // Switch to JSON and back via the `⋯` toolbar menu.
         app.buttons["note.menu"].tap()
@@ -369,6 +402,8 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertFalse(app.buttons["note.toggleMode"].exists, "Edit/Done shown on JSON note")
         app.buttons["note.menu"].tap()
         XCTAssertTrue(appears(switchKind))
+        XCTAssertTrue(app.buttons["note.newTask"].exists, "no New task… on a JSON note")
+        XCTAssertTrue(app.buttons["note.linkTask"].exists, "no Link a task… on a JSON note")
         XCTAssertEqual(switchKind.label, "Switch to Markdown")
         switchKind.tap()
         XCTAssertTrue(appears(element(app, "note.reader")), "switch back to Markdown failed")

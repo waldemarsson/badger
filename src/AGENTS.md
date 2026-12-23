@@ -2,7 +2,7 @@
 
 ## Gates — all must pass locally before handing off
 
-Mac CI (`mac.yml` via `mac-gates.yml`) runs these on PRs and pushes to `main`, and `release.yml` reuses them on `v*` tags; still run them locally before handing off:
+Linux CI (`linux.yml` via `linux-gates.yml`) runs these on PRs and pushes to `main`, and `release.yml` reuses them on `v*` tags; still run them locally before handing off:
 
 ```bash
 npm run check                       # svelte-check + TypeScript

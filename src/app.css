@@ -1570,6 +1570,53 @@
     @apply min-w-0 flex-1 border-0 bg-transparent px-0 py-2.5 text-sm text-slate-950 outline-none placeholder:text-slate-400 focus:ring-0 dark:text-neutral-100 dark:placeholder:text-neutral-500;
   }
 
+  /* Quick add's lit phrases (PhraseInput). Its own background and stacking context, so
+     the ink layer blends with what is in it and nothing else. */
+  .task-phrases {
+    @apply relative isolate min-w-0 flex-1 bg-white dark:bg-neutral-900;
+  }
+
+  /* Same box and type as `.task-quickadd-input`, so the marks sit on the typed words. */
+  .task-phrases-layer {
+    @apply pointer-events-none absolute -inset-x-0.5 inset-y-0 select-none overflow-hidden whitespace-pre px-0.5 py-2.5 text-sm text-transparent;
+  }
+
+  .task-phrases-layer mark {
+    @apply text-transparent;
+  }
+
+  .task-phrases-tint mark {
+    @apply rounded bg-sky-100 ring-2 ring-sky-100 dark:bg-sky-500/10 dark:ring-sky-500/10;
+  }
+
+  .task-phrases-tint mark.is-hovered {
+    @apply line-through decoration-sky-700 outline outline-1 outline-offset-2 outline-sky-300 dark:decoration-sky-400 dark:outline-sky-500/50;
+  }
+
+  /* Recolors the input's dark glyphs sky (light glyphs in dark mode) and leaves the
+     background, caret position and selection to the input itself. */
+  /* Never past the wrapper's background: blending with nothing paints the mark solid. */
+  .task-phrases-ink {
+    @apply inset-x-0 px-0;
+    mix-blend-mode: lighten;
+  }
+
+  .task-phrases-ink mark {
+    @apply bg-sky-700 dark:bg-sky-400;
+  }
+
+  .dark .task-phrases-ink {
+    mix-blend-mode: darken;
+  }
+
+  .task-phrases-tip {
+    @apply pointer-events-none absolute top-full z-20 mt-1 flex justify-start;
+  }
+
+  .task-phrases-tip > span {
+    @apply whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium text-white shadow-sm dark:bg-neutral-700 dark:text-neutral-100;
+  }
+
   .task-kbd {
     @apply rounded-md border border-slate-200 px-1.5 py-px font-sans text-[11px] text-slate-500 dark:border-neutral-700 dark:text-neutral-400;
   }

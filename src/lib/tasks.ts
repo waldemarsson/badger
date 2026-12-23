@@ -631,6 +631,40 @@ export function matchIssue(tag: string, issues: readonly IssueTarget[]): IssueTa
 	);
 }
 
+/** The first `#tag`, cut out of the input before phrases are read; a closing quote is not part of it. */
+function splitTag(input: string): { rest: string; tag: string | null; at: number; length: number } {
+	const m = /(^|\s)#([^\s"“”„]+)/.exec(input);
+	if (!m) return { rest: input, tag: null, at: input.length, length: 0 };
+	const at = m.index + m[1].length;
+	const length = 1 + m[2].length;
+	return { rest: input.slice(0, at) + input.slice(at + length), tag: m[2], at, length };
+}
+
+/**
+ * The phrases to light up in the quick-add field, as `[start, end)` in the typed text.
+ * `analyze` is `analyzeReminder`; it reads the text without the first `#tag`.
+ */
+export function quickAddHighlights(
+	input: string,
+	now: Date,
+	analyze: (input: string, now: Date) => { phrases: [number, number][] }
+): [number, number][] {
+	const { rest, at, length } = splitTag(input);
+	return analyze(rest, now).phrases.flatMap(([start, end]) => {
+		// The part before the tag, and the part after it moved back into place.
+		const parts: [number, number][] = [
+			[start, Math.min(end, at)],
+			[Math.max(start, at) + length, end + length]
+		];
+		return parts.flatMap(([from, to]): [number, number][] => {
+			const text = input.slice(from, Math.max(from, to));
+			const trimmed = text.trim();
+			const first = from + text.indexOf(trimmed);
+			return trimmed ? [[first, first + trimmed.length]] : [];
+		});
+	});
+}
+
 /**
  * Maps quick-add (and ⌘K "New task") text to a task: the first `#tag` links an issue, the
  * phrase parser finds the due. Parsed date → due date; a typed time → due time plus an "At
@@ -642,11 +676,7 @@ export function planQuickAdd(
 	issues: readonly IssueTarget[],
 	parse: (input: string, now: Date) => ParseResult
 ): QuickAddPlan {
-	let tag: string | null = null;
-	const rest = input.replace(/(^|\s)#(\S+)/, (_, lead: string, t: string) => {
-		tag = t;
-		return lead;
-	});
+	const { rest, tag } = splitTag(input);
 	const issue = tag ? matchIssue(tag, issues) : null;
 	const base = { issue, unmatchedTag: tag && !issue ? tag : null };
 	const parsed = parse(rest, now);

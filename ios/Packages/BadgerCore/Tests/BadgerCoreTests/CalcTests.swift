@@ -135,6 +135,13 @@ struct CalcTests {
         #expect(rows.map(\.result.copy) == ["16\u{a0}900", "", "", "16\u{a0}900"])
     }
 
+    @Test func selectableTextIsTheSourceWithoutResults() {
+        let source = "x = 2 * 8 450 // each\nnope\n\n# note\nsum"
+        #expect(Calc.selectableText(calcRows("```calc\n\(source)\n```")[0]) == source)
+        // An indented comment counts as a blank line and isn't drawn, so it isn't copied either.
+        #expect(Calc.selectableText(calcRows("```calc\n1\n  // hidden\n2\n```")[0]) == "1\n\n2")
+    }
+
     /// Results are display-only: the search index and the list excerpt keep the source.
     @Test func plainTextAndExcerptKeepTheSource() {
         let source = "```calc\na = 1 + 1\n\nnope\n```\n\n> ```calc\n> a * 2\n> ```"

@@ -121,6 +121,23 @@ class LocalUITestCase: XCTestCase {
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    /// Long-presses the first word of a calc row, then drags the selection's end handle to the end of
+    /// `last`: iOS keeps the selection a line above the finger. By position, because the rows are the
+    /// elements, not their selectable text.
+    func selectCalc(_ app: XCUIApplication, from first: XCUIElement, to last: XCUIElement) {
+        first.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 18, dy: 12)).press(forDuration: 1)
+        let handle = selectionHandle(app)
+        XCTAssertTrue(appears(handle), "long press selected nothing")
+        handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(
+            forDuration: 0.2, thenDragTo: last.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 2)),
+            withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    /// The end handle of the text selection on screen.
+    func selectionHandle(_ app: XCUIApplication) -> XCUIElement {
+        app.otherElements["com.apple.text.grabber.trailing"]
+    }
+
     func tab(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.tabBars.buttons[identifier]
     }

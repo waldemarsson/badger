@@ -329,11 +329,35 @@ final class SmokeUITests: LocalUITestCase {
         XCTAssertNotEqual(rooms.value as? String, "Copied")
         rooms.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
         XCTAssertTrue(waitFor(rooms, value: "Copied"), "copying a result was not confirmed")
+        // Its expressions are one text: a selection runs over several rows, the blank one too, and
+        // copies them without results. A tap elsewhere ends it.
+        let calcRow = { (label: String) in self.element(app, "note.calc").descendants(matching: .any)[label] }
+        selectCalc(app, from: rooms, to: calcRow("total = fixed + sum, 21\u{a0}090,54 ⚠"))
+        XCTAssertTrue(appears(app.menuItems["Copy"]), "no edit menu for the selection")
+        app.menuItems["Copy"].tap()
+        readTitle.tap()
+        XCTAssertTrue(waitForAbsence(selectionHandle(app)), "a tap elsewhere kept the selection")
         // An unresolved wikilink creates the note in the same folder and opens it in Edit.
         let retro = app.links["Retro ideas"]
         XCTAssertTrue(appears(retro), "no wikilink")
         retro.tap()
         XCTAssertTrue(waitFor(title, value: "Retro ideas"), "wikilink did not create the note")
+        XCTAssertTrue(appears(editor), "new note not in Edit")
+        editor.tap()
+        editor.press(forDuration: 1)
+        XCTAssertTrue(appears(app.menuItems["Paste"]), "nothing to paste")
+        app.menuItems["Paste"].tap()
+        let copied = """
+            rooms = 9 * 1 380,50
+            train = 2 * 9 * 245 kr
+            dinner = (6 * 425 + 3 * 189) + 12% // menus and drinks, tip included
+            fixed = sum
+
+            venue = 4 500 + deposit
+            snacks = 9 * 85
+            total = fixed + sum
+            """
+        XCTAssertTrue(waitFor(editor, value: copied), "copied: \(editor.value ?? "")")
         goBack(app)
         XCTAssertTrue(waitFor(readTitle, label: "Weekly sync"), "Back did not reopen the linking note")
         goBack(app)

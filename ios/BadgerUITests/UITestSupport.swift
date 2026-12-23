@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Base class for Badger XCUITests. No network, no iCloud, fresh local state on every launch.
@@ -39,6 +40,16 @@ class LocalUITestCase: XCTestCase {
     /// Any element by accessibility identifier (lists, forms and rows have different types).
     func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// Taps a word of a quick-add field whose text isn't scrolled: UI tests can't address part of a
+    /// field, so the word is found by measuring the text in front of it in the field's font.
+    func tap(_ word: String, after lead: String, in field: XCUIElement) {
+        let font = UIFont.preferredFont(forTextStyle: .callout)
+        let width = { (text: String) in (text as NSString).size(withAttributes: [.font: font]).width }
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: width(lead) + width(word) / 2, dy: 0))
+            .tap()
     }
 
     /// Attaches a screenshot for review. CI skips these (`TEST_RUNNER_BADGER_SKIP_SCREENSHOTS=1`):

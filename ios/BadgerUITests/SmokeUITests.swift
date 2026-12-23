@@ -450,6 +450,34 @@ final class SmokeUITests: LocalUITestCase {
         let milk = app.buttons["task.complete.Buy milk"]
         scroll(app, to: milk)
         XCTAssertTrue(app.staticTexts["tasks.group.none"].exists, "No date group missing")
+
+        // Tapping a lit phrase quotes it, and the cursor lands behind the closing quote.
+        for _ in 0..<4 where !add.isHittable { app.swipeDown() }
+        add.tap()
+        add.typeText("Ship 10.15 friday")
+        XCTAssertTrue(wait(forLabel: hint, contains: "Fri 13 Nov · 10:15"), hint.label)
+        tap("10.15", after: "Ship ", in: add)
+        XCTAssertTrue(waitFor(add, value: "Ship \"10.15\" friday"), "tap did not quote: \(add.value ?? "")")
+        XCTAssertFalse(hint.label.contains("10:15"), hint.label)
+        add.typeText(" build")
+        XCTAssertEqual(add.value as? String, "Ship \"10.15\" build friday")
+        add.typeText("\n")
+        scroll(app, to: app.buttons["task.complete.Ship 10.15 build"])
+
+        // New task: a date cleared by hand wins over the typed one, which still leaves the title.
+        app.buttons["quickAdd.button"].tap()
+        XCTAssertTrue(appears(app.buttons["quickAdd.newTask"]))
+        app.buttons["quickAdd.newTask"].tap()
+        let sheetField = app.textFields["quickAdd.task.title"]
+        XCTAssertTrue(appears(sheetField))
+        sheetField.typeText("Water plants friday")
+        let preview = app.staticTexts["quickAdd.task.preview"]
+        XCTAssertTrue(wait(forLabel: preview, contains: "Fri 13 Nov"), preview.label)
+        app.switches["quickAdd.task.hasDue"].switches.firstMatch.tap()
+        XCTAssertTrue(wait(forLabel: preview, contains: "No due date"), preview.label)
+        app.buttons["quickAdd.task.save"].tap()
+        XCTAssertTrue(waitForAbsence(sheetField))
+        scroll(app, to: app.buttons["task.complete.Water plants"])
         let scope = app.segmentedControls["tasks.scope"]
         for _ in 0..<4 where !scope.isHittable { app.swipeDown() }
         scope.buttons["Tomorrow"].tap()

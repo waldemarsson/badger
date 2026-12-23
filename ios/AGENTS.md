@@ -31,6 +31,7 @@ Parsed by `LaunchConfig` in `BadgerCore`, applied by `ios/Badger/AppLaunchConfig
 - `-badger-reset-store`
 - `-badger-appearance light|dark`
 - `-badger-seed-sample|empty|store-error` (fixed data, or a store that fails to open; `AppStore.live` reads it)
+- `-badger-open-task <title>`, `-badger-open-daily morningDigest|handoverReminder` (what tapping that notification opens)
 
 `LocalUITestCase.launch()` passes the first three on every launch. A new argument gets a parser test in `BadgerCore` first.
 

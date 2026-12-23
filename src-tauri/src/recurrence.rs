@@ -470,8 +470,8 @@ mod tests {
     fn reading_columns_matches_shared_cases() {
         for case in cases().read {
             let c = case.columns;
-            let got = Rule::from_columns(&c.repeat, &c.weekdays, c.month_day)
-                .map_err(|e| e.to_string());
+            let got =
+                Rule::from_columns(&c.repeat, &c.weekdays, c.month_day).map_err(|e| e.to_string());
             let want = outcome(&case.name, case.rule, case.error);
             assert_eq!(got, want, "{}", case.name);
         }
@@ -480,12 +480,7 @@ mod tests {
     #[test]
     fn stored_weekdays_match_shared_cases() {
         for case in cases().stored_weekdays {
-            assert_eq!(
-                parse_weekdays(&case.stored),
-                case.weekdays,
-                "{}",
-                case.name
-            );
+            assert_eq!(parse_weekdays(&case.stored), case.weekdays, "{}", case.name);
         }
     }
 

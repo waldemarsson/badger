@@ -21,9 +21,13 @@ import sys
 import time
 import urllib.parse
 
+<<<<<<< HEAD
 WORKFLOWS = ("ios.yml", "mac.yml", "release.yml")
 RELEASE_PATH = ".github/workflows/release.yml"
 PUBLISH_JOB = "release-macos"
+=======
+WORKFLOWS = ("ios.yml", "mac.yml")
+>>>>>>> origin/main
 THIS_WORKFLOW = "rerun-macos-jobs.yml"
 MACOS_LABEL = "xcode-27"
 NOT_ACQUIRED = "The job was not acquired by Runner"
@@ -74,6 +78,7 @@ def is_head_of_open_pr(repo, run, api):
     return any(pull["head"]["sha"] == run["head_sha"] for pull in pulls)
 
 
+<<<<<<< HEAD
 def version_of(tag):
     return [int(number) for number in re.findall(r"\d+", tag)]
 
@@ -98,6 +103,8 @@ def why_not_release(repo, run, runs, api):
     return None
 
 
+=======
+>>>>>>> origin/main
 def branch_exists(repo, run, api):
     # Matches by prefix and returns an empty list, not a 404, when there is none.
     refs = api("repos/%s/git/matching-refs/heads/%s" % (repo, urllib.parse.quote(run["head_branch"])))
@@ -128,11 +135,15 @@ def decide(repo, run, runs, now, api):
         return "skip", "a job failed, timed out or was cancelled for another reason", None
     if run["event"] == "pull_request" and not is_head_of_open_pr(repo, run, api):
         return "skip", "the PR is closed or has a newer commit", None
+<<<<<<< HEAD
     if run["path"] == RELEASE_PATH:
         reason = why_not_release(repo, run, runs, api)
         if reason:
             return "skip", reason, None
     elif run["event"] != "pull_request" and not branch_exists(repo, run, api):
+=======
+    if run["event"] != "pull_request" and not branch_exists(repo, run, api):
+>>>>>>> origin/main
         return "skip", "the branch no longer exists", None
 
     attempt = run["run_attempt"]
@@ -141,8 +152,13 @@ def decide(repo, run, runs, now, api):
     due = max(parse_time(j["completed_at"]) for j in unfinished) + datetime.timedelta(minutes=PAUSES[attempt - 1])
     if now < due:
         return "wait", "rerun %d of %d is due at %s UTC" % (attempt, len(PAUSES), due.strftime("%H:%M")), due
+<<<<<<< HEAD
     # A run never has two macOS jobs waiting at once, and GitHub accepts one job rerun per attempt. It
     # also reruns the jobs that need this one, so Release goes on to publish after its Mac gates.
+=======
+    # iOS and Mac runs have one macOS job each. GitHub accepts one job rerun per attempt, so a second
+    # stuck job would wait for the next attempt.
+>>>>>>> origin/main
     return "rerun", "rerun %d of %d" % (attempt, len(PAUSES)), unfinished[0]
 
 
@@ -205,12 +221,20 @@ def watch(repo, run_id, clock, sleep, api):
                 return lines + ["- **stop**: %s is turned off" % THIS_WORKFLOW], []
             run = api("repos/%s/actions/runs/%d" % (repo, run_id))
             if run["status"] == "completed":
+<<<<<<< HEAD
                 # Newest first, so the first page has any run that supersedes this one. For a release
                 # that can be a run for another tag.
                 path = "repos/%s/actions/workflows/%d/runs?per_page=100" % (repo, run["workflow_id"])
                 if run["path"] != RELEASE_PATH:
                     path += "&branch=" + urllib.parse.quote(run["head_branch"], safe="")
                 runs = api(path)["workflow_runs"]
+=======
+                # Newest first, so the first page has any run that supersedes this one.
+                runs = api(
+                    "repos/%s/actions/workflows/%d/runs?per_page=100&branch=%s"
+                    % (repo, run["workflow_id"], urllib.parse.quote(run["head_branch"], safe=""))
+                )["workflow_runs"]
+>>>>>>> origin/main
                 action, detail, extra = decide(repo, run, runs, clock(), api)
                 line = summary_line(action, run, detail)
                 print(line, flush=True)

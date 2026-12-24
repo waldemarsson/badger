@@ -41,7 +41,11 @@ In development, `.badger-dev/` lives at the repo root. The database file is crea
 | `.github/workflows/linux-gates.yml` | Reusable gates that need no Mac (frontend build, check, lint and unit tests, `cargo fmt`, updater public key, rerun-script tests), called by both `linux.yml` and `release.yml` |
 | `.github/workflows/mac.yml` | Mac CI on pull requests and pushes to `main` that touch Rust, `shared/BadgerCloudKit`, the fixtures Rust embeds or the signing-profile script (calls `mac-gates.yml`) |
 | `.github/workflows/mac-gates.yml` | Reusable macOS gates (`cargo clippy`, `cargo test`, BadgerCloudKit and signing-profile script tests), called by both `mac.yml` and `release.yml` |
+<<<<<<< HEAD
 | `.github/workflows/rerun-macos-jobs.yml` | Reruns iOS, Mac and Release jobs that never got a macOS runner, started when such a run ends red, with a timer as backup (see `docs/development-notes.md`) |
+=======
+| `.github/workflows/rerun-macos-jobs.yml` | Reruns iOS and Mac jobs that never got a macOS runner, started when such a run ends red, with a timer as backup (see `docs/development-notes.md`) |
+>>>>>>> origin/main
 | `.github/dependabot.yml` | Weekly grouped Dependabot updates for npm, cargo, and GitHub Actions (Tauri minor/major bumps stay manual) |
 | `deny.toml` | `cargo-deny` configuration targeting `aarch64-apple-darwin` and allowing the dependency tree's licences |
 

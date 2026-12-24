@@ -1,7 +1,6 @@
 name: Rerun macOS jobs
 
 # GitHub sometimes has no macOS runner and cancels the job after about 15 minutes. This reruns
-<<<<<<< HEAD
 # those jobs; docs/development-notes.md has the rules and the off switch. An `iOS`, `Mac` or
 # `Release` run that ends red starts a job that follows it through all its reruns, because a rerun
 # started with GITHUB_TOKEN may not trigger the next `workflow_run`. The schedule is a backup:
@@ -9,15 +8,6 @@ name: Rerun macOS jobs
 on:
   workflow_run:
     workflows: [iOS, Mac, Release]
-=======
-# those jobs; docs/development-notes.md has the rules and the off switch. An `iOS` or `Mac` run that
-# ends red starts a job that follows it through all its reruns, because a rerun started with
-# GITHUB_TOKEN may not trigger the next `workflow_run`. The schedule is a backup: GitHub often
-# delays or drops it.
-on:
-  workflow_run:
-    workflows: [iOS, Mac]
->>>>>>> origin/main
     types: [completed]
   schedule:
     - cron: '3-59/10 * * * *'

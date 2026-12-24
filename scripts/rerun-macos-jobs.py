@@ -15,12 +15,15 @@ Stdlib only; it and its tests run on ubuntu-latest with the image's python3.
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import urllib.parse
 
-WORKFLOWS = ("ios.yml", "mac.yml")
+WORKFLOWS = ("ios.yml", "mac.yml", "release.yml")
+RELEASE_PATH = ".github/workflows/release.yml"
+PUBLISH_JOB = "release-macos"
 THIS_WORKFLOW = "rerun-macos-jobs.yml"
 MACOS_LABEL = "xcode-27"
 NOT_ACQUIRED = "The job was not acquired by Runner"
@@ -71,6 +74,30 @@ def is_head_of_open_pr(repo, run, api):
     return any(pull["head"]["sha"] == run["head_sha"] for pull in pulls)
 
 
+def version_of(tag):
+    return [int(number) for number in re.findall(r"\d+", tag)]
+
+
+def why_not_release(repo, run, runs, api):
+    """Return why this release run must not be rerun, or None. A rerun can publish the release."""
+    tag = run["head_branch"]
+    refs = api("repos/%s/git/matching-refs/tags/v" % repo)
+    tags = {ref["ref"][len("refs/tags/"):] for ref in refs}
+    if tag not in tags:
+        return "the tag no longer exists"
+    # Newer by version or by push: a hotfix for an older version is pushed later.
+    pushed_later = {r["head_branch"] for r in runs if r["run_number"] > run["run_number"]}
+    if any(t != tag and (t in pushed_later or version_of(t) > version_of(tag)) for t in tags):
+        return "a newer version tag exists"
+    if any(r["tag_name"] == tag for r in api("repos/%s/releases?per_page=100" % repo)):
+        return "the release is already published"
+    # Every attempt: one that got no runner after a failed one must not hide the failure.
+    jobs = api("repos/%s/actions/runs/%d/jobs?filter=all&per_page=100" % (repo, run["id"]))["jobs"]
+    if any(j["name"] == PUBLISH_JOB and j["steps"] and j["conclusion"] != "success" for j in jobs):
+        return "the publishing job started and then failed"
+    return None
+
+
 def branch_exists(repo, run, api):
     # Matches by prefix and returns an empty list, not a 404, when there is none.
     refs = api("repos/%s/git/matching-refs/heads/%s" % (repo, urllib.parse.quote(run["head_branch"])))
@@ -101,7 +128,11 @@ def decide(repo, run, runs, now, api):
         return "skip", "a job failed, timed out or was cancelled for another reason", None
     if run["event"] == "pull_request" and not is_head_of_open_pr(repo, run, api):
         return "skip", "the PR is closed or has a newer commit", None
-    if run["event"] != "pull_request" and not branch_exists(repo, run, api):
+    if run["path"] == RELEASE_PATH:
+        reason = why_not_release(repo, run, runs, api)
+        if reason:
+            return "skip", reason, None
+    elif run["event"] != "pull_request" and not branch_exists(repo, run, api):
         return "skip", "the branch no longer exists", None
 
     attempt = run["run_attempt"]
@@ -110,8 +141,8 @@ def decide(repo, run, runs, now, api):
     due = max(parse_time(j["completed_at"]) for j in unfinished) + datetime.timedelta(minutes=PAUSES[attempt - 1])
     if now < due:
         return "wait", "rerun %d of %d is due at %s UTC" % (attempt, len(PAUSES), due.strftime("%H:%M")), due
-    # iOS and Mac runs have one macOS job each. GitHub accepts one job rerun per attempt, so a second
-    # stuck job would wait for the next attempt.
+    # A run never has two macOS jobs waiting at once, and GitHub accepts one job rerun per attempt. It
+    # also reruns the jobs that need this one, so Release goes on to publish after its Mac gates.
     return "rerun", "rerun %d of %d" % (attempt, len(PAUSES)), unfinished[0]
 
 
@@ -174,11 +205,12 @@ def watch(repo, run_id, clock, sleep, api):
                 return lines + ["- **stop**: %s is turned off" % THIS_WORKFLOW], []
             run = api("repos/%s/actions/runs/%d" % (repo, run_id))
             if run["status"] == "completed":
-                # Newest first, so the first page has any run that supersedes this one.
-                runs = api(
-                    "repos/%s/actions/workflows/%d/runs?per_page=100&branch=%s"
-                    % (repo, run["workflow_id"], urllib.parse.quote(run["head_branch"], safe=""))
-                )["workflow_runs"]
+                # Newest first, so the first page has any run that supersedes this one. For a release
+                # that can be a run for another tag.
+                path = "repos/%s/actions/workflows/%d/runs?per_page=100" % (repo, run["workflow_id"])
+                if run["path"] != RELEASE_PATH:
+                    path += "&branch=" + urllib.parse.quote(run["head_branch"], safe="")
+                runs = api(path)["workflow_runs"]
                 action, detail, extra = decide(repo, run, runs, clock(), api)
                 line = summary_line(action, run, detail)
                 print(line, flush=True)

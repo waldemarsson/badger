@@ -1,7 +1,8 @@
 """Tests for rerun-macos-jobs.py. Run: python3 -m unittest scripts/test_rerun_macos_jobs.py -v
 
 fixtures/rerun_macos_jobs.json holds real GitHub API responses for this repo's runs, trimmed to the
-fields the script reads. GitHub does not keep past PR state, so the tests supply the open PRs.
+fields the script reads. GitHub does not keep past PR state, so the tests supply the open PRs. They also
+supply tags and published releases, and give the 2026-11 release runs today's runner label.
 """
 
 import contextlib
@@ -25,6 +26,8 @@ spec.loader.exec_module(rerun)
 
 with open(os.path.join(HERE, "fixtures", "rerun_macos_jobs.json")) as f:
     RECORDED = json.load(f)
+for recorded_job in (job for case in RECORDED.values() for job in case["jobs"]):
+    recorded_job["labels"] = [label.replace("macos-26", rerun.MACOS_LABEL) for label in recorded_job["labels"]]
 
 
 class FakeGitHub:
@@ -37,6 +40,11 @@ class FakeGitHub:
             c["run"]["head_branch"]: c["run"]["head_sha"] for c in self.cases if c["run"]["event"] == "pull_request"
         }
         self.branches = branches
+        self.tags = ["v1.0.0-31", "v1.6.0"] + [
+            c["run"]["head_branch"] for c in self.cases if c["run"]["name"] == "Release"
+        ]
+        self.releases = ["v1.6.0"]
+        self.earlier_jobs = []  # jobs of a run's earlier attempts
         self.state = "active"
         self.posts = []
 
@@ -47,15 +55,16 @@ class FakeGitHub:
         if method == "POST":
             self.posts.append(path)
             return None
-        match = re.match(r"repos/%s/actions/workflows/(ios|mac)\.yml/runs\?" % REPO, path)
+        match = re.match(r"repos/%s/actions/workflows/(ios|mac|release)\.yml/runs\?" % REPO, path)
         if match:
-            name = {"ios": "iOS", "mac": "Mac"}[match.group(1)]
+            name = {"ios": "iOS", "mac": "Mac", "release": "Release"}[match.group(1)]
             return {"workflow_runs": [copy.deepcopy(c["run"]) for c in self.cases if c["run"]["name"] == name]}
-        match = re.match(r"repos/%s/actions/workflows/(\d+)/runs\?per_page=100&branch=(.+)$" % REPO, path)
+        match = re.match(r"repos/%s/actions/workflows/(\d+)/runs\?per_page=100(?:&branch=(.+))?$" % REPO, path)
         if match:
-            key = int(match.group(1)), match.group(2).replace("%2F", "/")
+            branch = match.group(2) and match.group(2).replace("%2F", "/")
             return {"workflow_runs": [
-                copy.deepcopy(c["run"]) for c in self.cases if (c["run"]["workflow_id"], c["run"]["head_branch"]) == key
+                copy.deepcopy(c["run"]) for c in self.cases
+                if c["run"]["workflow_id"] == int(match.group(1)) and branch in (None, c["run"]["head_branch"])
             ]}
         if path == "repos/%s/actions/workflows/rerun-macos-jobs.yml" % REPO:
             return {"state": self.state}
@@ -65,6 +74,13 @@ class FakeGitHub:
         match = re.match(r"repos/%s/actions/runs/(\d+)/jobs\?filter=latest" % REPO, path)
         if match:
             return {"jobs": copy.deepcopy(self.case(match.group(1))["jobs"])}
+        match = re.match(r"repos/%s/actions/runs/(\d+)/jobs\?filter=all" % REPO, path)
+        if match:
+            return {"jobs": copy.deepcopy(self.case(match.group(1))["jobs"] + self.earlier_jobs)}
+        if path == "repos/%s/git/matching-refs/tags/v" % REPO:
+            return [{"ref": "refs/tags/" + tag} for tag in self.tags]
+        if path == "repos/%s/releases?per_page=100" % REPO:
+            return [{"tag_name": tag} for tag in self.releases]
         match = re.match(r"repos/%s/git/matching-refs/heads/(.+)$" % REPO, path)
         if match:
             return [{"ref": "refs/heads/" + b} for b in self.branches if b.startswith(match.group(1))]
@@ -95,6 +111,8 @@ class NeverAcquired(unittest.TestCase):
             ("ios_never_acquired_other_pr", 158669090245),
             ("mac_never_acquired", 158844462428),  # its audit job passed
             ("mac_never_acquired_rerun", 158428132131),
+            ("release_gates_never_acquired", 159304105390),  # publishing was skipped
+            ("release_publish_never_acquired", 139280586894),  # the gates passed
         ):
             with self.subTest(name):
                 github = FakeGitHub(name)
@@ -185,6 +203,88 @@ class NeverRerun(unittest.TestCase):
                 self.assert_ignored(github)
 
 
+class Release(unittest.TestCase):
+    """A rerun can publish a release, so each reason not to is tested for the sweep and the watcher."""
+
+    def assert_ignored(self, name, reason, change=lambda github: None):
+        github = FakeGitHub(name)
+        change(github)
+        self.assertEqual(sweep(github), ([], []))
+        github = LiveGitHub(name)
+        change(github)
+        lines, _ = github.watch()
+        self.assertIn(reason, lines[-1])
+        self.assertEqual((github.posts, github.minute()), ([], 0))
+
+    def test_newer_version_tag(self):
+        # Compared as numbers: v1.9.0 and v1.0.0-31 are older than v1.13.0.
+        github = FakeGitHub("release_gates_never_acquired")
+        github.tags += ["v1.9.0", "v1.12.9"]
+        sweep(github)
+        self.assertEqual(len(github.posts), 1)
+        for tag in ("v1.13.1", "v1.13.0-1", "v2.0.0"):
+            with self.subTest(tag):
+                self.assert_ignored(
+                    "release_gates_never_acquired", "a newer version tag exists", lambda g: g.tags.append(tag))
+
+    def test_lower_version_pushed_later(self):
+        def hotfix(github, tagged=True):
+            newer = copy.deepcopy(github.cases[0])
+            newer["run"].update(id=1, run_number=49, head_branch="v1.12.1", conclusion="success")
+            github.cases.append(newer)
+            github.tags += ["v1.12.1"] if tagged else []
+
+        self.assert_ignored("release_gates_never_acquired", "a newer version tag exists", hotfix)
+        # A tag that was deleted again does not count.
+        github = FakeGitHub("release_gates_never_acquired")
+        hotfix(github, tagged=False)
+        sweep(github)
+        self.assertEqual(len(github.posts), 1)
+
+    def test_deleted_tag(self):
+        self.assert_ignored(
+            "release_gates_never_acquired", "the tag no longer exists", lambda g: g.tags.remove("v1.13.0"))
+
+    def test_already_published(self):
+        self.assert_ignored(
+            "release_publish_never_acquired", "already published", lambda g: g.releases.append("v1.7.0"))
+
+    def test_publishing_job_failed(self):
+        self.assert_ignored("release_publish_failed", "a job failed")
+
+    def test_publishing_job_failed_in_an_earlier_attempt(self):
+        failed = RECORDED["release_publish_failed"]["jobs"]
+        for conclusion in ("failure", "cancelled"):
+            with self.subTest(conclusion):
+                jobs = [dict(j, conclusion=conclusion) if j["name"] == "release-macos" else j for j in failed]
+                self.assert_ignored(
+                    "release_publish_never_acquired", "started and then failed", lambda g: g.earlier_jobs.extend(jobs))
+
+    def test_gates_failed_in_an_earlier_attempt(self):
+        # Nothing was published then, so someone's rerun of it is followed like any other.
+        github = FakeGitHub("release_gates_never_acquired")
+        github.earlier_jobs = [dict(RECORDED["test_failure"]["jobs"][0], name="mac-gates / gates")]
+        sweep(github)
+        self.assertEqual(len(github.posts), 1)
+
+    def test_gates_failed(self):
+        def fail(github):
+            github.cases[0]["jobs"][1]["conclusion"] = "failure"
+        self.assert_ignored("release_gates_never_acquired", "a job failed", fail)
+
+    def test_names_match_the_workflows(self):
+        # The script and the trigger find these by name; a rename would silently drop a rule.
+        workflows = os.path.join(HERE, "..", ".github", "workflows")
+
+        def read(name):
+            with open(os.path.join(workflows, name)) as f:
+                return f.read()
+
+        self.assertIn("\n  %s:\n" % rerun.PUBLISH_JOB, read("release.yml"))
+        names = [re.match(r"name: (.+)", read(name)).group(1) for name in rerun.WORKFLOWS]
+        self.assertIn("workflows: [%s]\n" % ", ".join(names), read(rerun.THIS_WORKFLOW))
+
+
 class LiveGitHub(FakeGitHub):
     """A clock, and a GitHub where a rerun starts a new attempt that ends after 15 minutes.
 
@@ -213,14 +313,20 @@ class LiveGitHub(FakeGitHub):
             self.reruns.append((self.minute(), self.run["run_attempt"]))
             self.run.update(status="queued", conclusion=None, run_attempt=self.run["run_attempt"] + 1)
             self.ends = self.now + datetime.timedelta(minutes=15)
+            self.job = next(j for j in self.only["jobs"] if "/jobs/%d/" % j["id"] in path)
         return super().__call__(path, method)
 
     def finish_attempt(self):
         outcome = self.outcomes.pop(0) if self.outcomes else "cancelled"
-        self.run.update(status="completed", conclusion="failure" if outcome == "cancelled" else outcome)
+        completed_at = self.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.job.update(conclusion=outcome, completed_at=completed_at)
         for job in self.only["jobs"]:
-            if job["labels"] == ["xcode-27"]:
-                job.update(conclusion=outcome, completed_at=self.now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            # Publishing starts once the gates pass; here it gets no runner either.
+            if outcome == "success" and job["conclusion"] == "skipped":
+                job.update(conclusion="cancelled", completed_at=completed_at)
+                self.only["annotations"][str(job["id"])] = [{"message": rerun.NOT_ACQUIRED + " of type hosted"}]
+                outcome = "cancelled"
+        self.run.update(status="completed", conclusion="failure" if outcome == "cancelled" else outcome)
         self.ends = None
 
     def sleep(self, seconds):
@@ -250,7 +356,7 @@ ALL_RERUNS = [(5, 1), (30, 2), (65, 3), (120, 4), (215, 5)]
 
 class Watch(unittest.TestCase):
     def test_reruns_five_times_without_another_event(self):
-        for name in ("ios_never_acquired_1", "mac_never_acquired"):
+        for name in ("ios_never_acquired_1", "mac_never_acquired", "release_gates_never_acquired"):
             with self.subTest(name):
                 github = LiveGitHub(name)
                 lines, errors = github.watch()
@@ -266,6 +372,13 @@ class Watch(unittest.TestCase):
                 github.watch()
                 self.assertEqual(github.reruns, ALL_RERUNS[:2])
                 self.assertLessEqual(github.minute(), 50)
+
+    def test_release_gates_and_publishing_both_miss_a_runner(self):
+        github = LiveGitHub("release_gates_never_acquired", outcomes=["cancelled", "success", "success"])
+        _, errors = github.watch()
+        self.assertEqual((github.reruns, errors), (ALL_RERUNS[:3], []))
+        self.assertEqual([re.search(r"jobs/(\d+)/", post).group(1) for post in github.posts],
+                         ["159304105390", "159304105390", "159312348633"])
 
     def test_ends_at_once_when_a_runner_was_not_the_problem(self):
         for name in ("job_timeout", "test_failure", "ios_superseded", "mac_superseded"):
@@ -284,6 +397,8 @@ class Watch(unittest.TestCase):
             ("ios_never_acquired_1", lambda g: g.open_prs.update({g.run["head_branch"]: "f" * 40})),
             ("mac_never_acquired", lambda g: setattr(g, "branches", ())),
             ("mac_never_acquired", newer_run),
+            ("release_gates_never_acquired", lambda g: g.tags.append("v1.13.1")),
+            ("release_gates_never_acquired", lambda g: g.releases.append("v1.13.0")),
             ("mac_never_acquired", lambda g: setattr(g, "state", "disabled_manually")),  # the off switch
         ):
             with self.subTest(name):

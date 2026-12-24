@@ -344,6 +344,20 @@ class Watch(unittest.TestCase):
         _, errors = github.watch(outage(20, 50))
         self.assertEqual(([attempt for _, attempt in github.reruns], errors), ([1, 2, 3, 4, 5], []))
 
+        # Only errors in a row count: here every other look at the run fails.
+        github, looks = LiveGitHub("ios_never_acquired_1"), []
+
+        def flaky(path, method="GET"):
+            if path.endswith("/rerun-macos-jobs.yml"):
+                looks.append(path)
+                if len(looks) % 2:
+                    raise RuntimeError("HTTP 502")
+            return github(path, method)
+
+        _, errors = github.watch(flaky)
+        self.assertGreater(len(looks), 2 * rerun.MAX_ERRORS)
+        self.assertEqual(([attempt for _, attempt in github.reruns], errors), ([1, 2, 3, 4, 5], []))
+
         github = LiveGitHub("ios_never_acquired_1")
         _, errors = github.watch(outage(0, 10000))
         self.assertEqual((github.minute(), errors), (60, ["HTTP 502"]))

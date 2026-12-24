@@ -306,6 +306,9 @@ struct NoteViewModelTests {
         #expect(saved.folderId == nil)
         #expect(saved.body == today.shownHandover?.body)
         #expect(store.notes?.notes.contains { $0.title == "Handover \(date)" } == true)
+        let search = try #require(store.search)
+        search.query = "Handover \(date)"
+        #expect(search.hits.map(\.note.title) == ["Handover \(date)"])
 
         let again = await today.saveShownHandoverAsNote()
         #expect(again == .failure(BadgerError("A note named \"Handover \(date)\" already exists")))

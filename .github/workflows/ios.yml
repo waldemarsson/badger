@@ -1,12 +1,15 @@
 name: iOS
 
-# Only iOS paths: Mac-only Rust/Svelte changes never start a macOS simulator job. `tests/fixtures`
-# holds case tables BadgerCore runs too. The push run catches breakage from two PRs that each passed
-# alone.
+# Two tiers. A PR runs lint, the package and unit tests, and a thin UI smoke (`BadgerCI`). Every push
+# to main, and a manual start, runs all UI journeys instead (`BadgerFull`). See ios/AGENTS.md.
+#
+# Only iOS paths: Mac-only Rust/Svelte changes never start a macOS simulator job, nor does Markdown.
+# `tests/fixtures` holds case tables BadgerCore runs too.
 on:
   pull_request:
     paths:
       - 'ios/**'
+      - '!ios/**/*.md'
       - 'shared/BadgerCloudKit/**'
       - 'tests/fixtures/**'
       - '.swift-format'
@@ -15,10 +18,12 @@ on:
     branches: [main]
     paths:
       - 'ios/**'
+      - '!ios/**/*.md'
       - 'shared/BadgerCloudKit/**'
       - 'tests/fixtures/**'
       - '.swift-format'
       - '.github/workflows/ios.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,10 +33,10 @@ jobs:
   # logic failure reports before the slow simulator build and boot.
   ios:
     runs-on: xcode-27
-    # Usually 20-30 min, but a slow runner needs over 30: testTasksJourney alone takes 3-10 min.
     timeout-minutes: 45
+    # A newer push to a PR replaces its run. Full runs each get their own group, so none is cancelled.
     concurrency:
-      group: ios-${{ github.event.pull_request.number || github.ref }}
+      group: ios-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
     steps:
       - name: Checkout
@@ -75,22 +80,15 @@ jobs:
       - name: Build, then boot the simulator
         run: ios/scripts/ci-build-for-testing.sh
 
-      # Serial: with parallel clones, a UI test's app launch competes with the other clones on the
-      # runner and times out. Screenshots attached for review are skipped; failure screenshots are kept.
-      - name: Run tests (BadgerCI plan)
+      # Screenshots attached for review are skipped; failure screenshots are kept.
+      - name: Run tests
         env:
           TEST_RUNNER_BADGER_SKIP_SCREENSHOTS: '1'
-        run: >-
-          xcodebuild test-without-building
-          -project ios/Badger.xcodeproj
-          -scheme Badger
-          -testPlan BadgerCI
-          -destination "platform=iOS Simulator,id=$UDID"
-          -parallel-testing-enabled NO
-          -resultBundlePath ios-tests/ci.xcresult
+          PLAN: ${{ github.event_name == 'pull_request' && 'BadgerCI' || 'BadgerFull' }}
+        run: ios/scripts/ci-test.sh "$PLAN"
 
       - name: Upload test results
-        if: failure()
+        if: failure() || env.UI_TESTS_RETRIED == '1'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-tests.xcresult

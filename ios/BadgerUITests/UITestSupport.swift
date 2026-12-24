@@ -19,15 +19,22 @@ class LocalUITestCase: XCTestCase {
     /// Wednesday 11 November 2026, 10:00 in Auckland: the clock every seeded launch runs on.
     static let now = "2026-11-11T10:00:00+13:00"
 
-    /// - Parameter sync: keep iCloud Sync available, to show the simulator's real (no account) state.
-    func launch(extraArguments: [String] = [], sync: Bool = false) -> XCUIApplication {
+    /// - Parameters:
+    ///   - sync: keep iCloud Sync available, to show the simulator's real (no account) state.
+    ///   - reset: `false` keeps what an earlier launch saved.
+    func launch(extraArguments: [String] = [], sync: Bool = false, reset: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         // Debug-only: no animations, no sync (test simulators have no iCloud account), clean store.
-        app.launchArguments += ["-badger-ui-test", "-badger-reset-store"]
+        app.launchArguments.append("-badger-ui-test")
+        if reset { app.launchArguments.append("-badger-reset-store") }
         if !sync { app.launchArguments.append("-badger-disable-sync") }
         app.launchArguments += extraArguments
         // The test plans' TZ reaches the test runner, not the app: dates must match `now`'s day.
         app.launchEnvironment["TZ"] = "Pacific/Auckland"
+        // XCTest answers element queries on the app's main thread and logs every attribute it reads.
+        // xcodebuild has the app copy its log to stderr (tens of MB per run), and on a busy CI runner
+        // that write blocked, so single queries hung for up to two minutes. The log itself is kept.
+        app.launchEnvironment["OS_ACTIVITY_DT_MODE"] = "NO"
         app.launch()
         return app
     }
@@ -98,9 +105,10 @@ class LocalUITestCase: XCTestCase {
         XCTAssertTrue(element.isHittable, "\(element) never came on screen", file: file, line: line)
     }
 
-    /// Waits (with `patience`) for `element` to exist.
+    /// Waits (with `patience`) for `element` to exist. Looks right away first, here and in `wait`:
+    /// XCTest's own waits sleep a second before their first look.
     func appears(_ element: XCUIElement) -> Bool {
-        element.waitForExistence(timeout: Self.patience)
+        element.exists || element.waitForExistence(timeout: Self.patience)
     }
 
     func waitFor(_ element: XCUIElement, value: String, timeout: TimeInterval = patience) -> Bool {
@@ -122,6 +130,7 @@ class LocalUITestCase: XCTestCase {
     }
 
     private func wait(_ predicate: NSPredicate, _ element: XCUIElement, _ timeout: TimeInterval) -> Bool {
+        if predicate.evaluate(with: element) { return true }
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
@@ -138,23 +147,44 @@ class LocalUITestCase: XCTestCase {
             withVelocity: .slow, thenHoldForDuration: 0.3)
     }
 
-    func tab(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
-        app.tabBars.buttons[identifier]
+    /// A tab bar button, by its label: on some launches SwiftUI leaves the tabs' identifiers out.
+    func tab(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.tabBars.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
-    /// Selects a tab and waits for its screen. A cold simulator sometimes draws the floating tab bar
-    /// but leaves it out of the accessibility tree; then the tab is tapped where it is drawn (left to
-    /// right in `AppTab` order, Search detached on the right), and the screen check below still
-    /// proves the right tab opened.
+    /// Selects a tab (`today`, `tasks`, …) and waits for its screen.
     func open(_ app: XCUIApplication, tab name: String) {
-        let button = tab(app, "tab.\(name)")
-        if button.waitForExistence(timeout: 15) {
-            button.tap()
-        } else {
-            let x = ["today": 0.12, "tasks": 0.31, "notes": 0.5, "settings": 0.69, "search": 0.89][name] ?? 0.12
-            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.94)).tap()
-        }
+        let button = tab(app, name.capitalized)
+        XCTAssertTrue(appears(button), "no \(name) tab")
+        button.tap()
         XCTAssertTrue(appears(element(app, "screen.\(name)")), "no \(name) content")
+    }
+
+    /// A tree row (a `NavigationLink` note or a folder button).
+    func row(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.buttons[identifier]
+    }
+
+    /// Long-presses `row` and picks `item` from its context menu.
+    func menu(_ app: XCUIApplication, _ row: XCUIElement, _ item: String) {
+        row.press(forDuration: 1.2)
+        let button = app.buttons[item].firstMatch
+        XCTAssertTrue(appears(button), "no \(item) in the context menu")
+        button.tap()
+    }
+
+    /// A short right drag on a list row to reveal its leading swipe action without triggering full swipe.
+    func revealLeadingSwipe(_ row: XCUIElement) {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)))
+    }
+
+    func wait(for element: XCUIElement, contains text: String) -> Bool {
+        wait(NSPredicate(format: "value CONTAINS %@", text), element, Self.patience)
+    }
+
+    func wait(forLabel element: XCUIElement, contains text: String) -> Bool {
+        wait(NSPredicate(format: "label CONTAINS %@", text), element, Self.patience)
     }
 
     /// The pushed screen's back button.
@@ -165,7 +195,7 @@ class LocalUITestCase: XCTestCase {
 
 /// Base class for opt-in screenshot suites. They run only under `BadgerScreenshots.xctestplan`,
 /// which sets `BADGER_SCREENSHOT_RUN=1`; anywhere else they skip themselves, so a new screenshot class
-/// that nobody adds to `BadgerCI`'s `skippedTests` still never runs in PR CI.
+/// that nobody adds to `BadgerFull`'s `skippedTests` still never runs in CI.
 @MainActor
 class ScreenshotUITestCase: LocalUITestCase {
     override func setUpWithError() throws {

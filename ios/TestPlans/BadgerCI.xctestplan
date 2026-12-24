@@ -23,8 +23,8 @@
       }
     },
     {
-      "skippedTests" : [
-        "VisualEvidenceUITests"
+      "selectedTests" : [
+        "SmokeUITests"
       ],
       "target" : {
         "containerPath" : "container:Badger.xcodeproj",

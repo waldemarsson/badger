@@ -1,24 +1,36 @@
 name: Rerun macOS jobs
 
 # GitHub sometimes has no macOS runner and cancels the job after about 15 minutes. This reruns
-# those jobs; docs/development-notes.md has the rules and the off switch. A schedule, not
-# `workflow_run`: a rerun started with GITHUB_TOKEN may not trigger the next `workflow_run`.
+# those jobs; docs/development-notes.md has the rules and the off switch. An `iOS` or `Mac` run that
+# ends red starts a job that follows it through all its reruns, because a rerun started with
+# GITHUB_TOKEN may not trigger the next `workflow_run`. The schedule is a backup: GitHub often
+# delays or drops it.
 on:
+  workflow_run:
+    workflows: [iOS, Mac]
+    types: [completed]
   schedule:
     - cron: '3-59/10 * * * *'
   workflow_dispatch:
 
 permissions: {}
 
+# One job per followed run, and one sweep. A second event for the same run waits, then finds nothing
+# left to do or takes over if the first job died.
 concurrency:
-  group: rerun-macos-jobs
+  group: rerun-macos-jobs-${{ github.event.workflow_run.id || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
   rerun:
-    if: github.ref == 'refs/heads/main'
+    # For workflow_run, github.ref is always the default branch.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      contains(fromJSON('["cancelled", "failure"]'), github.event.workflow_run.conclusion))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Five pauses and five 15-minute waits for a runner take just under 4 hours. GitHub's limit is 6.
+    timeout-minutes: ${{ github.event_name == 'workflow_run' && 350 || 5 }}
     permissions:
       actions: write
       checks: read
@@ -36,4 +48,6 @@ jobs:
       - name: Rerun jobs that never got a runner
         env:
           GH_TOKEN: ${{ github.token }}
+          # Empty for a schedule or manual start, which sweeps all recent runs.
+          WATCH_RUN_ID: ${{ github.event.workflow_run.id }}
         run: python3 scripts/rerun-macos-jobs.py

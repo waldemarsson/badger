@@ -72,12 +72,14 @@ Frontend formatting and linting are handled by the Node toolchain, while Rust qu
 
 ## Automatic reruns of macOS CI jobs
 
-GitHub sometimes has no macOS runner. It then cancels the job after about 15 minutes with zero steps and the annotation `The job was not acquired by Runner of type hosted even after multiple attempts`. `.github/workflows/rerun-macos-jobs.yml` looks for such jobs in the `iOS` and `Mac` workflows every 10 minutes (GitHub may start a scheduled run late) and reruns only that job, through `scripts/rerun-macos-jobs.py`.
+GitHub sometimes has no macOS runner. It then cancels the job after about 15 minutes with zero steps and the annotation `The job was not acquired by Runner of type hosted even after multiple attempts`. `.github/workflows/rerun-macos-jobs.yml` reruns only that job, through `scripts/rerun-macos-jobs.py`.
 
-- **Limit:** five reruns per run, at least 5, 10, 20, 40 and 80 minutes after the job was cancelled. Reruns started by hand count too. After the fifth it stops, and the sweep's job summary says so for as long as the run is less than two days old.
-- **Never rerun:** a run with a newer run on the same branch, a PR that is closed or has a newer commit, and any run where a job failed, timed out or was cancelled for another reason. Runs created more than two days ago are left alone.
+- **Trigger:** when an `iOS` or `Mac` run ends red, a Linux job starts and follows that run: it waits, reruns the job and watches the result until the run needs no more reruns. That takes up to about 4 hours. If the run isn't red for lack of a runner, the job ends at once.
+- **Backup:** a timer (every 10 minutes, but GitHub often starts it hours late) and a manual start each check all recent runs once. They follow the same rules and look at the run again just before each rerun, so they can overlap with a job that is following a run.
+- **Limit:** five reruns per run, at least 5, 10, 20, 40 and 80 minutes after the job was cancelled. Reruns started by hand count too. After the fifth it stops and says so in its job summary.
+- **Never rerun:** a run with a newer run on the same branch, a PR that is closed or has a newer commit, a run whose branch no longer exists, and any run where a job failed, timed out or was cancelled for another reason. The backup leaves runs created more than two days ago alone.
 - **Security:** the job can write to Actions, so it only runs the script from `main`, never PR code.
-- **Turn it off:** `gh workflow disable rerun-macos-jobs.yml`; `gh workflow enable rerun-macos-jobs.yml` turns it back on. GitHub also disables scheduled workflows after 60 days without repository activity.
-- **Run it now:** `gh workflow run rerun-macos-jobs.yml`.
+- **Turn it off:** `gh workflow disable rerun-macos-jobs.yml`; `gh workflow enable rerun-macos-jobs.yml` turns it back on. A job that is already following a run checks this before every rerun and stops within about 5 minutes. GitHub also disables scheduled workflows after 60 days without repository activity.
+- **Run the backup now:** `gh workflow run rerun-macos-jobs.yml`.
 
 If GitHub changes the annotation text, nothing is rerun until `NOT_ACQUIRED` in the script is updated.

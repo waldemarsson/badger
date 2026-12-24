@@ -30,13 +30,18 @@ with open(os.path.join(HERE, "fixtures", "rerun_macos_jobs.json")) as f:
 class FakeGitHub:
     """Answers the script's API calls from recorded cases and logs every write."""
 
-    def __init__(self, *names, open_prs=None):
+    def __init__(self, *names, open_prs=None, branches=("main",)):
         self.cases = [copy.deepcopy(RECORDED[name]) for name in names]
         # By default every recorded PR run is the head of an open PR.
         self.open_prs = open_prs if open_prs is not None else {
             c["run"]["head_branch"]: c["run"]["head_sha"] for c in self.cases if c["run"]["event"] == "pull_request"
         }
+        self.branches = branches
+        self.state = "active"
         self.posts = []
+
+    def case(self, run_id):
+        return next(c for c in self.cases if c["run"]["id"] == int(run_id))
 
     def __call__(self, path, method="GET"):
         if method == "POST":
@@ -45,10 +50,24 @@ class FakeGitHub:
         match = re.match(r"repos/%s/actions/workflows/(ios|mac)\.yml/runs\?" % REPO, path)
         if match:
             name = {"ios": "iOS", "mac": "Mac"}[match.group(1)]
-            return {"workflow_runs": [c["run"] for c in self.cases if c["run"]["name"] == name]}
+            return {"workflow_runs": [copy.deepcopy(c["run"]) for c in self.cases if c["run"]["name"] == name]}
+        match = re.match(r"repos/%s/actions/workflows/(\d+)/runs\?per_page=100&branch=(.+)$" % REPO, path)
+        if match:
+            key = int(match.group(1)), match.group(2).replace("%2F", "/")
+            return {"workflow_runs": [
+                copy.deepcopy(c["run"]) for c in self.cases if (c["run"]["workflow_id"], c["run"]["head_branch"]) == key
+            ]}
+        if path == "repos/%s/actions/workflows/rerun-macos-jobs.yml" % REPO:
+            return {"state": self.state}
+        match = re.match(r"repos/%s/actions/runs/(\d+)$" % REPO, path)
+        if match:
+            return copy.deepcopy(self.case(match.group(1))["run"])
         match = re.match(r"repos/%s/actions/runs/(\d+)/jobs\?filter=latest" % REPO, path)
         if match:
-            return {"jobs": next(c["jobs"] for c in self.cases if c["run"]["id"] == int(match.group(1)))}
+            return {"jobs": copy.deepcopy(self.case(match.group(1))["jobs"])}
+        match = re.match(r"repos/%s/git/matching-refs/heads/(.+)$" % REPO, path)
+        if match:
+            return [{"ref": "refs/heads/" + b} for b in self.branches if b.startswith(match.group(1))]
         match = re.match(r"repos/%s/check-runs/(\d+)/annotations$" % REPO, path)
         if match:
             return next(c["annotations"][match.group(1)] for c in self.cases if match.group(1) in c["annotations"])
@@ -142,6 +161,10 @@ class NeverRerun(unittest.TestCase):
         branch = RECORDED["ios_never_acquired_1"]["run"]["head_branch"]
         self.assert_ignored(FakeGitHub("ios_never_acquired_1", open_prs={branch: "f" * 40}))
 
+    def test_deleted_branch(self):
+        # Refs match by prefix, so a longer name must not count.
+        self.assert_ignored(FakeGitHub("mac_never_acquired", branches=("main-2",)))
+
     def test_another_job_in_the_run_failed(self):
         github = FakeGitHub("mac_never_acquired")
         github.cases[0]["jobs"][0]["conclusion"] = "failure"
@@ -162,7 +185,196 @@ class NeverRerun(unittest.TestCase):
                 self.assert_ignored(github)
 
 
+class LiveGitHub(FakeGitHub):
+    """A clock, and a GitHub where a rerun starts a new attempt that ends after 15 minutes.
+
+    outcomes holds the result of each rerun; when it runs out, there is no runner. events maps a
+    minute to something that happens then, while the watcher sleeps.
+    """
+
+    def __init__(self, name, outcomes=(), events=None):
+        super().__init__(name)
+        self.only = self.cases[0]
+        self.run = self.only["run"]
+        self.start = self.now = finished_at(self.only)
+        self.outcomes = list(outcomes)
+        self.events = dict(events or {})
+        self.ends = None
+        self.reruns = []  # (minute, attempt that was rerun)
+
+    def minute(self):
+        return (self.now - self.start).total_seconds() / 60
+
+    def __call__(self, path, method="GET"):
+        if method == "POST":
+            # What GitHub does: 403 while the run is in progress.
+            if self.run["status"] != "completed":
+                raise RuntimeError("HTTP 403: already running")
+            self.reruns.append((self.minute(), self.run["run_attempt"]))
+            self.run.update(status="queued", conclusion=None, run_attempt=self.run["run_attempt"] + 1)
+            self.ends = self.now + datetime.timedelta(minutes=15)
+        return super().__call__(path, method)
+
+    def finish_attempt(self):
+        outcome = self.outcomes.pop(0) if self.outcomes else "cancelled"
+        self.run.update(status="completed", conclusion="failure" if outcome == "cancelled" else outcome)
+        for job in self.only["jobs"]:
+            if job["labels"] == ["xcode-27"]:
+                job.update(conclusion=outcome, completed_at=self.now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        self.ends = None
+
+    def sleep(self, seconds):
+        wake = self.now + datetime.timedelta(seconds=seconds)
+        while True:
+            due = [self.start + datetime.timedelta(minutes=m) for m in self.events] + ([self.ends] if self.ends else [])
+            if not due or min(due) > wake:
+                break
+            self.now = max(self.now, min(due))
+            if self.now == self.ends:
+                self.finish_attempt()
+            else:
+                self.events.pop(self.minute())()
+        self.now = max(self.now, wake)
+
+    def watch(self, api=None):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return rerun.watch(REPO, self.run["id"], lambda: self.now, self.sleep, api or self)
+
+    def sweep(self):
+        return rerun.sweep(REPO, self.now, self)
+
+
+# Pauses of 5, 10, 20, 40 and 80 minutes, with a 15-minute wait for a runner after each rerun.
+ALL_RERUNS = [(5, 1), (30, 2), (65, 3), (120, 4), (215, 5)]
+
+
+class Watch(unittest.TestCase):
+    def test_reruns_five_times_without_another_event(self):
+        for name in ("ios_never_acquired_1", "mac_never_acquired"):
+            with self.subTest(name):
+                github = LiveGitHub(name)
+                lines, errors = github.watch()
+                self.assertEqual(github.reruns, ALL_RERUNS)
+                self.assertEqual((len(lines), errors), (6, []))
+                self.assertIn("no runner after 5 reruns", lines[-1])
+                self.assertLess(github.minute(), 4 * 60)
+
+    def test_ends_when_a_rerun_gets_a_runner(self):
+        for outcome in ("success", "failure"):
+            with self.subTest(outcome):
+                github = LiveGitHub("ios_never_acquired_1", outcomes=["cancelled", outcome])
+                github.watch()
+                self.assertEqual(github.reruns, ALL_RERUNS[:2])
+                self.assertLessEqual(github.minute(), 50)
+
+    def test_ends_at_once_when_a_runner_was_not_the_problem(self):
+        for name in ("job_timeout", "test_failure", "ios_superseded", "mac_superseded"):
+            with self.subTest(name):
+                github = LiveGitHub(name)
+                github.watch()
+                self.assertEqual((github.reruns, github.minute()), ([], 0))
+
+    def test_a_change_during_a_wait_stops_it(self):
+        def newer_run(github):
+            github.cases.insert(0, copy.deepcopy(github.only))
+            github.cases[0]["run"].update(id=1, run_number=github.run["run_number"] + 1)
+
+        for name, change in (
+            ("ios_never_acquired_1", lambda g: g.open_prs.clear()),
+            ("ios_never_acquired_1", lambda g: g.open_prs.update({g.run["head_branch"]: "f" * 40})),
+            ("mac_never_acquired", lambda g: setattr(g, "branches", ())),
+            ("mac_never_acquired", newer_run),
+            ("mac_never_acquired", lambda g: setattr(g, "state", "disabled_manually")),  # the off switch
+        ):
+            with self.subTest(name):
+                github = LiveGitHub(name)
+                github.events[46] = lambda: change(github)  # the third pause runs from 45 to 65
+                _, errors = github.watch()
+                self.assertEqual((github.reruns, errors), (ALL_RERUNS[:2], []))
+                self.assertLessEqual(github.minute(), 51)
+
+    def test_timer_during_every_wait(self):
+        # Every minute, so also while an attempt runs, just before a rerun is due and when it is due.
+        github = LiveGitHub("ios_never_acquired_1")
+        github.events = {minute: github.sweep for minute in range(1, 400)}
+        github.watch()
+        self.assertEqual(github.reruns, ALL_RERUNS)
+
+    def test_timer_takes_over_from_a_dead_watcher(self):
+        github = LiveGitHub("ios_never_acquired_1")
+        github.events = {minute: github.sweep for minute in range(7, 1000, 10)}
+        github.sleep(1000 * 60)
+        self.assertEqual([attempt for _, attempt in github.reruns], [1, 2, 3, 4, 5])
+
+    def test_second_event_for_the_same_run(self):
+        # The concurrency group makes it wait for the first watcher, but overlapping is harmless too.
+        github = LiveGitHub("ios_never_acquired_1")
+        github.events[31] = github.watch
+        github.watch()
+        github.watch()
+        self.assertEqual(github.reruns, ALL_RERUNS)
+
+    def test_run_that_moves_on_while_it_is_being_judged(self):
+        for attempt_ended in (False, True):
+            with self.subTest(attempt_ended=attempt_ended):
+                github = LiveGitHub("ios_never_acquired_1")
+                github.now += datetime.timedelta(minutes=5)
+
+                def api(path, method="GET"):
+                    answer = github(path, method)
+                    if "/pulls?" in path:  # the last read before the decision
+                        github(("repos/%s/actions/jobs/158320002817/rerun" % REPO), "POST")
+                        if attempt_ended:
+                            github.finish_attempt()
+                    return answer
+
+                self.assertEqual(rerun.sweep(REPO, github.now, api), ([], []))
+                self.assertEqual(github.reruns, [(5, 1)])
+
+    def test_api_errors(self):
+        github = LiveGitHub("ios_never_acquired_1")
+
+        def outage(start, end):
+            def api(path, method="GET"):
+                if start <= github.minute() < end:
+                    raise RuntimeError("HTTP 502")
+                return github(path, method)
+            return api
+
+        _, errors = github.watch(outage(20, 50))
+        self.assertEqual(([attempt for _, attempt in github.reruns], errors), ([1, 2, 3, 4, 5], []))
+
+        # Only errors in a row count: here every other look at the run fails.
+        github, looks = LiveGitHub("ios_never_acquired_1"), []
+
+        def flaky(path, method="GET"):
+            if path.endswith("/rerun-macos-jobs.yml"):
+                looks.append(path)
+                if len(looks) % 2:
+                    raise RuntimeError("HTTP 502")
+            return github(path, method)
+
+        _, errors = github.watch(flaky)
+        self.assertGreater(len(looks), 2 * rerun.MAX_ERRORS)
+        self.assertEqual(([attempt for _, attempt in github.reruns], errors), ([1, 2, 3, 4, 5], []))
+
+        github = LiveGitHub("ios_never_acquired_1")
+        _, errors = github.watch(outage(0, 10000))
+        self.assertEqual((github.minute(), errors), (60, ["HTTP 502"]))
+
+
 class Main(unittest.TestCase):
+    def test_follows_the_run_from_the_event(self):
+        for run_id, expected in (("51254026056", ("watch", 51254026056)), ("", ("sweep",))):
+            with self.subTest(run_id=run_id):
+                calls = []
+                env = {"GITHUB_REPOSITORY": REPO, "GITHUB_STEP_SUMMARY": "", "WATCH_RUN_ID": run_id}
+                with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(io.StringIO()), \
+                        mock.patch.object(rerun, "watch", lambda repo, run, *_: calls.append(("watch", run)) or ([], [])), \
+                        mock.patch.object(rerun, "sweep", lambda *_: calls.append(("sweep",)) or ([], [])):
+                    self.assertEqual(rerun.main(), 0)
+                self.assertEqual(calls, [expected])
+
     def run_main(self, api):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "summary.md")

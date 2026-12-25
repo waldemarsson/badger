@@ -6,6 +6,7 @@
 		attention = false,
 		ticking = false,
 		label,
+		title,
 		disabled = false,
 		onclick
 	}: {
@@ -14,6 +15,8 @@
 		ticking?: boolean;
 		/** "Complete X" / "Mark X as not done". */
 		label: string;
+		/** Tooltip, e.g. with the key that does the same. */
+		title?: string;
 		disabled?: boolean;
 		onclick: () => void;
 	} = $props();
@@ -28,6 +31,7 @@
 	class:task-check-done={done && !ticking}
 	class:task-check-attention={attention && !done && !ticking}
 	aria-label={label}
+	{title}
 	aria-pressed={done || ticking}
 	data-task-check
 	{disabled}

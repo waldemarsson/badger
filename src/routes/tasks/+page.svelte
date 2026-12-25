@@ -39,7 +39,10 @@
 		tasks,
 		toastArea
 	} from '#lib/tasks-state.svelte.js';
-	import { groupLeave, keepRowFocus, motionMs, panelReveal, rowLeave } from '#lib/task-transitions.js';
+	import { findRow, groupLeave, keepRowFocus, liveRows, motionMs, panelReveal, rowFocusSelector, rowId, rowLeave } from '#lib/task-transitions.js';
+	import { moveTarget, triageAction } from '#lib/task-triage.js';
+	import { palette } from '#lib/palette-state.svelte.js';
+	import { scratchpad } from '#lib/scratchpad-state.svelte.js';
 	import { cloudSyncState } from '#lib/cloud-sync.js';
 	import { cloudSync } from '#lib/cloud-sync-state.svelte.js';
 	import TaskRow from '#lib/components/TaskRow.svelte';
@@ -147,31 +150,128 @@
 		void tick().then(() => listEl?.querySelector(`[data-task-row="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: motionMs(1) ? 'smooth' : 'auto' }));
 	}
 
-	/** Closes the panel; focus that was in it goes back to the task's row. */
+	/** Closes the panel; focus that was in it (or nowhere) goes back to the task's row. */
 	function closePanel(): void {
 		const id = selectedId;
-		const hadFocus = !!panelEl?.contains(document.activeElement);
+		const active = document.activeElement;
+		const refocus = !active || active === document.body || !!panelEl?.contains(active);
 		selectedId = null;
-		if (hadFocus) void tick().then(() => listEl?.querySelector<HTMLElement>(`[data-task-row="${id}"] .task-row-button`)?.focus());
+		if (refocus && id !== null) void tick().then(() => focusRow(id));
 	}
 
-	/** Clicking the selected row again closes the panel. */
+	/**
+	 * Clicking the selected row again closes the panel. The row takes focus (WebKit doesn't
+	 * focus clicked buttons), so the keys go on from it.
+	 */
 	function toggleSelect(id: number): void {
+		focusRow(id);
 		if (id === selectedId) closePanel();
 		else select(id);
 	}
 
+	function isField(t: EventTarget | null): boolean {
+		return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
+	}
+
 	/**
 	 * Esc closes the panel unless something nearer used it: an open menu, a panel field, the
-	 * quick-add draft (they prevent the default), or another text field.
+	 * quick-add draft (they prevent the default), or another text field. With no panel it
+	 * leaves quick-add, so the keys below work.
 	 */
 	function onWindowKeydown(e: KeyboardEvent): void {
-		if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || selectedId === null) return;
+		if (e.defaultPrevented || e.isComposing) return;
+		if (e.key !== 'Escape') {
+			triage(e);
+			return;
+		}
+		if (isField(e.target) && e.target !== quickInput) return;
+		if (selectedId !== null) {
+			e.preventDefault();
+			closePanel();
+		} else if (e.target === quickInput) {
+			e.preventDefault();
+			quickInput?.blur();
+		}
+	}
+
+	// ── Keyboard triage ────────────────────────────────────────────────────────
+
+	// Keyboard focus is the cursor: the focused task is the row that contains it.
+	/** The last focused task: where j/k start when no row has focus. */
+	let lastFocused: number | null = null;
+	/** The key that just opened the popover or the title: its repeats must not type there. */
+	let heldKey = '';
+
+	/** Focuses a task's row and scrolls it into view (at once: a held key would outrun smooth scrolling). */
+	function focusRow(id: number): void {
+		const row = findRow(listEl, id);
+		row?.querySelector<HTMLElement>('.task-row-button')?.focus({ preventScroll: true });
+		row?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function focusedId(): number | null {
+		const row = document.activeElement?.closest<HTMLElement>('[data-task-row]');
+		return row && listEl?.contains(row) && !row.closest('[inert]') ? rowId(row) : null;
+	}
+
+	/** j/k and the arrows move; c, s and e act on the focused task (src/lib/task-triage.ts). */
+	function triage(e: KeyboardEvent): void {
 		const t = e.target;
-		const field = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
-		if (field && t !== quickInput) return;
+		if (palette.open || scratchpad.open || isField(t) || (t instanceof Element && t.closest('[role="menu"], [role="dialog"]'))) return;
+		const action = triageAction(e);
+		if (!action || !listEl) return;
+		const id = focusedId();
+		if (action === 'next' || action === 'previous') {
+			const target = moveTarget(liveRows(listEl).map(rowId), id, lastFocused, action === 'next' ? 1 : -1);
+			if (target === null) return;
+			e.preventDefault();
+			focusRow(target);
+			if (selectedId !== null) select(target);
+			return;
+		}
+		const task = id === null ? null : tasks.list.find((x) => x.id === id);
+		// Mid-completion the row still shows, but the task is already done.
+		if (!task || completing.rows[task.id]) return;
 		e.preventDefault();
-		closePanel();
+		heldKey = e.key;
+		if (action === 'complete') void toggle(task);
+		else if (action === 'edit') void editTitle(task.id);
+		else openSchedule(task.id);
+	}
+
+	function openSchedule(id: number): void {
+		const row = findRow(listEl, id);
+		row?.scrollIntoView({ block: 'nearest' }); // the wheel may have moved it out of sight
+		row?.querySelector<HTMLElement>('[data-task-schedule]')?.click();
+	}
+
+	/** Opens the panel with the cursor at the end of the title. */
+	async function editTitle(id: number): Promise<void> {
+		const opening = selectedId === null;
+		select(id);
+		await tick();
+		const title = panelEl?.querySelector<HTMLInputElement>('.task-title-input');
+		// While the column grows in, scrolling to the title would shift the panel's content.
+		title?.focus({ preventScroll: opening && window.matchMedia('(min-width: 1024px)').matches });
+		title?.setSelectionRange(title.value.length, title.value.length);
+	}
+
+	function onWindowKeydownCapture(e: KeyboardEvent): void {
+		if (!e.repeat) heldKey = '';
+		else if (heldKey && e.key === heldKey) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	}
+
+	function onListFocus(e: FocusEvent): void {
+		const row = (e.target as Element).closest<HTMLElement>('[data-task-row]');
+		if (row) lastFocused = rowId(row);
+	}
+
+	/** Focus left a task that is gone from its place: a panel that showed it follows to the next one. */
+	function follow(from: number, to: number): void {
+		if (selectedId === from) select(to);
 	}
 
 	function showOlderDone(): void {
@@ -203,22 +303,22 @@
 		return groups.flatMap((g) => g.items.map((t) => t.id));
 	}
 
-	/** Focus was on the completed row (or the panel's check): move it to the next row's check. */
+	/** Focus was on the completed row: move it to the next row. */
 	function moveFocus(id: number, order: number[]): void {
-		const active = document.activeElement;
-		const row = listEl?.querySelector(`[data-task-row="${id}"]`);
-		const fromRow = !!row && row.contains(active);
-		if (!fromRow) return;
+		if (focusedId() !== id) return;
 		const next = nextFocusId(order, id);
-		const target = next === null ? quickInput : listEl?.querySelector<HTMLElement>(`[data-task-row="${next}"] [data-task-check]`);
+		const target = next === null ? quickInput : findRow(listEl, next)?.querySelector<HTMLElement>(rowFocusSelector(document.activeElement));
 		target?.focus();
+		if (next !== null) follow(id, next);
 	}
 
 	async function toggle(t: Task): Promise<void> {
 		actionError = '';
 		if (t.done) {
+			const after = focusedId() === t.id ? keepRowFocus(listEl, t.id, () => quickInput) : null;
 			try {
 				await reopenTask(t.id);
+				after?.();
 			} catch (e) {
 				actionError = String(e);
 			}
@@ -254,6 +354,7 @@
 		selected={t.id === selectedId}
 		ticking={completing.rows[t.id]?.phase === 'tick'}
 		menus
+		keys
 		onselect={() => toggleSelect(t.id)}
 		ontoggle={() => void toggle(t)}
 		ondetails={() => select(t.id)}
@@ -261,11 +362,11 @@
 			if (selectedId === t.id) selectedId = null;
 		}}
 		onerror={(message) => (actionError = message)}
-		keepfocus={() => keepRowFocus(listEl, t.id, () => quickInput)}
+		keepfocus={() => keepRowFocus(listEl, t.id, () => quickInput, (next) => follow(t.id, next))}
 	/>
 {/snippet}
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} onkeydowncapture={onWindowKeydownCapture} />
 
 <!-- The panel is a column only while a task is selected; otherwise the list spans the width. -->
 <div class="lg:flex lg:min-h-[calc(100vh-4.25rem)]">
@@ -358,7 +459,7 @@
 			</div>
 		{/if}
 
-		<div bind:this={listEl}>
+		<div bind:this={listEl} class="task-triage" onfocusin={onListFocus}>
 			<!-- Switching scope swaps the list at once (keyed), so rows and groups don't slide. -->
 			{#key scope.key}
 				<div class="space-y-1" in:fade={{ duration: motionMs(120) }}>

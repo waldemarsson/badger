@@ -1513,8 +1513,18 @@
   }
 
   .note-prose .calc-table .calc-expr {
-    @apply whitespace-pre-wrap;
+    @apply select-none whitespace-pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  /* WebKit fills a selected line to the edge of its block. A hidden inline-block with the
+     visible text inside doesn't, nor does the unselectable cell around it. */
+  .note-prose .calc-line {
+    @apply invisible inline-block;
+  }
+
+  .note-prose .calc-text {
+    @apply visible select-text;
   }
 
   /* A grouped number (`1 380,50`) never wraps at its spaces. */
@@ -1544,10 +1554,15 @@
 
   .note-prose .calc-row-blank td {
     height: 0.75em;
+    line-height: 0.75;
   }
 
   .note-prose .calc-copy {
-    @apply cursor-pointer rounded-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400;
+    @apply inline-block cursor-pointer transition-colors;
+  }
+
+  .note-prose .calc-copy button {
+    @apply pointer-events-none rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400;
     font: inherit;
     color: inherit;
   }
@@ -1714,6 +1729,20 @@
 
   .task-row-selected {
     @apply bg-sky-50 ring-1 ring-inset ring-sky-200 hover:bg-sky-50 dark:bg-sky-500/10 dark:ring-sky-500/30 dark:hover:bg-sky-500/10;
+  }
+
+  /* /tasks: the focused row is the cursor of the triage keys, so the whole row shows it. The
+     margin keeps its group header and the undo toast clear of it when it scrolls into view. */
+  .task-triage .task-row {
+    @apply scroll-my-16;
+  }
+
+  .task-triage .task-row:focus-within {
+    @apply ring-2 ring-inset ring-sky-400 dark:ring-sky-400;
+  }
+
+  .task-triage .task-row-button:focus-visible {
+    @apply ring-0 ring-offset-0;
   }
 
   /* A list item wrapping one row: a hairline above every one but the first, indented to the

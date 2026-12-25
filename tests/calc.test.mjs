@@ -380,7 +380,7 @@ test('read view: a result copies its shown number without the flag; errors have 
 	renderCalcBlocks(root);
 	const buttons = root.querySelectorAll('button');
 	assert.deepEqual(
-		buttons.map((b) => [b.textContent, b.getAttribute('data-calc-copy'), b.getAttribute('type')]),
+		buttons.map((b) => [b.textContent, b.parentNode.getAttribute('data-calc-copy'), b.getAttribute('type')]),
 		[
 			['12 424,50', '12 424,50', 'button'],
 			['12 424,50 ⚠', '12 424,50', 'button']
@@ -388,6 +388,15 @@ test('read view: a result copies its shown number without the flag; errors have 
 	);
 	const error = root.querySelectorAll('.calc-row-error')[0];
 	assert.equal(error.querySelectorAll('button').length, 0);
+});
+
+test('read view: a blank line holds a line break, so copying across it keeps it', () => {
+	const root = rendered(['calc', 'a = 1\n\n\nb = 2\n']);
+	renderCalcBlocks(root);
+	assert.deepEqual(
+		root.querySelectorAll('.calc-text').map((t) => t.childNodes.map((n) => n.outerHTML).join('')),
+		['a = 1', '<br></br>', '<br></br>', 'b = 2']
+	);
 });
 
 test('read view: other code blocks stay byte-identical; empty calc blocks render nothing', () => {
@@ -426,7 +435,7 @@ test('read view: highlighted sources come from the given highlighter', () => {
 		}
 	});
 	const [expr, result] = root.querySelectorAll('tr')[0].childNodes;
-	assert.equal(expr.childNodes[0].className, 'hl');
+	assert.equal(expr.querySelectorAll('.calc-text')[0].childNodes[0].className, 'hl');
 	assert.equal(expr.textContent, 'x = 2 // two');
 	assert.equal(result.textContent, '2');
 });

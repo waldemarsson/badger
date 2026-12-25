@@ -698,6 +698,43 @@ fn note_throws_for_unknown_and_invalid_titles() {
     assert_eq!(err(&o).kind, ErrorKind::User);
 }
 
+/// What `code` gives when `note('c')` is a JSON note holding `body`.
+fn with_json_note(code: &str, body: &str) -> RunOutcome {
+    let body = body.to_string();
+    run(code, &opts(), Arc::new(AtomicBool::new(false)), move |_| {
+        Ok(Some(NoteValue::Json(body.clone())))
+    })
+}
+
+#[test]
+fn note_accepts_comments_and_trailing_commas_like_the_editor() {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../tests/fixtures/jsonc-cases.json")).unwrap();
+    assert!(cases.len() > 25);
+    for case in &cases {
+        let text = case["text"].as_str().unwrap();
+        let o = with_json_note("JSON.stringify(note('c'))", text);
+        match case["minified"].as_str() {
+            Some(minified) => {
+                assert_eq!(o.error, None, "{text}");
+                assert_eq!(o.value.as_deref(), Some(minified), "{text}");
+            }
+            None => assert_eq!(
+                err(&o).message,
+                "Uncaught SyntaxError: Note \"c\" is not valid JSON",
+                "{text}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn note_leaves_comment_marks_inside_strings_alone() {
+    let body = r#"{"u": "http://x", "s": "/* a */ ,]", "e": "\"//",} // end"#;
+    let o = with_json_note("const n = note('c'); [n.u, n.s, n.e].join('|')", body);
+    assert_eq!(o.value.as_deref(), Some("http://x|/* a */ ,]|\"//"));
+}
+
 #[test]
 fn a_5_mb_json_note_fits_in_memory() {
     let row = r#"{"customer":"Acme","amount":1200.5,"tags":["a","b"]},"#;

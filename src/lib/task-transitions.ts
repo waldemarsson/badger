@@ -38,25 +38,48 @@ export function panelReveal(node: HTMLElement, { duration = 180 }: { duration?: 
 }
 
 /** Rows under `root` in list order, without leaving ones (Svelte makes an outroing row inert). */
-function liveRows(root: ParentNode): HTMLElement[] {
+export function liveRows(root: ParentNode): HTMLElement[] {
 	return [...root.querySelectorAll<HTMLElement>('[data-task-row]')].filter((el) => !el.closest('[inert]'));
+}
+
+/** The task a row shows. */
+export function rowId(row: HTMLElement): number {
+	return Number(row.dataset.taskRow);
+}
+
+/** A task's row where it shows now (not a copy that is sliding out). */
+export function findRow(root: ParentNode | undefined, id: number): HTMLElement | undefined {
+	return root ? liveRows(root).find((el) => rowId(el) === id) : undefined;
+}
+
+/**
+ * What to focus in the next row when focus leaves one: the title if it was on the title (as
+ * the keys leave it), else the check.
+ */
+export function rowFocusSelector(active: Element | null): string {
+	return active?.matches('.task-row-button') ? '.task-row-button' : '[data-task-check]';
 }
 
 /**
  * Called before a row action that may move or remove the row (Schedule, Delete); run what it
  * returns once the action succeeded. When that lost keyboard focus (the row left), focus goes
- * to the task's row where it now shows, else the next row's check (the previous at the end),
- * else `fallback` (quick-add, New task).
+ * to the task's row where it now shows, else the next row (the previous at the end; `onnext`
+ * gets its id), else `fallback` (quick-add, New task).
  */
-export function keepRowFocus(root: ParentNode | undefined, id: number, fallback: () => HTMLElement | null | undefined): () => void {
-	const order = root ? liveRows(root).map((el) => Number(el.dataset.taskRow)) : [];
+export function keepRowFocus(
+	root: ParentNode | undefined,
+	id: number,
+	fallback: () => HTMLElement | null | undefined,
+	onnext?: (id: number) => void
+): () => void {
+	const order = root ? liveRows(root).map(rowId) : [];
+	const selector = rowFocusSelector(document.activeElement);
 	return () =>
 		void tick().then(() => {
 			const active = document.activeElement;
 			const lost = !active || active === document.body || !active.isConnected || !!active.closest('[inert]');
 			if (!root || !lost) return;
-			const rows = liveRows(root);
-			const byId = (x: number) => rows.find((el) => Number(el.dataset.taskRow) === x);
+			const byId = (x: number) => findRow(root, x);
 			const own = byId(id);
 			if (own) {
 				own.querySelector<HTMLElement>('.task-row-button')?.focus();
@@ -66,8 +89,9 @@ export function keepRowFocus(root: ParentNode | undefined, id: number, fallback:
 				order.filter((x) => x === id || byId(x)),
 				id
 			);
-			const target = next === null ? fallback() : byId(next)?.querySelector<HTMLElement>('[data-task-check]');
+			const target = next === null ? fallback() : byId(next)?.querySelector<HTMLElement>(selector);
 			target?.focus();
+			if (next !== null) onnext?.(next);
 		});
 }
 

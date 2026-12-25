@@ -38,7 +38,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 
 ## Wave 5: macOS QoL · SWF-130
 
-14. **Keyboard-first task triage on `/tasks`** · macOS · Plan · SWF-136: `j`/`k` navigation, a reschedule popover, complete and edit shortcuts.
+14. **Keyboard-first task triage on `/tasks`** · macOS · SWF-136: done, see Done.
 15. **JSONC in JSON notes and fenced blocks** · macOS · Plan · SWF-137: comments (and trailing commas) in JSON notes; today they show as lint errors and Format refuses them. Needs a new dependency, so it needs the owner's OK. Findings from a spike on the current dependencies:
     - `@lezer/json` has no comment syntax: `//`, `/* */` and trailing commas parse as error nodes, so lint, Format and Minify (which refuse error nodes) reject them.
     - `@codemirror/language-data` has no `jsonc` entry and maps `json5` to plain JSON, so neither gives comment support.
@@ -83,6 +83,7 @@ Not planned; don't propose these again.
 
 ## Done
 
+- Keyboard-first task triage — on `/tasks`, `j`/`k` or the arrows move between tasks, `c` completes, `s` reschedules and `e` edits in the details panel, which follows along when it is open; Schedule (on Today too) is now a popover that reads a typed date (`fri 14:00`, `in 2 days`) above the presets; the keys are fixed and there is none for delete; no new dependencies; see `docs/architecture.md`, Tasks
 - iPhone tasks from notes — a note's `⋯` menu has `New task…` (the New task sheet, with the new task linked to the note) and `Link a task…` (a searchable list of open tasks where a tap links, moves a link from another note, or unlinks); links sync through the existing `noteSyncId` field; no tasks from checkboxes or selected text, and one note per task; no new dependencies
 - iOS daily notifications — two opt-in local notifications in Settings › Notifications: a morning digest (every day, 08:30 by default: overdue and due-today counts, up to three task titles, a waiting handover; skipped when there is nothing) and a handover reminder (Monday to Friday, 16:45 by default, only while the day's handover is empty); scheduled seven days ahead, settings stay on the iPhone, no new dependencies; see `docs/architecture.md`, iPhone local notifications
 - iPhone note editor keys and suggestions — the bar above the keyboard scrolls sideways and has checkbox, `#`, `[[`, code block, bold, italic, heading, bullet list, quote, calc block and today's date, with hide keyboard fixed at the right; formatting keys toggle, and work on every selected line. Typing `[[` or `#` plus a character shows matching notes (and `Create “…”`) or tags in a row above the bar, ranked as on the Mac; customers, projects, issues and tasks are not offered; no new dependencies

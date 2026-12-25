@@ -16,6 +16,7 @@
 	} from '#lib/tasks.js';
 	import { deleteTask, rescheduleTask } from '#lib/tasks-state.svelte.js';
 	import ContextMenu, { type MenuItem } from '#lib/components/ContextMenu.svelte';
+	import SchedulePopover from '#lib/components/SchedulePopover.svelte';
 	import TaskCheck from '#lib/components/TaskCheck.svelte';
 	import TaskChips from '#lib/components/TaskChips.svelte';
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -40,6 +41,7 @@
 		selected = false,
 		ticking = false,
 		menus = false,
+		keys = false,
 		onselect,
 		ontoggle,
 		ondetails,
@@ -55,6 +57,8 @@
 		ticking?: boolean;
 		/** Show Schedule (open tasks) and More (Complete, Copy link, Delete). */
 		menus?: boolean;
+		/** The page has the triage keys (C, S, E): the tooltips name them. */
+		keys?: boolean;
 		onselect: () => void;
 		ontoggle: () => void;
 		/** Shows a Details button (opens the panel). */
@@ -76,7 +80,9 @@
 	// ── Menus ───────────────────────────────────────────────────────────────────
 
 	type MenuKind = 'schedule' | 'more';
-	let menu = $state<{ kind: MenuKind; x: number; y: number; h: number; button: HTMLElement } | null>(null);
+	let rowEl: HTMLElement;
+	/** `back`: what had focus in the row when the menu opened, else its button. */
+	let menu = $state<{ kind: MenuKind; x: number; y: number; h: number; button: HTMLElement; back: HTMLElement } | null>(null);
 	/** The outside click that closed a menu also clicks its button: don't reopen it. */
 	let dismissed: { kind: MenuKind; at: number } | null = null;
 
@@ -95,17 +101,19 @@
 		}
 		if (dismissed?.kind === kind && performance.now() - dismissed.at < 300) return;
 		const rect = button.getBoundingClientRect();
-		menu = { kind, x: rect.right, y: rect.bottom + 4, h: rect.height + 4, button };
+		const active = document.activeElement;
+		const back = active instanceof HTMLElement && rowEl.contains(active) ? active : button;
+		menu = { kind, x: rect.right, y: rect.bottom + 4, h: rect.height + 4, button, back };
 	}
 
 	function closeMenu(refocus: boolean): void {
 		const m = menu;
 		menu = null;
 		dismissed = m && !refocus ? { kind: m.kind, at: performance.now() } : null;
-		if (refocus && m?.button.isConnected) m.button.focus();
+		if (refocus && m?.back.isConnected) m.back.focus();
 	}
 
-	// ContextMenu calls onclose before an item's run, so items must not read `menu`.
+	// Both popups call onclose before an item's run, so items must not read `menu`.
 	const scheduleItems = $derived.by<MenuItem[]>(() => {
 		const items: MenuItem[] = [];
 		if (overdue || dueToday) {
@@ -150,16 +158,23 @@
 	/** Moves the due date/time to now + 60 min (minute-floored) through `reschedule_task`. */
 	async function reschedulePlusHour(): Promise<void> {
 		const target = rescheduleTarget('1h', task, new Date());
-		const after = keepfocus?.();
-		if (await act(() => rescheduleTask(task.id, target.dueDate, target.dueTime))) after?.();
+		await reschedule(target.dueDate, target.dueTime);
 	}
 
 	/** Moves the due date only (the time stays); a preset on the current date writes nothing. */
 	async function schedule(preset: SchedulePreset): Promise<void> {
 		const date = scheduleDate(preset, new Date());
-		if (date === task.due_date) return;
+		if (date !== task.due_date) await reschedule(date, date ? task.due_time : null);
+	}
+
+	/** A typed date; the current due writes nothing. */
+	async function scheduleTyped(date: string, time: string | null): Promise<void> {
+		if (date !== task.due_date || time !== task.due_time) await reschedule(date, time);
+	}
+
+	async function reschedule(date: string | null, time: string | null): Promise<void> {
 		const after = keepfocus?.();
-		if (await act(() => rescheduleTask(task.id, date, date ? task.due_time : null))) after?.();
+		if (await act(() => rescheduleTask(task.id, date, time))) after?.();
 	}
 
 	async function remove(): Promise<void> {
@@ -179,12 +194,13 @@
 	}
 </script>
 
-<div class="task-row group" class:task-row-selected={selected} class:task-row-menu-open={menu !== null} data-task-row={task.id}>
+<div bind:this={rowEl} class="task-row group" class:task-row-selected={selected} class:task-row-menu-open={menu !== null} data-task-row={task.id}>
 	<TaskCheck
 		done={task.done}
 		attention={needsAttention(task, now)}
 		{ticking}
 		label={task.done ? `Mark ${task.title} as not done` : `Complete ${task.title}`}
+		title={keys ? (task.done ? 'Mark as not done (C)' : 'Complete (C)') : undefined}
 		onclick={ontoggle}
 	/>
 	<button type="button" class="task-row-button" aria-current={selected ? 'true' : undefined} onclick={onselect}>
@@ -221,9 +237,10 @@
 					type="button"
 					class="task-row-action"
 					class:task-row-action-on={menu?.kind === 'schedule'}
-					title="Schedule"
+					title={keys ? 'Schedule (S)' : 'Schedule'}
 					aria-label="Schedule {task.title}"
-					aria-haspopup="menu"
+					aria-haspopup="dialog"
+					data-task-schedule
 					aria-expanded={menu?.kind === 'schedule'}
 					onclick={(e) => toggleMenu('schedule', e.currentTarget)}
 				>
@@ -231,7 +248,7 @@
 				</button>
 			{/if}
 			{#if ondetails}
-				<button type="button" class="task-row-action" title="Details" aria-label="Details for {task.title}" onclick={ondetails}>
+				<button type="button" class="task-row-action" title={keys ? 'Details (E)' : 'Details'} aria-label="Details for {task.title}" onclick={ondetails}>
 					<PanelRight size={16} />
 				</button>
 			{/if}
@@ -251,14 +268,16 @@
 			{/if}
 		</div>
 	{/if}
-	{#if menu}
+	{#if menu?.kind === 'schedule'}
+		<SchedulePopover {task} {now} anchor={menu.button} presets={scheduleItems} onpick={(date, time) => void scheduleTyped(date, time)} onclose={closeMenu} />
+	{:else if menu}
 		<ContextMenu
 			x={menu.x}
 			y={menu.y}
 			anchorHeight={menu.h}
 			align="end"
-			label={menu.kind === 'schedule' ? `Schedule ${task.title}` : `Actions for ${task.title}`}
-			items={menu.kind === 'schedule' ? scheduleItems : moreItems}
+			label="Actions for {task.title}"
+			items={moreItems}
 			onclose={closeMenu}
 		/>
 	{/if}

@@ -59,6 +59,7 @@
 	type Field = 'title' | 'notes' | 'due' | 'reminders' | 'repeat' | 'issue' | 'note' | 'delete';
 	let error = $state<{ at: Field; message: string } | null>(null);
 	let confirmDelete = $state(false);
+	let rootEl: HTMLElement;
 
 	// Title and notes: local while being edited, otherwise they follow the task (sync, undo).
 	let title = $state('');
@@ -121,13 +122,13 @@
 		if (e.isComposing) return;
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			(e.currentTarget as HTMLInputElement).blur();
+			leaveField();
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopPropagation();
 			title = task.title;
 			editingTitle = false;
-			(e.currentTarget as HTMLInputElement).blur();
+			leaveField();
 		}
 	}
 
@@ -291,13 +292,18 @@
 		});
 	}
 
-	/** Esc leaves a field first (blurs it), then closes the panel. */
+	/** Leaves a field (which saves it) but stays in the panel, so closing it finds the way back to the row. */
+	function leaveField(): void {
+		rootEl.focus({ preventScroll: true });
+	}
+
+	/** Esc leaves a field first, then closes the panel. */
 	function onPanelKeydown(e: KeyboardEvent): void {
 		if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || menu) return;
 		e.preventDefault();
 		const target = e.target;
 		if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
-			target.blur();
+			leaveField();
 			return;
 		}
 		onclose();
@@ -311,7 +317,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="flex flex-col gap-5" onkeydown={onPanelKeydown}>
+<div bind:this={rootEl} tabindex="-1" class="flex flex-col gap-5 focus:outline-none" onkeydown={onPanelKeydown}>
 	<div class="flex items-center justify-between">
 		<span class="task-eyebrow">Task</span>
 		<button type="button" class="btn-icon-ghost" aria-label="Close details" title="Close (Esc)" onclick={onclose}><X size={16} /></button>

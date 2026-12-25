@@ -1,7 +1,7 @@
-// ```json blocks in markdown notes, the scratchpad and handovers: while the caret is in
-// one, "Format" and "Minify" chips sit on its opening fence line; ⇧⌥F formats the block
-// under the caret (and does nothing elsewhere, so the key falls through). Invalid JSON
-// shows an inline error next to the chips and changes nothing. Blocks are not linted.
+// ```json and ```jsonc blocks in markdown notes, the scratchpad and handovers: while the
+// caret is in one, "Format" and "Minify" chips sit on its opening fence line; ⇧⌥F formats
+// the block under the caret (and does nothing elsewhere, so the key falls through). Invalid
+// JSON shows an inline error next to the chips and changes nothing. Blocks are not linted.
 // Finding blocks and the edit live in src/lib/json-format.ts.
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
@@ -28,7 +28,7 @@ const blockErrorField = StateField.define<BlockError | null>({
 
 /**
  * Formats or minifies the json block at `pos` (default: the caret) in one transaction.
- * False when `pos` is not in a closed ```json block, or the editor is read-only.
+ * False when `pos` is not in a closed ```json or ```jsonc block, or the editor is read-only.
  */
 export function formatJsonBlock(view: EditorView, mode: JsonFormatMode, pos = view.state.selection.main.head): boolean {
 	const { state } = view;

@@ -1,0 +1,187 @@
+[
+  {
+    "text": "// head\n{\"a\": 1} // tail",
+    "minified": "{\"a\":1}"
+  },
+  {
+    "text": "/* a */ [1, /* b */ 2 /* c */, 3] /* d */",
+    "minified": "[1,2,3]"
+  },
+  {
+    "text": "{\n  // why\n  \"a\": 1, // one\n  /* two */ \"b\": [1, 2,],\n}",
+    "minified": "{\"a\":1,\"b\":[1,2]}"
+  },
+  {
+    "text": "{\"a\" /* k */ : /* v */ 1 /* x */ , \"b\": 2}",
+    "minified": "{\"a\":1,\"b\":2}"
+  },
+  {
+    "text": "[1 // one\n, 2 // two\n]",
+    "minified": "[1,2]"
+  },
+  {
+    "text": "[1, // trailing\n]",
+    "minified": "[1]"
+  },
+  {
+    "text": "[1 /* , */ , /* ] */ ]",
+    "minified": "[1]"
+  },
+  {
+    "text": "[[1,],{\"a\":[],},]",
+    "minified": "[[1],{\"a\":[]}]"
+  },
+  {
+    "text": "{\"url\":\"http://x\",\"s\":\"/* no */ // no\",\"c\":\",]\",\"q\":\"\\\"// x\\\\\"}",
+    "minified": "{\"url\":\"http://x\",\"s\":\"/* no */ // no\",\"c\":\",]\",\"q\":\"\\\"// x\\\\\"}"
+  },
+  {
+    "text": "/* * ** / å 🚀 \"x\" **/ \"ok\"",
+    "minified": "\"ok\""
+  },
+  {
+    "text": "/***/[]/**/",
+    "minified": "[]"
+  },
+  {
+    "text": "// a \"quote\n// [,]\nnull //",
+    "minified": "null"
+  },
+  {
+    "text": "/*\n * lines\n */\n{\"å\": \"🚀\"}",
+    "minified": "{\"å\":\"🚀\"}"
+  },
+  {
+    "text": "{'a': 1}",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "{a: 1}",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "[1,,2]",
+    "error": {
+      "line": 1,
+      "col": 4
+    }
+  },
+  {
+    "text": "[1,,]",
+    "error": {
+      "line": 1,
+      "col": 4
+    }
+  },
+  {
+    "text": "[,]",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "{,}",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "{\"a\":,}",
+    "error": {
+      "line": 1,
+      "col": 6
+    }
+  },
+  {
+    "text": "01",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "0x1F",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "[1] /* open",
+    "error": {
+      "line": 1,
+      "col": 5
+    }
+  },
+  {
+    "text": "/*/ [1]",
+    "error": {
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "text": "// only",
+    "error": {
+      "line": 1,
+      "col": 8
+    }
+  },
+  {
+    "text": "/* only */",
+    "error": {
+      "line": 1,
+      "col": 11
+    }
+  },
+  {
+    "text": "[1 /**/ 2]",
+    "error": {
+      "line": 1,
+      "col": 9
+    }
+  },
+  {
+    "text": "1/**/2",
+    "error": {
+      "line": 1,
+      "col": 6
+    }
+  },
+  {
+    "text": "[1, 2",
+    "error": {
+      "line": 1,
+      "col": 6
+    }
+  },
+  {
+    "text": "1,",
+    "error": {
+      "line": 1,
+      "col": 2
+    }
+  },
+  {
+    "text": "{} / x",
+    "error": {
+      "line": 1,
+      "col": 4
+    }
+  },
+  {
+    "text": "\"a\n// b\"",
+    "error": {
+      "line": 1,
+      "col": 1
+    }
+  }
+]

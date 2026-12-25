@@ -31,7 +31,7 @@ test('formatNumber shows nothing for NaN and Infinity', () => {
 const { calcBlocks, isCalcInfo, hasCalcFence } = await import('../src/lib/calc.ts');
 const { Text } = await import('@codemirror/state');
 const { GFM, parser } = await import('@lezer/markdown');
-const { jsonLanguage } = await import('@codemirror/lang-json');
+const { jsoncLanguage } = await import('@shopify/lang-jsonc');
 
 const md = parser.configure(GFM);
 const docOf = (source) => Text.of(source.split('\n'));
@@ -91,7 +91,7 @@ test('empty blocks, other languages, indented code, calc-free and JSON notes giv
 	assert.deepEqual(blockTexts('# Plain note\n\nNo formulas, `calc` inline.'), []);
 	assert.deepEqual(blockTexts(''), []);
 	const json = '{"calc": "```calc", "a": [1, 2]}';
-	assert.deepEqual(calcBlocks(jsonLanguage.parser.parse(json), docOf(json)), []);
+	assert.deepEqual(calcBlocks(jsoncLanguage.parser.parse(json), docOf(json)), []);
 });
 
 // ── Syntax colors ─────────────────────────────────────────────────────────────

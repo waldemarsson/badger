@@ -1,13 +1,13 @@
 // JSON mode of the note editor (JSON notes and the scratchpad in JSON): JSON highlighting,
 // folding, bracket matching and closing, a parse-error lint, and ⇧⌥F to format the whole
-// document. No markdown preview, no `/`, `#` or `[[` menus. The formatter is the
-// Lezer-tree printer in src/lib/json-format.ts.
+// document. Comments and trailing commas are fine (JSONC). No markdown preview, no `/`, `#`
+// or `[[` menus. The formatter is the Lezer-tree printer in src/lib/json-format.ts.
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { json } from '@codemirror/lang-json';
 import { bracketMatching, foldGutter, foldKeymap, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
 import { Facet, Prec, type Extension } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
+import { jsonc } from '@shopify/lang-jsonc';
 import { codeHighlight } from '#lib/editor/theme.js';
 import { changedSpan, formatJsonAs, jsonErrorMessage, jsonStateLintError, type JsonFormatMode } from '#lib/json-format.js';
 
@@ -49,7 +49,7 @@ async function jsonDiagnostics(view: EditorView): Promise<Diagnostic[]> {
 
 export function jsonMode(): Extension {
 	return [
-		json(),
+		jsonc(),
 		syntaxHighlighting(codeHighlight),
 		foldGutter(),
 		bracketMatching(),

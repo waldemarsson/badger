@@ -1,9 +1,11 @@
+import './helpers/lib-resolve.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { EditorState, Text } from '@codemirror/state';
 import { GFM, parser } from '@lezer/markdown';
-import { json, jsonLanguage } from '@codemirror/lang-json';
 
+const { jsonc, jsoncLanguage } = await import('@shopify/lang-jsonc');
 const { formatJson, minifyJson, jsonErrorMessage, jsonLintError, jsonTreeLintError, jsonStateLintError, changedSpan, isJsonInfo, findJsonBlock, jsonBlockEdit } = await import(
 	'../src/lib/json-format.ts'
 );
@@ -48,14 +50,15 @@ test('invalid input is refused with the line and column of the first error', () 
 	const cases = [
 		['', 1, 1],
 		['   ', 1, 4],
-		['{"a":1,}', 1, 8],
+		['{"a":1,,}', 1, 8],
 		['[1 2]', 1, 4],
 		['{\n  "a": 1\n  "b": 2\n}', 3, 3],
 		['{} x', 1, 4],
 		['"open', 1, 1],
 		['01', 1, 2],
 		['{"a": 1}}', 1, 9],
-		['// c\n{}', 1, 1],
+		['// c', 1, 5],
+		['{} /* c', 1, 4],
 		['{"a": "\t"}', 1, 7]
 	];
 	for (const [text, line, col] of cases) {
@@ -79,18 +82,18 @@ test('lint: one error with a visible range, none for blank or valid text', () =>
 	assert.equal(jsonLintError('{"a": [1]}'), null);
 	assert.deepEqual(jsonLintError('[1 2]'), { from: 3, to: 4, message: 'Invalid JSON: line 1, col 4' });
 	// A missing token marks the next character, or the last one at the end.
-	assert.deepEqual(jsonLintError('[1,]'), { from: 3, to: 4, message: 'Invalid JSON: line 1, col 4' });
+	assert.deepEqual(jsonLintError('[1,,]'), { from: 3, to: 4, message: 'Invalid JSON: line 1, col 4' });
 	assert.deepEqual(jsonLintError('{"a":'), { from: 4, to: 5, message: 'Invalid JSON: line 1, col 6' });
 });
 
 test('lint reads the given tree and document (the editor\'s), not a fresh parse', () => {
-	const lint = (text, tree = jsonLanguage.parser.parse(text)) => jsonTreeLintError(tree, Text.of(text.split('\n')));
+	const lint = (text, tree = jsoncLanguage.parser.parse(text)) => jsonTreeLintError(tree, Text.of(text.split('\n')));
 	assert.deepEqual(lint('{\n  "a": 1\n  "b": 2\n}'), { from: 13, to: 14, message: 'Invalid JSON: line 3, col 3' });
 	assert.equal(lint('[1]'), null);
 	// Blank stays clean whatever the tree says (an empty JSON note is not an error).
-	assert.equal(lint(' \n ', jsonLanguage.parser.parse('[1 2]')), null);
+	assert.equal(lint(' \n ', jsoncLanguage.parser.parse('[1 2]')), null);
 	// The tree is the source of truth: a valid tree for invalid text lints nothing.
-	assert.equal(lint('[1 2]', jsonLanguage.parser.parse('[1,2]')), null);
+	assert.equal(lint('[1 2]', jsoncLanguage.parser.parse('[1,2]')), null);
 });
 
 // A JSON document far larger than one parse slice, with its only error at the very end.
@@ -98,7 +101,7 @@ const bigJson = (tail) => '[' + Array.from({ length: 20000 }, (_, i) => `{"id": 
 
 test('state lint parses in slices, yielding between them, until the tree is complete', async () => {
 	const text = bigJson(' x]');
-	const state = EditorState.create({ doc: text, extensions: json() });
+	const state = EditorState.create({ doc: text, extensions: jsonc() });
 	let pauses = 0;
 	const error = await jsonStateLintError(() => state, 1, async () => void pauses++);
 	assert.ok(pauses > 1, `expected several slices, got ${pauses + 1}`);
@@ -107,7 +110,7 @@ test('state lint parses in slices, yielding between them, until the tree is comp
 });
 
 test('state lint gives up when the document changes between slices', async () => {
-	let state = EditorState.create({ doc: bigJson(' x]'), extensions: json() });
+	let state = EditorState.create({ doc: bigJson(' x]'), extensions: jsonc() });
 	let pauses = 0;
 	const pause = async () => {
 		pauses++;
@@ -119,23 +122,122 @@ test('state lint gives up when the document changes between slices', async () =>
 
 test('state lint: none for a blank document, one without a parser or a destroyed view; one yield for small ones', async () => {
 	const never = async () => assert.fail('must not pause');
-	const blank = EditorState.create({ doc: ' \n\t', extensions: json() });
+	const blank = EditorState.create({ doc: ' \n\t', extensions: jsonc() });
 	assert.equal(await jsonStateLintError(() => blank, 1, never), null);
 	const plain = EditorState.create({ doc: '[1 2]' });
 	assert.equal(await jsonStateLintError(() => plain, 1, never), null);
 	assert.equal(await jsonStateLintError(() => null, 1, never), null);
-	const small = EditorState.create({ doc: '[1 2]', extensions: json() });
+	const small = EditorState.create({ doc: '[1 2]', extensions: jsonc() });
 	let pauses = 0;
 	assert.deepEqual(await jsonStateLintError(() => small, 50, async () => void pauses++), jsonLintError('[1 2]'));
 	assert.equal(pauses, 1, 'yields once between building the tree and walking it');
 });
 
 test('state lint drops the result when the document changes after the tree is built', async () => {
-	let state = EditorState.create({ doc: '[1 2]', extensions: json() });
+	let state = EditorState.create({ doc: '[1 2]', extensions: jsonc() });
 	const edit = async () => {
 		state = state.update({ changes: { from: 0, insert: ' ' } }).state;
 	};
 	assert.equal(await jsonStateLintError(() => state, 50, edit), null);
+});
+
+// ── Comments and trailing commas ──────────────────────────────────────────────
+
+// Shared with the playground's note() (src-tauri/src/js_runner/tests.rs).
+const cases = JSON.parse(readFileSync(new URL('./fixtures/jsonc-cases.json', import.meta.url), 'utf8'));
+
+test('the shared cases: accepted and minified to plain JSON, or refused at the same place', () => {
+	for (const { text, minified, error } of cases) {
+		const name = JSON.stringify(text);
+		if (error) {
+			assert.equal(formatJson(text).ok, false, name);
+			assert.equal(jsonLintError(text)?.message, jsonErrorMessage(error), name);
+		} else {
+			assert.equal(jsonLintError(text), null, name);
+			assert.equal(ok(minifyJson(text)), minified, name);
+			assert.equal(ok(minifyJson(ok(formatJson(text)))), minified, name);
+		}
+	}
+});
+
+test('format keeps comments on their own line or after their value, and trailing commas', () => {
+	const text = [
+		'// head',
+		'{ // open',
+		'      // own line',
+		'  "a":1, // after a comma',
+		'  "b":[1,2,] /* after a value */,',
+		'  /* leads */ "c":{ /* only */ },',
+		'  /* one */ /* two */',
+		'  "d":/* before a value */true',
+		'      /* last */',
+		'} // tail',
+		'// end'
+	].join('\n');
+	const want = [
+		'// head',
+		'{ // open',
+		'  // own line',
+		'  "a": 1, // after a comma',
+		'  "b": [',
+		'    1,',
+		'    2,',
+		'  ] /* after a value */,',
+		'  /* leads */ "c": {',
+		'    /* only */',
+		'  },',
+		'  /* one */ /* two */',
+		'  "d": /* before a value */ true',
+		'  /* last */',
+		'} // tail',
+		'// end'
+	].join('\n');
+	assert.equal(ok(formatJson(text)), want);
+	assert.equal(ok(formatJson(want)), want);
+	assert.equal(ok(formatJson('[1, /* leads 2 */ 2, /* after 2 */\n3]')), '[\n  1,\n  /* leads 2 */ 2, /* after 2 */\n  3\n]');
+	// A comment between a value and its comma: the order stays.
+	assert.equal(ok(formatJson('[1 // one\n, 2]')), '[\n  1 // one\n  ,\n  2\n]');
+});
+
+test('format re-aligns a `*` block comment with its indentation and leaves other text in comments alone', () => {
+	const want = '{\n  /*\n   * why\n   */\n  "a": 1\n}';
+	assert.equal(ok(formatJson('{\n/*\n * why\n */\n"a":1}')), want);
+	assert.equal(ok(formatJson(want)), want);
+	const free = '{\n  /* one\n two\n      three */\n  "a": 1\n}';
+	assert.equal(ok(formatJson(free)), free);
+});
+
+test('random comments, whitespace and trailing commas: format loses nothing and is stable', () => {
+	let seed = 1;
+	const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+	const pick = (list) => list[random(list.length)];
+	let count = 0;
+	const filler = () => {
+		let out = '';
+		for (let n = random(4); n > 0; n--) {
+			out += pick([() => ' ', () => '\n', () => `// c${count++} ,]"\n`, () => `/* c${count++} // */`, () => `/*\n * c${count++}\n */`])();
+		}
+		return out;
+	};
+	const value = (depth) => {
+		const kind = random(depth > 3 ? 4 : 7);
+		if (kind < 4) return pick(['1.0', '12345678901234567890', '"// \\" /* x */"', 'null', 'true', '-2e5']);
+		const array = kind === 4;
+		const items = Array.from({ length: random(4) }, () => (array ? '' : `"k"${filler()}:${filler()}`) + value(depth + 1));
+		const body = items.map((item) => filler() + item + filler()).join(',') + (items.length && random(2) ? ',' + filler() : filler());
+		return array ? `[${body}]` : `{${body}}`;
+	};
+	const comments = (text) => text.match(/\bc\d+\b/g) ?? [];
+	for (let i = 0; i < 2000; i++) {
+		const text = filler() + value(0) + filler();
+		const pretty = ok(formatJson(text));
+		assert.equal(ok(formatJson(pretty)), pretty, JSON.stringify(text));
+		assert.deepEqual(comments(pretty), comments(text), JSON.stringify(text));
+		const plain = ok(minifyJson(text));
+		assert.equal(ok(minifyJson(pretty)), plain, JSON.stringify(text));
+		assert.deepEqual(comments(plain), [], JSON.stringify(text));
+		JSON.parse(plain);
+	}
 });
 
 test('changedSpan replaces only what differs', () => {
@@ -161,11 +263,13 @@ function apply(doc, edit) {
 	return doc.replace(edit.from, edit.to, Text.of(edit.insert.split('\n'))).toString();
 }
 
-test('only the json info string qualifies, in any case', () => {
+test('only the json and jsonc info strings qualify, in any case', () => {
 	assert.equal(isJsonInfo('json'), true);
 	assert.equal(isJsonInfo('JSON'), true);
 	assert.equal(isJsonInfo(' Json title="x"'), true);
-	for (const info of ['jsonc', 'json5', 'js', '', 'ndjson']) assert.equal(isJsonInfo(info), false, info);
+	assert.equal(isJsonInfo('jsonc'), true);
+	assert.equal(isJsonInfo('JSONC settings'), true);
+	for (const info of ['json5', 'jsonl', 'js', '', 'ndjson']) assert.equal(isJsonInfo(info), false, info);
 });
 
 test('finds the json fence around a position and formats its content in place', () => {
@@ -185,8 +289,8 @@ test('finds the json fence around a position and formats its content in place', 
 	assert.equal(block(source, source.length).block, null);
 });
 
-test('ignores jsonc, other languages, unterminated fences and plain code', () => {
-	assert.equal(block('```jsonc\n{"a": 1}\n```').block, null);
+test('ignores json5, other languages, unterminated fences and plain code', () => {
+	assert.equal(block('```json5\n{"a": 1}\n```').block, null);
 	assert.equal(block('```js\n{"a": 1}\n```').block, null);
 	assert.equal(block('```\n{"a": 1}\n```').block, null);
 	assert.equal(block('```json\n{"a": 1}\n').block, null);
@@ -218,11 +322,19 @@ test('preserves list indentation and blockquote prefixes', () => {
 	assert.equal(apply(n.doc, jsonBlockEdit(n.block, 'minify')), '- > ```json\n  > {"k":"v"}\n  > ```');
 });
 
+test('jsonc blocks, and comments in json blocks, format in place with their prefix', () => {
+	const { doc, block: b } = block('> ```jsonc\n> // why\n> {"a":1,} // x\n> ```');
+	assert.equal(apply(doc, jsonBlockEdit(b, 'format')), '> ```jsonc\n> // why\n> {\n>   "a": 1,\n> } // x\n> ```');
+	assert.equal(apply(doc, jsonBlockEdit(b, 'minify')), '> ```jsonc\n> {"a":1}\n> ```');
+	const json = block('```json\n{"a":1} // x\n```');
+	assert.equal(apply(json.doc, jsonBlockEdit(json.block, 'format')), '```json\n{\n  "a": 1\n} // x\n```');
+});
+
 test('invalid block content is refused with a position relative to the block', () => {
-	const { block: b } = block('# Title\n\nText\n\n```json\n{\n  "a": 1,\n}\n```');
+	const { block: b } = block('# Title\n\nText\n\n```json\n{\n  "a": 1,,\n}\n```');
 	const edit = jsonBlockEdit(b, 'format');
 	assert.equal(edit.ok, false);
-	assert.deepEqual([edit.line, edit.col], [3, 1]);
+	assert.deepEqual([edit.line, edit.col], [2, 10]);
 	// An empty block has nothing to format.
 	const empty = block('```json\n```', 3).block;
 	assert.ok(empty);

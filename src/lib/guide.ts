@@ -182,7 +182,7 @@ export function guideSections(now: Date): GuideSection[] {
 				block(
 					'```json\n{"vat": 0.25}\n```',
 					{ kind: 'codeblock', text: '{"vat": 0.25}' },
-					'With the cursor inside: Format and Minify'
+					'Comments are fine. With the cursor inside: Format and Minify'
 				)
 			]
 		},

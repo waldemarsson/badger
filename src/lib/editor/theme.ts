@@ -7,6 +7,7 @@ import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { NodeType } from '@lezer/common';
 import { tags, type Highlighter } from '@lezer/highlight';
+import { jsoncLanguage } from '@shopify/lang-jsonc';
 import { calcLanguage, calcTags } from '#lib/editor/calc-language.js';
 
 const mono = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -386,7 +387,7 @@ export const codeHighlight = HighlightStyle.define([
 
 const codeTypes = new WeakSet<NodeType>();
 
-/** Is `type` the top node of a fenced-code language (language-data's, or calc)? */
+/** Is `type` the top node of a fenced-code language (language-data's, calc or JSONC)? */
 export function isCodeLanguage(type: NodeType): boolean {
 	if (codeTypes.has(type)) return true;
 	const data = type.prop(languageDataProp);
@@ -394,7 +395,8 @@ export function isCodeLanguage(type: NodeType): boolean {
 	// markdown is never code here, or the note itself would get code colors.
 	if (!data || data === markdownLanguage.data) return false;
 	// Only positive answers are cached: a description may load later.
-	if (data !== calcLanguage.data && !languages.some((desc) => desc.support?.language.data === data)) return false;
+	const builtIn = data === calcLanguage.data || data === jsoncLanguage.data;
+	if (!builtIn && !languages.some((desc) => desc.support?.language.data === data)) return false;
 	codeTypes.add(type);
 	return true;
 }

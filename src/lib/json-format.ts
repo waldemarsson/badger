@@ -1,13 +1,14 @@
-// JSON Format/Minify for JSON notes and ```json blocks in markdown, minus the UI. The
-// printer walks the syntax tree of @codemirror/lang-json's parser (the one the editor
-// uses) and copies every string, key and number token verbatim, so it is lossless: big
+// JSON Format/Minify for JSON notes and ```json / ```jsonc blocks in markdown, minus the UI.
+// Comments and one trailing comma per object or array are accepted (JSONC). The printer
+// walks the syntax tree of @shopify/lang-jsonc's parser (the one the editor uses) and
+// copies every string, key, number and comment token verbatim, so it is lossless: big
 // integers, number spelling (1.0, 1e5), escapes and duplicate keys survive. Text with any
 // error node is refused. Needs no DOM (testable under node:test); the editor side lives
 // in src/lib/editor/json-mode.ts and src/lib/editor/json-blocks.ts.
-import { jsonLanguage } from '@codemirror/lang-json';
 import { ensureSyntaxTree, language } from '@codemirror/language';
 import { Text, type EditorState } from '@codemirror/state';
 import { IterMode, type SyntaxNode, type Tree } from '@lezer/common';
+import { jsoncLanguage } from '@shopify/lang-jsonc';
 
 export type JsonFormatMode = 'format' | 'minify';
 
@@ -28,12 +29,11 @@ export function jsonErrorMessage(error: JsonError): string {
 
 const INDENT = '  ';
 const CLOSING: Record<string, string> = { '{': '}', '[': ']' };
-/** Tokens copied as written. */
-const VERBATIM = new Set(['String', 'PropertyName', 'Number', 'True', 'False', 'Null']);
-const PUNCTUATION = new Set(['{', '}', '[', ']', ',', ':']);
+const COMMENTS = new Set(['LineComment', 'BlockComment']);
+const LEAVES = new Set(['String', 'PropertyName', 'Number', 'True', 'False', 'Null', '{', '}', '[', ']', ...COMMENTS]);
 
 function parse(text: string): Tree {
-	return jsonLanguage.parser.parse(text);
+	return jsoncLanguage.parser.parse(text);
 }
 
 function locate(text: string, from: number, to: number): JsonError {
@@ -47,16 +47,32 @@ interface Token {
 	name: string;
 	from: number;
 	to: number;
+	/** Whether the source has a line break between the previous token and this one. */
+	newline: boolean;
 }
 
-/** Leaf tokens in document order, or the first error node. One iterative cursor walk. */
+/** Tokens in document order, or the first error node. One iterative cursor walk. */
 function scan(text: string): Token[] | JsonError {
 	const tokens: Token[] = [];
+	let pos = 0;
 	const cursor = parse(text).cursor();
 	do {
 		if (cursor.type.isError) return locate(text, cursor.from, cursor.to);
-		const { name } = cursor;
-		if (VERBATIM.has(name) || PUNCTUATION.has(name)) tokens.push({ name, from: cursor.from, to: cursor.to });
+		const { name, from, to } = cursor;
+		if (!LEAVES.has(name)) continue;
+		// The tree has no `,` and `:` nodes. Between two leaves of a valid tree there is only
+		// whitespace and those, so read them from the text.
+		let newline = false;
+		for (; pos < from; pos++) {
+			const char = text[pos];
+			if (char === '\n') newline = true;
+			else if (char === ',' || char === ':') {
+				tokens.push({ name: char, from: pos, to: pos + 1, newline });
+				newline = false;
+			}
+		}
+		tokens.push({ name, from, to, newline });
+		pos = to;
 	} while (cursor.next());
 	return tokens;
 }
@@ -143,54 +159,78 @@ export function changedSpan(before: string, after: string): { from: number; to: 
 	return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
 }
 
-function print(text: string, mode: JsonFormatMode): JsonFormatResult {
-	const tokens = scan(text);
-	if (!Array.isArray(tokens)) return { ok: false, ...tokens };
-	const pretty = mode === 'format';
+const isClosing = (name: string): boolean => name === '}' || name === ']';
+
+/** `1, /* two *\/ 2`: the comment at `i` belongs to what follows it on its line, not to what it follows. */
+function leadsValue(tokens: Token[], i: number): boolean {
+	const before = tokens[i - 1].name;
+	if (before !== ',' && !CLOSING[before]) return false;
+	let next = i;
+	while (tokens[next]?.name === 'BlockComment') next++;
+	if (tokens.slice(i + 1, next + 1).some((token) => token.newline)) return false;
+	const after = tokens[next]?.name;
+	return after !== undefined && after !== 'LineComment' && !(before === ',' && isClosing(after));
+}
+
+/** What Format puts between tokens `i - 1` and `i`: a line break, a space or nothing. */
+function gap(tokens: Token[], i: number): '\n' | ' ' | '' {
+	if (i === 0) return '';
+	const before = tokens[i - 1].name;
+	const { name, newline } = tokens[i];
+	if (before === 'LineComment') return '\n';
+	if (COMMENTS.has(name)) return newline || leadsValue(tokens, i) ? '\n' : ' ';
+	if (name === ',' || name === ':') return '';
+	if (isClosing(name)) return CLOSING[before] === name ? '' : '\n'; // empty stays compact
+	if (before === ':') return ' ';
+	if (before === 'BlockComment') return newline ? '\n' : ' ';
+	return '\n';
+}
+
+/** A comment as written, except that a `*`-aligned block comment stays aligned at `indent`. */
+function commentText(text: string, indent: string): string {
+	const [first, ...rest] = text.split('\n');
+	if (!rest.length || !rest.every((line) => /^\s*\*/.test(line))) return text;
+	return [first, ...rest.map((line) => `${indent} ${line.trimStart()}`)].join('\n');
+}
+
+function pretty(text: string, tokens: Token[]): string {
 	const indents = [''];
-	const newline = (depth: number): string => {
-		while (indents.length <= depth) indents.push(indents[indents.length - 1] + INDENT);
-		return '\n' + indents[depth];
-	};
 	const out: string[] = [];
 	let depth = 0;
 	for (let i = 0; i < tokens.length; i++) {
 		const { name, from, to } = tokens[i];
-		switch (name) {
-			case '{':
-			case '[':
-				if (tokens[i + 1]?.name === CLOSING[name]) {
-					out.push(name, CLOSING[name]); // empty stays compact
-					i++;
-				} else {
-					depth++;
-					out.push(pretty ? name + newline(depth) : name);
-				}
-				break;
-			case '}':
-			case ']':
-				depth--;
-				out.push(pretty ? newline(depth) + name : name);
-				break;
-			case ',':
-				out.push(pretty ? ',' + newline(depth) : ',');
-				break;
-			case ':':
-				out.push(pretty ? ': ' : ':');
-				break;
-			default:
-				out.push(text.slice(from, to));
-		}
+		if (isClosing(name)) depth--;
+		const space = gap(tokens, i);
+		out.push(space);
+		if (space === '\n') out.push(indents[depth]);
+		const source = text.slice(from, to);
+		out.push(name === 'BlockComment' ? commentText(source, indents[depth]) : source);
+		if (CLOSING[name] && indents.length <= ++depth) indents.push(indents[depth - 1] + INDENT);
 	}
-	return { ok: true, text: out.join('') };
+	return out.join('');
 }
 
-/** Pretty-prints with a 2-space indent; empty `{}` and `[]` stay compact. */
+/** Plain JSON on one line: no whitespace, comments or trailing commas. */
+function compact(text: string, tokens: Token[]): string {
+	const kept = tokens.filter(({ name }) => !COMMENTS.has(name));
+	return kept
+		.filter(({ name }, i) => name !== ',' || !isClosing(kept[i + 1].name))
+		.map(({ from, to }) => text.slice(from, to))
+		.join('');
+}
+
+function print(text: string, mode: JsonFormatMode): JsonFormatResult {
+	const tokens = scan(text);
+	if (!Array.isArray(tokens)) return { ok: false, ...tokens };
+	return { ok: true, text: mode === 'format' ? pretty(text, tokens) : compact(text, tokens) };
+}
+
+/** Pretty-prints with a 2-space indent; empty `{}` and `[]` stay compact, comments and trailing commas stay. */
 export function formatJson(text: string): JsonFormatResult {
 	return print(text, 'format');
 }
 
-/** Removes all insignificant whitespace. */
+/** Removes insignificant whitespace, comments and trailing commas: the result is plain JSON. */
 export function minifyJson(text: string): JsonFormatResult {
 	return print(text, 'minify');
 }
@@ -199,9 +239,9 @@ export function formatJsonAs(text: string, mode: JsonFormatMode): JsonFormatResu
 	return print(text, mode);
 }
 
-// ── ```json blocks in markdown ────────────────────────────────────────────────
+// ── ```json and ```jsonc blocks in markdown ────────────────────────────────────────────────
 
-/** A closed ```json (or ~~~json) fenced block of a markdown document. */
+/** A closed ```json or ```jsonc (or ~~~) fenced block of a markdown document. */
 export interface JsonBlock {
 	/** The FencedCode node. */
 	from: number;
@@ -217,9 +257,9 @@ export interface JsonBlock {
 	text: string;
 }
 
-/** Only the info string `json` qualifies (first word, any case): not jsonc or json5. */
+/** Only the info strings `json` and `jsonc` qualify (first word, any case): not json5. */
 export function isJsonInfo(info: string): boolean {
-	return info.trim().split(/\s+/)[0].toLowerCase() === 'json';
+	return ['json', 'jsonc'].includes(info.trim().split(/\s+/)[0].toLowerCase());
 }
 
 function children(node: SyntaxNode): SyntaxNode[] {

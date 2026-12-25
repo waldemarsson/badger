@@ -1,10 +1,12 @@
 // Syntax colors for ```calc blocks (src/lib/calc.ts): names, numbers, operators, `sum`/`of`,
 // labels and comments, as a small StreamLanguage. `matchCodeLanguage` picks a fenced-code
-// language (calc, or language-data's) for the editor and the read view's highlighting.
+// language (calc, JSONC, or language-data's) for the editor and the read view's highlighting.
 import { LanguageDescription, LanguageSupport, StreamLanguage, type StringStream } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { Tag, tagHighlighter, tags } from '@lezer/highlight';
+import { jsonc } from '@shopify/lang-jsonc';
 import { isCalcInfo } from '#lib/calc.js';
+import { isJsonInfo } from '#lib/json-format.js';
 
 /** Calc-only tags, so their colors never restyle other languages' variables and operators. */
 export const calcTags = {
@@ -69,13 +71,17 @@ export const calcLanguage = StreamLanguage.define<CalcState>({
 
 export const calcDescription = LanguageDescription.of({ name: 'calc', support: new LanguageSupport(calcLanguage) });
 
+/** ```json and ```jsonc blocks; language-data's JSON marks comments as errors. */
+const jsoncDescription = LanguageDescription.of({ name: 'JSONC', support: jsonc() });
+
 /**
  * The language for a fenced block's info string: calc only for the first word `calc` (any
  * case, as isCalcInfo), never by language-data's fuzzy match (`calculator`, `calcx`);
- * otherwise language-data's match.
+ * JSON with comments for `json` and `jsonc`; otherwise language-data's match.
  */
 export function matchCodeLanguage(info: string): LanguageDescription | null {
 	if (isCalcInfo(info)) return calcDescription;
+	if (isJsonInfo(info)) return jsoncDescription;
 	return LanguageDescription.matchLanguageName(languages, info, true);
 }
 

@@ -1,7 +1,7 @@
 name: Mac
 
 # Only paths the macOS gates read: macOS runners are scarce, so frontend, npm and other script
-# changes run in linux.yml alone. The four fixtures are the ones src-tauri embeds with include_str!;
+# changes run in linux.yml alone. The five fixtures are the ones src-tauri embeds with include_str!;
 # add any new one here. The push run catches breakage from two PRs that each passed alone.
 on:
   pull_request:
@@ -16,6 +16,7 @@ on:
       - 'tests/fixtures/note-links-cases.json'
       - 'tests/fixtures/frontmatter-cases.json'
       - 'tests/fixtures/recurrence-cases.json'
+      - 'tests/fixtures/jsonc-cases.json'
       - 'scripts/verify-macos-signing-profile.py'
       - 'scripts/test_verify_signing_profile.py'
       - '.github/workflows/mac.yml'
@@ -34,6 +35,7 @@ on:
       - 'tests/fixtures/note-links-cases.json'
       - 'tests/fixtures/frontmatter-cases.json'
       - 'tests/fixtures/recurrence-cases.json'
+      - 'tests/fixtures/jsonc-cases.json'
       - 'scripts/verify-macos-signing-profile.py'
       - 'scripts/test_verify_signing_profile.py'
       - '.github/workflows/mac.yml'

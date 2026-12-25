@@ -48,7 +48,7 @@ export function markdownMode(onFollow: (link: LinkFollow) => void): Extension {
 	return [
 		// markdown() also installs markdownKeymap: list continuation, empty item exits.
 		// Fenced code is parsed with its language, loaded on first use (one chunk each);
-		// ```calc is built in.
+		// ```calc, ```json and ```jsonc are built in.
 		// No HTML tag completion: the `/`, `#` and `[[` menus are the only completion sources.
 		markdown({ base: markdownLanguage, codeLanguages: matchCodeLanguage, completeHTMLTags: false }),
 		EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off' }),

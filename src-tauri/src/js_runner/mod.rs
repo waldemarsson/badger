@@ -62,7 +62,7 @@ impl Default for RunOptions {
 /// What `note(title)` reads. The lookup returns `Ok(None)` for an unknown title.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NoteValue {
-    /// A JSON note's body; the script receives it parsed.
+    /// A JSON note's body (may hold comments and trailing commas); the script receives it parsed.
     Json(String),
     /// A markdown note's body, as a string.
     Markdown(String),
@@ -481,7 +481,7 @@ where
         ctx.clone(),
         move |ctx: Ctx<'js>, title: String| -> rquickjs::Result<String> {
             match note_lookup(&title) {
-                Ok(Some(NoteValue::Json(body))) => Ok(format!("j{body}")),
+                Ok(Some(NoteValue::Json(body))) => Ok(format!("j{}", jsonc::to_plain_json(body))),
                 Ok(Some(NoteValue::Markdown(body))) => Ok(format!("m{body}")),
                 Ok(None) => Err(Exception::throw_message(
                     &ctx,
@@ -751,5 +751,6 @@ pub(crate) fn script_position(stack: &str) -> Option<(u32, u32)> {
     })
 }
 
+mod jsonc;
 #[cfg(test)]
 mod tests;

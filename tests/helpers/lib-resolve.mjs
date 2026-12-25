@@ -1,9 +1,11 @@
-// Lets node:test import app modules that import each other through `#lib/x.js`: the app
-// resolves those through Vite, where `x.js` is really `x.ts`. Import this first.
+// Lets node:test import app modules the way Vite does. Import this first.
+// - `#lib/x.js` is really `x.ts`.
+// - @shopify/lang-jsonc imports its own files without an extension (`./parser`).
 import { registerHooks } from 'node:module';
 
 registerHooks({
 	resolve(specifier, context, nextResolve) {
+		if (specifier.startsWith('./') && context.parentURL?.includes('/@shopify/lang-jsonc/')) return nextResolve(specifier + '.js', context);
 		if (!specifier.startsWith('#lib/') || !specifier.endsWith('.js')) return nextResolve(specifier, context);
 		try {
 			return nextResolve(specifier, context);

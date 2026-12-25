@@ -59,31 +59,44 @@ export function renderCalcBlocks(root: ParentNode, options: CalcReaderOptions = 
 			pre.replaceChildren();
 			return;
 		}
+		/** The cell for a line's source. Two spans, so the selection highlight stops at the text (app.css). */
+		const exprCell = (content: Node) => {
+			const cell = el('td', 'calc-expr');
+			const line = el('span', 'calc-line');
+			const text = el('span', 'calc-text');
+			text.append(content);
+			line.append(text);
+			cell.append(line);
+			return cell;
+		};
 		const body = el('tbody');
 		for (let i = first; i <= last; i++) {
 			const { kind, text, copy } = lines[i];
 			const row = el('tr', ROW_CLASS[kind]);
 			const line = sources[b][i].trim();
 			if (kind === 'blank' || kind === 'comment') {
-				const cell = el('td', 'calc-expr');
+				// The <br> keeps a blank line in copied text.
+				const cell = exprCell(kind === 'comment' ? source(doc, line) : el('br'));
 				cell.colSpan = 2;
-				if (kind === 'comment') cell.append(source(doc, line));
 				row.append(cell);
 			} else {
-				const expr = el('td', 'calc-expr');
-				expr.append(source(doc, line));
 				const slot = el('td', 'calc-result');
 				if (copy) {
-					const button = el('button', 'calc-copy');
+					// WebKit never starts a selection on a button, so the mouse gets the span around it
+					// and the button is there for the keyboard and VoiceOver.
+					const target = el('span', 'calc-copy');
+					target.title = 'Copy';
+					target.setAttribute('data-calc-copy', copy);
+					const button = el('button');
 					button.type = 'button';
 					button.title = 'Copy';
-					button.setAttribute('data-calc-copy', copy);
 					button.textContent = text;
-					slot.append(button);
+					target.append(button);
+					slot.append(target);
 				} else {
 					slot.textContent = text;
 				}
-				row.append(expr, slot);
+				row.append(exprCell(source(doc, line)), slot);
 			}
 			body.append(row);
 		}

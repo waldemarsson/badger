@@ -100,24 +100,8 @@ pub(crate) fn month_bounds(year: i32, month: u32) -> (String, String) {
 
 // ── Inner async functions ─────────────────────────────────────────────────────
 
-pub async fn inner_weekly_report(
-    year: i32,
-    week: u32,
-    pool: &Pool<Sqlite>,
-) -> Result<Vec<WeeklyReportRow>, AppError> {
-    let (monday, sunday) = iso_week_bounds(year, week);
-    let fmt = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
-    let mon_s = fmt(monday);
-    let tue_s = fmt(monday + Duration::days(1));
-    let wed_s = fmt(monday + Duration::days(2));
-    let thu_s = fmt(monday + Duration::days(3));
-    let fri_s = fmt(monday + Duration::days(4));
-    let sat_s = fmt(monday + Duration::days(5));
-    let sun_s = fmt(sunday);
-    let adjacent = adjacent_days_for_week(monday);
-
-    let raw_rows = sqlx::query_as::<_, WeeklyRawRow>(
-        "SELECT c.id      AS customer_id,
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const WEEKLY_REPORT_SQL: &str = "SELECT c.id      AS customer_id,
                 c.Name    AS customer_name,
                 p.id      AS project_id,
                 p.Name    AS project_name,
@@ -137,19 +121,36 @@ pub async fn inner_weekly_report(
          JOIN   customers c ON c.id  = p.CustomerId
          WHERE  te.Date >= ? AND te.Date <= ?
          GROUP  BY i.id
-         ORDER  BY c.Name, p.Name, i.Title",
-    )
-    .bind(&mon_s)
-    .bind(&tue_s)
-    .bind(&wed_s)
-    .bind(&thu_s)
-    .bind(&fri_s)
-    .bind(&sat_s)
-    .bind(&sun_s)
-    .bind(&mon_s)
-    .bind(&sun_s)
-    .fetch_all(pool)
-    .await?;
+         ORDER  BY c.Name, p.Name, i.Title";
+
+pub async fn inner_weekly_report(
+    year: i32,
+    week: u32,
+    pool: &Pool<Sqlite>,
+) -> Result<Vec<WeeklyReportRow>, AppError> {
+    let (monday, sunday) = iso_week_bounds(year, week);
+    let fmt = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
+    let mon_s = fmt(monday);
+    let tue_s = fmt(monday + Duration::days(1));
+    let wed_s = fmt(monday + Duration::days(2));
+    let thu_s = fmt(monday + Duration::days(3));
+    let fri_s = fmt(monday + Duration::days(4));
+    let sat_s = fmt(monday + Duration::days(5));
+    let sun_s = fmt(sunday);
+    let adjacent = adjacent_days_for_week(monday);
+
+    let raw_rows = sqlx::query_as::<_, WeeklyRawRow>(WEEKLY_REPORT_SQL)
+        .bind(&mon_s)
+        .bind(&tue_s)
+        .bind(&wed_s)
+        .bind(&thu_s)
+        .bind(&fri_s)
+        .bind(&sat_s)
+        .bind(&sun_s)
+        .bind(&mon_s)
+        .bind(&sun_s)
+        .fetch_all(pool)
+        .await?;
 
     let rows = raw_rows
         .into_iter()
@@ -175,15 +176,8 @@ pub async fn inner_weekly_report(
     Ok(rows)
 }
 
-pub async fn inner_monthly_report(
-    year: i32,
-    month: u32,
-    pool: &Pool<Sqlite>,
-) -> Result<Vec<MonthlyReportRow>, AppError> {
-    let (start, end) = month_bounds(year, month);
-
-    let rows = sqlx::query_as::<_, MonthlyReportRow>(
-        "SELECT c.id      AS customer_id,
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const MONTHLY_REPORT_SQL: &str = "SELECT c.id      AS customer_id,
                 c.Name    AS customer_name,
                 p.id      AS project_id,
                 p.Name    AS project_name,
@@ -196,12 +190,20 @@ pub async fn inner_monthly_report(
          JOIN   customers c ON c.id  = p.CustomerId
          WHERE  te.Date >= ? AND te.Date < ?
          GROUP  BY i.id
-         ORDER  BY c.Name, p.Name, i.Title",
-    )
-    .bind(&start)
-    .bind(&end)
-    .fetch_all(pool)
-    .await?;
+         ORDER  BY c.Name, p.Name, i.Title";
+
+pub async fn inner_monthly_report(
+    year: i32,
+    month: u32,
+    pool: &Pool<Sqlite>,
+) -> Result<Vec<MonthlyReportRow>, AppError> {
+    let (start, end) = month_bounds(year, month);
+
+    let rows = sqlx::query_as::<_, MonthlyReportRow>(MONTHLY_REPORT_SQL)
+        .bind(&start)
+        .bind(&end)
+        .fetch_all(pool)
+        .await?;
 
     Ok(rows)
 }

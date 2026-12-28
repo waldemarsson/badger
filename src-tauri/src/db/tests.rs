@@ -1,5 +1,6 @@
 use super::*;
 
+mod plans;
 mod sync;
 
 #[tokio::test]

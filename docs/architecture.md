@@ -393,6 +393,20 @@ The schema is created on startup if it does not exist. The main tables are:
 
 Foreign keys are enabled, and cascading deletes are used to keep related records consistent.
 
+Besides primary and unique keys, these indexes serve frequent queries and foreign key lookups (without one, deleting a parent row scans the child table):
+
+- `time_entries`: `idx_time_entries_date` (`Date`), `idx_time_entries_issue` (`IssueId`)
+- `issues`: `idx_issues_project` (`ProjectId`)
+- `projects`: `idx_projects_customer` (`CustomerId`)
+- `tasks`: `idx_tasks_issue` (`IssueId`), `idx_tasks_note` (`NoteId`)
+- `task_reminders`: `idx_task_reminders_task` (`TaskId`)
+- `notes`: `idx_notes_title` (`Title`, unique, case-insensitive), `idx_notes_folder` (`FolderId`)
+- `folders`: `idx_folders_parent` (`ParentId`)
+- `note_refs`: `idx_note_refs_target` (`Kind`, `Target`)
+- `idx_<table>_sync_id` (`SyncId`, unique) on `folders`, `notes`, `tasks` and `task_reminders`
+
+`src-tauri/src/db/tests/plans.rs` runs `EXPLAIN QUERY PLAN` on the frequent queries and on every foreign key, and fails on a full scan or an automatic index. When you add a frequent query, put its SQL in a `const` that the command uses, and add that `const` to the test's `FREQUENT` list.
+
 ## Runtime behavior with weight
 
 ### SPA mode is required

@@ -154,8 +154,12 @@ pub async fn inner_update_customer(
     Ok(row)
 }
 
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const COUNT_CUSTOMER_PROJECTS_SQL: &str =
+    "SELECT COUNT(*) FROM projects WHERE CustomerId = ?";
+
 pub async fn inner_delete_customer(id: i64, pool: &Pool<Sqlite>) -> Result<(), AppError> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects WHERE CustomerId = ?")
+    let count: i64 = sqlx::query_scalar(COUNT_CUSTOMER_PROJECTS_SQL)
         .bind(id)
         .fetch_one(pool)
         .await?;

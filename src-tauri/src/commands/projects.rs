@@ -1,5 +1,6 @@
 // src-tauri/src/commands/projects.rs
 use crate::commands::customers::{clean_name, is_duplicate, owns_tag, tag_clash};
+use crate::commands::time_entries::inner_count_project_time_entries;
 use crate::note_links::{customer_slug, slug};
 use crate::AppError;
 use serde::{Deserialize, Serialize};
@@ -70,19 +71,21 @@ async fn ensure_no_tag_clash(
 
 // ── Inner functions (testable without a Tauri app) ────────────────────────────
 
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const LIST_PROJECTS_SQL: &str =
+    "SELECT id, CustomerId as customer_id, Name as name, UseAsDefault as use_as_default \
+         FROM projects \
+         WHERE CustomerId = ? \
+         ORDER BY Name";
+
 pub async fn inner_list_projects(
     customer_id: i64,
     pool: &Pool<Sqlite>,
 ) -> Result<Vec<Project>, AppError> {
-    let rows = sqlx::query_as::<_, Project>(
-        "SELECT id, CustomerId as customer_id, Name as name, UseAsDefault as use_as_default \
-         FROM projects \
-         WHERE CustomerId = ? \
-         ORDER BY Name",
-    )
-    .bind(customer_id)
-    .fetch_all(pool)
-    .await?;
+    let rows = sqlx::query_as::<_, Project>(LIST_PROJECTS_SQL)
+        .bind(customer_id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
 
@@ -159,14 +162,7 @@ pub async fn inner_update_project(
 }
 
 pub async fn inner_delete_project(id: i64, pool: &Pool<Sqlite>) -> Result<(), AppError> {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM time_entries te \
-         JOIN issues i ON i.id = te.IssueId \
-         WHERE i.ProjectId = ?",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await?;
+    let count = inner_count_project_time_entries(id, pool).await?;
     if count > 0 {
         return Err(AppError::Custom(format!(
             "Has {} time {} — delete them first",

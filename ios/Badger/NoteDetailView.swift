@@ -389,8 +389,8 @@ private struct JSONSourceView: UIViewRepresentable {
     func makeUIView(context: Context) -> SourceTextView {
         let view = SourceTextView()
         // `Font.theme.mono`.
-        view.font = UIFontMetrics(forTextStyle: .footnote)
-            .scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+        let footnote = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .footnote)
+        view.font = UIFont(descriptor: footnote.withDesign(.monospaced) ?? footnote, size: 0)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(named: "ink")
         view.tintColor = UIColor(named: "accent")

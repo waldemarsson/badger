@@ -1,9 +1,112 @@
+import Foundation
 import Testing
 
 @testable import BadgerCore
 
 /// Ported from `tests/json-format.test.mjs`.
 struct JsonFormatterTests {
+    /// A case of the table the Mac runs too (`tests/json-format.test.mjs`): `error`, or the other two.
+    struct Case: Decodable, Sendable, CustomTestStringConvertible {
+        struct Position: Decodable {
+            let line: Int
+            let col: Int
+        }
+
+        let text: String
+        let formatted: String?
+        let minified: String?
+        let error: Position?
+
+        var testDescription: String { text.debugDescription }
+    }
+
+    static func cases() throws -> [Case] { try ParserFixtureTests.load("jsonc-cases.json", as: [Case].self) }
+
+    @Test func theSharedTableIsComplete() throws {
+        let cases = try Self.cases()
+        #expect(cases.count == 37)
+        #expect(cases.filter { $0.error != nil }.count == 19)
+    }
+
+    @Test(arguments: try cases())
+    func matchesSharedCase(_ c: Case) throws {
+        if let error = c.error {
+            #expect(JsonFormatter.lint(c.text)?.message == "Invalid JSON: line \(error.line), col \(error.col)")
+            for run in [JsonFormatter.format, JsonFormatter.minify] {
+                #expect(throws: JsonFormatter.SyntaxError.self) { try run(c.text).get() }
+            }
+        } else {
+            let formatted = try #require(c.formatted)
+            #expect(JsonFormatter.lint(c.text) == nil)
+            #expect(ok(JsonFormatter.format(c.text)) == formatted)
+            #expect(ok(JsonFormatter.format(formatted)) == formatted)
+            #expect(ok(JsonFormatter.minify(c.text)) == c.minified)
+            #expect(ok(JsonFormatter.minify(formatted)) == c.minified)
+        }
+    }
+
+    /// The Mac editor turns these line breaks into `\n` before Format sees them.
+    @Test func carriageReturnsAreLineBreaks() {
+        #expect(ok(JsonFormatter.format("[1, // c\r\n2,\r/* d */ 3]")) == "[\n  1, // c\n  2,\n  /* d */ 3\n]")
+        #expect(ok(JsonFormatter.format("[\r\n/*\r\n* a\r* b */ 1]")) == "[\n  /*\n   * a\n   * b */ 1\n]")
+        #expect(ok(JsonFormatter.format("/* a\r\nb */ 1")) == "/* a\nb */ 1")
+        #expect(ok(JsonFormatter.minify("// c\r1")) == "1")
+    }
+
+    @Test func randomCommentsAndTrailingCommasSurviveFormatWhichIsStable() throws {
+        var generator = RandomDocument()
+        for _ in 0..<2000 {
+            let text = generator.document()
+            let pretty = try JsonFormatter.format(text).get()
+            #expect(try JsonFormatter.format(pretty).get() == pretty, "\(text.debugDescription)")
+            #expect(comments(pretty) == comments(text), "\(text.debugDescription)")
+            let plain = try JsonFormatter.minify(text).get()
+            #expect(try JsonFormatter.minify(pretty).get() == plain, "\(text.debugDescription)")
+            #expect(comments(plain).isEmpty, "\(text.debugDescription)")
+            _ = try JSONSerialization.jsonObject(with: Data(plain.utf8), options: .fragmentsAllowed)
+        }
+    }
+
+    private func comments(_ text: String) -> [Substring] { text.matches(of: /\bc\d+\b/).map(\.output) }
+
+    /// JSON with numbered comments, line breaks and trailing commas in random places.
+    private struct RandomDocument {
+        private var seed = 1
+        private var count = 0
+
+        private mutating func random(_ n: Int) -> Int {
+            seed = seed * 48271 % 2_147_483_647
+            return seed % n
+        }
+
+        mutating func document() -> String { filler() + value(0) + filler() }
+
+        private mutating func filler() -> String {
+            var out = ""
+            for _ in 0..<random(4) {
+                count += 1
+                out += [" ", "\n", "// c\(count) ,]\"\n", "/* c\(count) // */", "/*\n * c\(count)\n */"][random(5)]
+            }
+            return out
+        }
+
+        private mutating func value(_ depth: Int) -> String {
+            let kind = random(depth > 3 ? 4 : 7)
+            if kind < 4 {
+                return ["1.0", "12345678901234567890", #""// \" /* x */""#, "null", "true", "-2e5"][random(6)]
+            }
+            let isArray = kind == 4
+            var items: [String] = []
+            for _ in 0..<random(4) {
+                let key = isArray ? "" : #""k""# + filler() + ":" + filler()
+                items.append(filler() + key + value(depth + 1) + filler())
+            }
+            let comma = !items.isEmpty && random(2) == 1 ? "," : ""
+            let body = items.joined(separator: ",") + comma + filler()
+            return isArray ? "[\(body)]" : "{\(body)}"
+        }
+    }
+
     private func ok(_ result: Result<String, JsonFormatter.SyntaxError>) -> String? {
         guard case .success(let text) = result else {
             Issue.record("Expected success, got \(result)")
@@ -46,14 +149,14 @@ struct JsonFormatterTests {
         let cases: [(String, Int, Int)] = [
             ("", 1, 1),
             ("   ", 1, 4),
-            (#"{"a":1,}"#, 1, 8),
+            (#"{"a":1,,}"#, 1, 8),
             ("[1 2]", 1, 4),
             ("{\n  \"a\": 1\n  \"b\": 2\n}", 3, 3),
             ("{} x", 1, 4),
             ("\"open", 1, 1),
             ("01", 1, 2),
             (#"{"a": 1}}"#, 1, 9),
-            ("// c\n{}", 1, 1),
+            ("// c", 1, 5),
             ("{\"a\": \"\t\"}", 1, 7),
             ("[\"🚀\", x]", 1, 8),
         ]
@@ -63,7 +166,7 @@ struct JsonFormatterTests {
                     Issue.record("\(text.debugDescription) must be refused")
                     continue
                 }
-                #expect([error.line, error.col] == [line, col], "\(text.debugDescription)")
+                #expect(error.line == line && error.col == col, "\(text.debugDescription)")
             }
             let lint = JsonFormatter.lint(text)
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -79,7 +182,7 @@ struct JsonFormatterTests {
         #expect(JsonFormatter.lint("") == nil)
         #expect(JsonFormatter.lint(" \n\t") == nil)
         #expect(JsonFormatter.lint(#"{"ok": [1, 2.5, "x"]}"#) == nil)
-        #expect(JsonFormatter.lint("[1,]")?.message == "Invalid JSON: line 1, col 4")
+        #expect(JsonFormatter.lint("[1,,]")?.message == "Invalid JSON: line 1, col 4")
         #expect(JsonFormatter.lint(#"{"a":"#)?.message == "Invalid JSON: line 1, col 6")
     }
 

@@ -1,55 +1,93 @@
 [
   {
     "text": "// head\n{\"a\": 1} // tail",
+    "formatted": "// head\n{\n  \"a\": 1\n} // tail",
     "minified": "{\"a\":1}"
   },
   {
     "text": "/* a */ [1, /* b */ 2 /* c */, 3] /* d */",
+    "formatted": "/* a */ [\n  1,\n  /* b */ 2 /* c */,\n  3\n] /* d */",
     "minified": "[1,2,3]"
   },
   {
     "text": "{\n  // why\n  \"a\": 1, // one\n  /* two */ \"b\": [1, 2,],\n}",
+    "formatted": "{\n  // why\n  \"a\": 1, // one\n  /* two */ \"b\": [\n    1,\n    2,\n  ],\n}",
     "minified": "{\"a\":1,\"b\":[1,2]}"
   },
   {
     "text": "{\"a\" /* k */ : /* v */ 1 /* x */ , \"b\": 2}",
+    "formatted": "{\n  \"a\" /* k */: /* v */ 1 /* x */,\n  \"b\": 2\n}",
     "minified": "{\"a\":1,\"b\":2}"
   },
   {
     "text": "[1 // one\n, 2 // two\n]",
+    "formatted": "[\n  1 // one\n  ,\n  2 // two\n]",
     "minified": "[1,2]"
   },
   {
     "text": "[1, // trailing\n]",
+    "formatted": "[\n  1, // trailing\n]",
     "minified": "[1]"
   },
   {
     "text": "[1 /* , */ , /* ] */ ]",
+    "formatted": "[\n  1 /* , */, /* ] */\n]",
     "minified": "[1]"
   },
   {
     "text": "[[1,],{\"a\":[],},]",
+    "formatted": "[\n  [\n    1,\n  ],\n  {\n    \"a\": [],\n  },\n]",
     "minified": "[[1],{\"a\":[]}]"
   },
   {
     "text": "{\"url\":\"http://x\",\"s\":\"/* no */ // no\",\"c\":\",]\",\"q\":\"\\\"// x\\\\\"}",
+    "formatted": "{\n  \"url\": \"http://x\",\n  \"s\": \"/* no */ // no\",\n  \"c\": \",]\",\n  \"q\": \"\\\"// x\\\\\"\n}",
     "minified": "{\"url\":\"http://x\",\"s\":\"/* no */ // no\",\"c\":\",]\",\"q\":\"\\\"// x\\\\\"}"
   },
   {
     "text": "/* * ** / å 🚀 \"x\" **/ \"ok\"",
+    "formatted": "/* * ** / å 🚀 \"x\" **/ \"ok\"",
     "minified": "\"ok\""
   },
   {
     "text": "/***/[]/**/",
+    "formatted": "/***/ [] /**/",
     "minified": "[]"
   },
   {
     "text": "// a \"quote\n// [,]\nnull //",
+    "formatted": "// a \"quote\n// [,]\nnull //",
     "minified": "null"
   },
   {
     "text": "/*\n * lines\n */\n{\"å\": \"🚀\"}",
+    "formatted": "/*\n * lines\n */\n{\n  \"å\": \"🚀\"\n}",
     "minified": "{\"å\":\"🚀\"}"
+  },
+  {
+    "text": "// head\n{ // open\n      // own line\n  \"a\":1, // after a comma\n  \"b\":[1,2,] /* after a value */,\n  /* leads */ \"c\":{ /* only */ },\n  /* one */ /* two */\n  \"d\":/* before a value */true\n      /* last */\n} // tail\n// end",
+    "formatted": "// head\n{ // open\n  // own line\n  \"a\": 1, // after a comma\n  \"b\": [\n    1,\n    2,\n  ] /* after a value */,\n  /* leads */ \"c\": {\n    /* only */\n  },\n  /* one */ /* two */\n  \"d\": /* before a value */ true\n  /* last */\n} // tail\n// end",
+    "minified": "{\"a\":1,\"b\":[1,2],\"c\":{},\"d\":true}"
+  },
+  {
+    "text": "[1, /* leads 2 */ 2, /* after 2 */\n3]",
+    "formatted": "[\n  1,\n  /* leads 2 */ 2, /* after 2 */\n  3\n]",
+    "minified": "[1,2,3]"
+  },
+  {
+    "text": "[1 // one\n, 2]",
+    "formatted": "[\n  1 // one\n  ,\n  2\n]",
+    "minified": "[1,2]"
+  },
+  {
+    "text": "{\n/*\n * why\n */\n\"a\":1}",
+    "formatted": "{\n  /*\n   * why\n   */\n  \"a\": 1\n}",
+    "minified": "{\"a\":1}"
+  },
+  {
+    "text": "{\n  /* one\n two\n      three */\n  \"a\": 1\n}",
+    "formatted": "{\n  /* one\n two\n      three */\n  \"a\": 1\n}",
+    "minified": "{\"a\":1}"
   },
   {
     "text": "{'a': 1}",

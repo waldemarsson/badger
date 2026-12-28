@@ -305,6 +305,7 @@ final class NotesUITests: LocalUITestCase {
         XCTAssertTrue(appears(undo), "shake offers no undo")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Format opened the keyboard")
         undo.tap()
+        dismissUndoTip(app)
         XCTAssertTrue(wait(for: json, contains: "{\"event\":\"order.paid\""), "undo did not bring back the text")
         app.buttons["note.format"].tap()
         XCTAssertTrue(wait(for: json, contains: "\n  \"event\""), "Format did not work again after undo")

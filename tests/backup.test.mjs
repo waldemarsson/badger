@@ -45,3 +45,19 @@ test('restoreNotice explains a pre-Tasks backup and its skipped todos and remind
   );
   assert.equal(restoreNotice({ kept_tasks: true, skipped_todos: 0, skipped_reminders: 0 }), 'This backup is from before Tasks, so your current tasks were kept.');
 });
+
+test('formatBackupSize picks the unit and precision', async () => {
+  const { formatBackupSize } = await import('../src/lib/backup.ts');
+  assert.equal(formatBackupSize(812), '812 B');
+  assert.equal(formatBackupSize(4096), '4.0 KB');
+  assert.equal(formatBackupSize(1.5 * 1024 * 1024), '1.50 MB');
+  assert.equal(formatBackupSize(20 * 1024 * 1024), '20.0 MB');
+  assert.equal(formatBackupSize(5000 * 1024 ** 4), '5000.0 TB');
+});
+
+test('formatBackupDate reads the date as local and passes other text through', async () => {
+  const { formatBackupDate } = await import('../src/lib/backup.ts');
+  const expected = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(2026, 10, 12));
+  assert.equal(formatBackupDate('2026-11-12'), expected);
+  assert.equal(formatBackupDate('unknown'), 'unknown');
+});

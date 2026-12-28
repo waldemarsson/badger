@@ -75,6 +75,29 @@ export function lastBackupLabel(stamp: string, now: Date): string {
   return `${date} ${time}`;
 }
 
+/** "12 Nov 2026" in the user's locale for `YYYY-MM-DD`; anything else is returned as is. */
+export function formatBackupDate(date: string): string {
+  const parsed = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(parsed);
+}
+
+/** "812 B", "4.0 KB"… for a backup file. */
+export function formatBackupSize(sizeBytes: number): string {
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = sizeBytes / 1024;
+  let unitIndex = 0;
+
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+
+  return `${value.toFixed(value >= 10 || unitIndex === 0 ? 1 : 2)} ${units[unitIndex]}`;
+}
+
 /** Shell command that decrypts an encrypted backup without Badger. */
 export const DECRYPT_COMMAND =
   'age -d -i key.txt badger-YYYY-MM-DD.json.gz.age | gunzip > backup.json';

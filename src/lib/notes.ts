@@ -1,6 +1,6 @@
 // Pure helpers for the Notes page: list order and search rows, relative dates, and the
 // markdown table/inline parsing the editor's table widget renders from.
-import type { NoteHit, NoteSummary } from '#lib/types.js';
+import type { Note, NoteHit, NoteSummary } from '#lib/types.js';
 
 // ── JSON notes ────────────────────────────────────────────────────────────────
 
@@ -38,6 +38,12 @@ export function overJsonLimit(kind: string, body: string): boolean {
 /** Pinned first, then manual position, then id (same order as list_notes). */
 export function compareNotes(a: NoteSummary, b: NoteSummary): number {
 	return Number(b.pinned) - Number(a.pinned) || a.position - b.position || a.id - b.id;
+}
+
+/** List row for a just-created (empty) note. */
+export function noteSummary(note: Note): NoteSummary {
+	const { id, folder_id, title, pinned, created_at, updated_at, position, kind } = note;
+	return { id, folder_id, title, excerpt: '', pinned, created_at, updated_at, position, kind };
 }
 
 export function sortNotes(notes: NoteSummary[]): NoteSummary[] {

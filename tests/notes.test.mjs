@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 const {
+	noteSummary,
 	sortNotes,
 	splitHighlights,
 	formatBytes,
@@ -325,4 +326,11 @@ test('formatBytes: B, KB, MB with one decimal under 10', () => {
 	assert.equal(formatBytes(12.4 * 1024 * 1024), '12 MB');
 	assert.equal(formatBytes(3.25 * 1024 * 1024), '3.3 MB');
 	assert.equal(formatBytes(2048 * 1024 ** 3), '2048 GB');
+});
+
+test('noteSummary drops the body and starts with an empty excerpt', () => {
+	const full = { id: 7, folder_id: 2, title: 'Plan', body: 'text', pinned: true, created_at: 'a', updated_at: 'b', position: 3, kind: 'json' };
+	const { body, ...rest } = full;
+	assert.equal(body, 'text');
+	assert.deepEqual(noteSummary(full), { ...rest, excerpt: '' });
 });

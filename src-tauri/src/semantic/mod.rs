@@ -14,16 +14,22 @@ pub mod model_files;
 
 #[cfg(test)]
 mod real_model_tests;
+#[cfg(test)]
+mod unload_tests;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 use embedder::Embedder;
 
 /// Tauri event carrying a `SemanticStatus` whenever it changes.
 pub const STATUS_EVENT: &str = "semantic-status";
+
+/// The model leaves memory after this long without embedding anything.
+pub const IDLE_UNLOAD: Duration = Duration::from_secs(5 * 60);
 
 /// One embedded chunk in the cache.
 #[derive(Debug, Clone)]
@@ -56,6 +62,9 @@ struct Queue {
 
 type Emitter = Box<dyn Fn() + Send + Sync>;
 
+/// Loads the model again after an idle unload. Blocking.
+pub type Reload = Arc<dyn Fn() -> Result<Arc<dyn Embedder>, String> + Send + Sync>;
+
 pub(crate) struct Shared {
     pub models_dir: PathBuf,
     enabled: AtomicBool,
@@ -63,7 +72,13 @@ pub(crate) struct Shared {
     /// computed under an older epoch are dropped.
     epoch: AtomicU64,
     cache: RwLock<HashMap<i64, Vec<CachedChunk>>>,
+    /// The model in memory, if any. `None` while unloaded: see `reload`.
     embedder: RwLock<Option<Arc<dyn Embedder>>>,
+    /// Set while the model is usable: by the first successful load, until Remove or a
+    /// failed reload.
+    reload: RwLock<Option<Reload>>,
+    /// When the model was last loaded or used.
+    last_used: Mutex<Instant>,
     /// One inference at a time: queries wait for at most one indexing chunk.
     inference: Mutex<()>,
     queue: Mutex<Queue>,
@@ -72,8 +87,9 @@ pub(crate) struct Shared {
     /// Set to stop a running download.
     cancel: AtomicBool,
     pub(crate) downloading: AtomicBool,
-    /// Serialises enable (download → enable → load), startup activation, remove and
-    /// rebuild, so a download finishing during a remove can't re-enable without files.
+    /// Serialises enable (download → enable → load), startup activation, idle unload and
+    /// reload, remove and rebuild, so a download finishing during a remove can't re-enable
+    /// without files, and concurrent searches share one reload.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
     emit: RwLock<Option<Emitter>>,
 }
@@ -90,6 +106,8 @@ impl SemanticState {
             epoch: AtomicU64::new(0),
             cache: RwLock::new(HashMap::new()),
             embedder: RwLock::new(None),
+            reload: RwLock::new(None),
+            last_used: Mutex::new(Instant::now()),
             inference: Mutex::new(()),
             queue: Mutex::new(Queue::default()),
             wake: tokio::sync::Notify::new(),
@@ -152,13 +170,110 @@ impl SemanticState {
         if let Ok(mut slot) = self.0.embedder.write() {
             *slot = embedder;
         }
+        self.touch();
         self.0.wake.notify_one();
         self.notify();
     }
 
-    /// Semantic search answers queries: enabled, model loaded.
+    pub fn set_reload(&self, reload: Option<Reload>) {
+        if let Ok(mut slot) = self.0.reload.write() {
+            *slot = reload;
+        }
+    }
+
+    fn reload(&self) -> Option<Reload> {
+        self.0.reload.read().ok().and_then(|r| r.clone())
+    }
+
+    fn is_loaded(&self) -> bool {
+        self.0.embedder.read().is_ok_and(|e| e.is_some())
+    }
+
+    /// Semantic search answers queries: enabled, and the model is in memory or was
+    /// unloaded while idle (the next use loads it again).
     pub fn is_ready(&self) -> bool {
-        self.is_enabled() && self.embedder().is_some()
+        self.is_enabled() && (self.is_loaded() || self.reload().is_some())
+    }
+
+    /// Restarts the idle time.
+    fn touch(&self) {
+        if let Ok(mut t) = self.0.last_used.lock() {
+            *t = Instant::now();
+        }
+    }
+
+    /// Time left until the model has been idle for `idle`.
+    fn idle_left(&self, idle: Duration) -> Duration {
+        self.0
+            .last_used
+            .lock()
+            .map(|t| idle.saturating_sub(t.elapsed()))
+            .unwrap_or(idle)
+    }
+
+    /// Drops the model if it has been idle for `idle`, no notes are queued and nothing is
+    /// using it. Vectors stay cached, and the status doesn't change.
+    async fn unload_idle(&self, idle: Duration) {
+        let _lifecycle = self.0.lifecycle.lock().await;
+        let Some(embedder) = self.take_idle(idle) else {
+            return;
+        };
+        // Freeing hundreds of MB takes a while.
+        if let Err(e) = tokio::task::spawn_blocking(move || drop(embedder)).await {
+            tracing::error!("Semantic search: unloading the model failed: {e}");
+        }
+        tracing::info!("Semantic search: model unloaded while idle");
+    }
+
+    fn take_idle(&self, idle: Duration) -> Option<Arc<dyn Embedder>> {
+        // Held to the end, so no note can be queued while the model is taken.
+        let queue = self.0.queue.lock().ok()?;
+        let mut slot = self.0.embedder.write().ok()?;
+        if !queue.order.is_empty() || !self.idle_left(idle).is_zero() {
+            return None;
+        }
+        // Every user clones the `Arc` out of the slot, so a second reference means the
+        // model is in use.
+        if slot.as_ref().is_some_and(|e| Arc::strong_count(e) > 1) {
+            self.touch();
+            return None;
+        }
+        slot.take()
+    }
+
+    /// The model, loaded again first if it was unloaded while idle. Callers that arrive
+    /// during the load wait for it. A failed load ends in the `error` state and is not
+    /// tried again until the user retries.
+    async fn loaded(&self) -> Result<Arc<dyn Embedder>, String> {
+        let not_loaded = || "The model is not loaded".to_string();
+        if let Some(embedder) = self.embedder() {
+            return Ok(embedder);
+        }
+        // Checked before the lock, which a download holds until it is done.
+        if !self.is_ready() {
+            return Err(not_loaded());
+        }
+        let _lifecycle = self.0.lifecycle.lock().await;
+        // Another caller may have loaded it, failed to, or removed it meanwhile.
+        if let Some(embedder) = self.embedder() {
+            return Ok(embedder);
+        }
+        let reload = self
+            .reload()
+            .filter(|_| self.is_enabled())
+            .ok_or_else(not_loaded)?;
+        match load_blocking(reload).await {
+            Ok(embedder) => {
+                self.set_embedder(Some(embedder.clone()));
+                Ok(embedder)
+            }
+            Err(message) => {
+                // The phase first: `Idle` without a usable model reads as `loading`.
+                self.set_phase(Phase::Error(message.clone()));
+                self.set_reload(None);
+                Err(message)
+            }
+        }
     }
 
     pub fn epoch(&self) -> u64 {
@@ -258,7 +373,8 @@ impl SemanticState {
 
     fn requeue_front(&self, id: i64) {
         if let Ok(mut q) = self.0.queue.lock() {
-            if q.queued.insert(id) {
+            // Disabled: Remove has emptied the queue, or is about to.
+            if self.is_enabled() && q.queued.insert(id) {
                 q.order.push_front(id);
             }
         }
@@ -274,15 +390,19 @@ impl SemanticState {
         f()
     }
 
-    /// Embeds `texts` on a blocking thread under the inference lock.
+    /// Embeds `texts` on a blocking thread under the inference lock, loading the model
+    /// first if it was unloaded.
     pub async fn embed(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
-        let Some(embedder) = self.embedder() else {
-            return Err("The model is not loaded".to_string());
-        };
+        let embedder = self.loaded().await?;
         let state = self.clone();
-        tokio::task::spawn_blocking(move || state.with_inference(|| embedder.embed(&texts)))
-            .await
-            .map_err(|e| format!("Embedding task failed: {e}"))?
+        tokio::task::spawn_blocking(move || {
+            let vectors = state.with_inference(|| embedder.embed(&texts));
+            // Before this reference to the model goes: an idle unload may be waiting for it.
+            state.touch();
+            vectors
+        })
+        .await
+        .map_err(|e| format!("Embedding task failed: {e}"))?
     }
 
     pub fn is_downloading(&self) -> bool {
@@ -292,4 +412,16 @@ impl SemanticState {
     pub fn cancel_flag(&self) -> &AtomicBool {
         &self.0.cancel
     }
+}
+
+/// Runs `load` on a blocking thread.
+pub(crate) async fn load_blocking(load: Reload) -> Result<Arc<dyn Embedder>, String> {
+    tokio::task::spawn_blocking(move || load())
+        .await
+        .map_err(|e| format!("Couldn't load the model: {e}"))
+        .and_then(|r| r)
+        .map_err(|message| {
+            tracing::error!("Semantic search: {message}");
+            message
+        })
 }

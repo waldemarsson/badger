@@ -47,10 +47,16 @@ Unit tests never download or load the embedding model. Embedding sits behind the
 `src-tauri/src/semantic/real_model_tests.rs` holds `#[ignore]`d tests against the real model. They download nothing: enable semantic search in a debug build first (files land in `.badger-dev/models/`), or point `BADGER_MODEL_DIR` at a directory with `model_quantized.onnx` and `tokenizer.json`:
 
 ```bash
-BADGER_MODEL_DIR=<dir> cargo test -p badger real_model -- --ignored --nocapture --test-threads=1
+MallocLargeCache=0 BADGER_MODEL_DIR=<dir> cargo test -p badger real_model -- --ignored --nocapture --test-threads=1
 ```
 
-`real_model_spike` also compares against the fp32 export when `model.onnx` is in the same directory, and prints the timing, int8-vs-fp32 overlap and the similarity-floor sweeps (fixed floor, then the relative rule's `MARGIN` and `ABSOLUTE_FLOOR` over topic and off-topic queries); rerun it when the model, chunker or prefixes change (see `similarity_floor` in `semantic/fusion.rs`). `real_model_sample_notes` checks the rule on the dev seed's 16 sample notes through hybrid search and prints every note's score, the median and the floor per query.
+`real_model_spike` also compares against the fp32 export when `model.onnx` is in the same directory, and prints the timing, int8-vs-fp32 overlap and the similarity-floor sweeps (fixed floor, then the relative rule's `MARGIN` and `ABSOLUTE_FLOOR` over topic and off-topic queries); rerun it when the model, chunker or prefixes change (see `similarity_floor` in `semantic/fusion.rs`). `real_model_sample_notes` checks the rule on the dev seed's 16 sample notes through hybrid search and prints every note's score, the median and the floor per query. `real_model_unload_returns_memory` prints the process footprint over five load and unload cycles, and fails without `MallocLargeCache=0`.
+
+Dev builds (`npm run dev`) don't have the `MallocLargeCache=0` setting that the shipped app gets from `src-tauri/Info.plist`: macOS applies it only when it launches the app bundle. The model still unloads after 5 minutes, but Activity Monitor shows no drop. To see it in development, set the variable yourself:
+
+```bash
+MallocLargeCache=0 npm run dev
+```
 
 ## Playground engine tests
 

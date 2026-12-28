@@ -1,14 +1,6 @@
 //! iCloud Sync bookkeeping: columns, tables and the triggers that track changes.
 
 use sqlx::{Pool, Sqlite};
-use std::path::Path;
-
-/// Name of the one-time copy written beside `badger.db` before the iCloud Sync migration.
-/// Never in the backup folder (which may be encrypted and synced): it is a plain SQLite file.
-pub const PRE_SYNC_SNAPSHOT: &str = "badger-pre-sync-migration.db";
-
-/// `app_settings` marker: the Apple Reminders tables and settings were removed once.
-const APPLE_SYNC_REMOVED_KEY: &str = "apple_sync_removed";
 
 /// `sync_meta` key: "true" after a restore until a pass has made iCloud match this Mac.
 /// Written inside the restore transaction.
@@ -106,48 +98,6 @@ const SYNCED_TABLES: [SyncedTable; 5] = [
     },
 ];
 
-/// Writes [`PRE_SYNC_SNAPSHOT`] beside the database file before the first sync migration
-/// (`VACUUM INTO` reads through the WAL, so the copy is consistent). Skipped for a fresh
-/// database, an already-migrated one, or when the snapshot already exists.
-pub async fn snapshot_before_sync_migration(
-    pool: &Pool<Sqlite>,
-    db_path: &Path,
-) -> Result<(), sqlx::Error> {
-    let has_data: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM notes) OR EXISTS (SELECT 1 FROM tasks)
-             OR EXISTS (SELECT 1 FROM folders) OR EXISTS (SELECT 1 FROM handovers)
-             OR EXISTS (SELECT 1 FROM scratchpad) OR EXISTS (SELECT 1 FROM time_entries)",
-    )
-    .fetch_one(pool)
-    .await?;
-    if !has_data || has_column(pool, "notes", "SyncId").await? {
-        return Ok(());
-    }
-    let snapshot = db_path.with_file_name(PRE_SYNC_SNAPSHOT);
-    if snapshot.exists() {
-        return Ok(());
-    }
-    let target = snapshot.to_string_lossy().into_owned();
-    sqlx::query("VACUUM INTO ?")
-        .bind(&target)
-        .execute(pool)
-        .await?;
-    tracing::info!(
-        "Database: wrote {} before the iCloud Sync migration",
-        target
-    );
-    Ok(())
-}
-
-async fn has_column(pool: &Pool<Sqlite>, table: &str, column: &str) -> Result<bool, sqlx::Error> {
-    let found: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?")
-        .bind(table)
-        .bind(column)
-        .fetch_one(pool)
-        .await?;
-    Ok(found > 0)
-}
-
 /// Adds iCloud Sync bookkeeping to an existing or fresh database. Idempotent; runs after
 /// `SCHEMA_SQL` on every start.
 ///
@@ -159,7 +109,6 @@ async fn has_column(pool: &Pool<Sqlite>, table: &str, column: &str) -> Result<bo
 ///   `sync_pending_inbound` (records waiting for a parent from a later batch).
 /// - Triggers that keep those current for every write, cascades included (see
 ///   `docs/architecture.md`, iCloud Sync).
-/// - Once (marker-guarded): drops the Apple Reminders pairing table and its settings.
 pub async fn migrate_cloud_sync(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     sqlx::raw_sql(
@@ -195,19 +144,6 @@ pub async fn migrate_cloud_sync(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> 
         .bind(APPLYING_REMOTE_KEY)
         .execute(&mut *tx)
         .await?;
-
-    // Clean up legacy BadgerScratchpad sync artifacts without touching local scratchpad data
-    // or emitting a CloudKit delete for `singleton` (which BadgerSettings owns).
-    sqlx::raw_sql(
-        "DROP TRIGGER IF EXISTS scratchpad_sync_insert;
-         DROP TRIGGER IF EXISTS scratchpad_sync_update;
-         DROP TRIGGER IF EXISTS scratchpad_sync_delete;
-         DELETE FROM sync_outbox WHERE RecordType = 'BadgerScratchpad';
-         DELETE FROM sync_tombstones WHERE RecordType = 'BadgerScratchpad';
-         DELETE FROM sync_pending_inbound WHERE RecordType = 'BadgerScratchpad';",
-    )
-    .execute(&mut *tx)
-    .await?;
 
     let now = chrono::Utc::now()
         .format("%Y-%m-%dT%H:%M:%S%.3fZ")
@@ -287,34 +223,6 @@ pub async fn migrate_cloud_sync(pool: &Pool<Sqlite>) -> Result<(), sqlx::Error> 
     sqlx::raw_sql(sqlx::AssertSqlSafe(settings_triggers()))
         .execute(&mut *tx)
         .await?;
-
-    let removed: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM app_settings WHERE Key = ?)")
-            .bind(APPLE_SYNC_REMOVED_KEY)
-            .fetch_one(&mut *tx)
-            .await?;
-    if !removed {
-        sqlx::raw_sql(
-            "DROP TABLE IF EXISTS apple_sync_items;
-             DELETE FROM app_settings WHERE Key LIKE 'apple\\_sync\\_%' ESCAPE '\\';",
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("INSERT INTO app_settings (Key, Value) VALUES (?, '1')")
-            .bind(APPLE_SYNC_REMOVED_KEY)
-            .execute(&mut *tx)
-            .await?;
-        // First run on this database: a theme or hours target set before sync existed is
-        // a real choice, so it syncs. (A fresh install has neither and stays unsent.)
-        sqlx::query(
-            "INSERT INTO sync_meta (Key, Value) SELECT 'settings_updated_at_utc', ?
-             WHERE EXISTS (SELECT 1 FROM app_settings WHERE Key IN ('theme', 'daily_target'))
-             ON CONFLICT (Key) DO NOTHING",
-        )
-        .bind(&now)
-        .execute(&mut *tx)
-        .await?;
-    }
     tx.commit().await
 }
 

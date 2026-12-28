@@ -2,8 +2,8 @@ use super::*;
 
 // ── iCloud Sync migration ────────────────────────────────────────────────
 
-/// A database as the last pre-sync release left it: `MacOnly`, Apple Reminders pairings
-/// and settings, a row in every synced table. The pool stays open so the WAL is live.
+/// A database as the last pre-sync release left it: `MacOnly` and a row in every synced
+/// table. The pool stays open so the WAL is live.
 async fn pre_sync_db(path: &std::path::Path) -> sqlx::SqlitePool {
     use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
     let opts = SqliteConnectOptions::new()
@@ -23,10 +23,6 @@ async fn pre_sync_db(path: &std::path::Path) -> sqlx::SqlitePool {
     sqlx::raw_sql(
         "PRAGMA wal_autocheckpoint = 0;
              ALTER TABLE tasks ADD COLUMN MacOnly INTEGER NOT NULL DEFAULT 0 CHECK (MacOnly IN (0, 1));
-             CREATE TABLE apple_sync_items (id INTEGER PRIMARY KEY AUTOINCREMENT, BadgerId INTEGER NOT NULL,
-                 EkId TEXT NOT NULL, BadgerSnap TEXT NOT NULL, PhoneSnap TEXT NOT NULL, SyncedAt TEXT NOT NULL);
-             INSERT INTO apple_sync_items (BadgerId, EkId, BadgerSnap, PhoneSnap, SyncedAt) VALUES (7, 'ek', '{}', '{}', 'x');
-             INSERT INTO app_settings (Key, Value) VALUES ('apple_sync_enabled', 'true'), ('apple_sync_list_id', 'cal'), ('theme', 'dark');
              INSERT INTO folders (id, ParentId, Name, Position) VALUES (3, NULL, 'Work', 0), (4, 3, 'Sub', 0);
              INSERT INTO notes (id, FolderId, Title, Body, CreatedAt, UpdatedAt) VALUES
                  (5, 4, 'Plan', 'b', '2026-01-10T09:00:00.000', '2026-01-10T09:30:00.000'),
@@ -56,31 +52,9 @@ fn is_uuid_v4(id: &str) -> bool {
     id.len() == 36 && uuid::Uuid::parse_str(id).is_ok_and(|u| u.get_version_num() == 4)
 }
 
-/// `badger.db` in its own temp folder, so the snapshot beside it is private to the test.
-struct TempDir(std::path::PathBuf);
-
-impl TempDir {
-    fn new(tag: &str) -> Self {
-        let dir = TempDb::new(tag).0.with_extension("dir");
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-    fn db(&self) -> std::path::PathBuf {
-        self.0.join("badger.db")
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[tokio::test]
 async fn test_sync_migration_upgrades_a_pre_sync_file_in_place() {
-    let dir = TempDir::new("presync");
-    let db = TempDb(dir.db());
-    let snapshot = db.0.with_file_name(super::PRE_SYNC_SNAPSHOT);
+    let db = TempDb::new("presync");
     let old = pre_sync_db(&db.0).await; // still open: the rows sit in the WAL
 
     let pool = super::init_db(&db.0).await.unwrap();
@@ -142,24 +116,6 @@ async fn test_sync_migration_upgrades_a_pre_sync_file_in_place() {
         }
     }
 
-    // Apple Reminders leftovers are gone, once, behind a marker.
-    assert!(!object_names(&pool, "table")
-        .await
-        .contains(&"apple_sync_items".to_string()));
-    let keys: Vec<String> = sqlx::query_scalar(
-        "SELECT Key FROM app_settings WHERE Key LIKE 'apple%' OR Key = 'theme' ORDER BY Key",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap();
-    assert_eq!(keys, vec!["apple_sync_removed", "theme"]);
-    // The customised theme is sent on the first sync, not only after its next change.
-    let settings_stamp: Option<String> =
-        sqlx::query_scalar("SELECT Value FROM sync_meta WHERE Key = 'settings_updated_at_utc'")
-            .fetch_optional(&pool)
-            .await
-            .unwrap();
-    assert!(settings_stamp.is_some_and(|s| s.ends_with('Z')));
     for table in [
         "sync_tombstones",
         "sync_meta",
@@ -174,42 +130,90 @@ async fn test_sync_migration_upgrades_a_pre_sync_file_in_place() {
         );
     }
 
-    // The snapshot sits beside the database and holds the pre-migration data (WAL included).
-    let copy = sqlx::SqlitePool::connect(&format!("sqlite:{}?mode=ro", snapshot.display()))
-        .await
-        .unwrap();
-    let (pairings, notes): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM apple_sync_items), (SELECT COUNT(*) FROM notes)",
-    )
-    .fetch_one(&copy)
-    .await
-    .unwrap();
-    assert_eq!((pairings, notes), (1, 2));
-    copy.close().await;
-
-    // Idempotent: a second start keeps the ids, and a downgrade's recreated table survives.
+    // Idempotent: a second start keeps the ids.
     let before = sync_ids(&pool, "notes").await;
     pool.close().await;
     old.close().await;
-    sqlx::raw_sql("CREATE TABLE apple_sync_items (id INTEGER PRIMARY KEY)")
-        .execute(&super::init_db(&db.0).await.unwrap())
-        .await
-        .unwrap();
     let pool = super::init_db(&db.0).await.unwrap();
     assert_eq!(sync_ids(&pool, "notes").await, before);
-    assert!(object_names(&pool, "table")
-        .await
-        .contains(&"apple_sync_items".to_string()));
     pool.close().await;
 }
 
+/// Every object's DDL and every row of every table, as SQL literals.
+async fn dump(pool: &sqlx::SqlitePool) -> Vec<String> {
+    let mut out: Vec<String> = sqlx::query_scalar(
+        "SELECT type || ' ' || name || ' ' || COALESCE(sql, '') FROM sqlite_master ORDER BY type, name",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for table in object_names(pool, "table").await {
+        let row: String = sqlx::query_scalar(
+            "SELECT group_concat('quote(\"' || name || '\")', ' || '','' || ') FROM pragma_table_info(?)",
+        )
+        .bind(&table)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT '{table}: ' || {row} FROM \"{table}\" ORDER BY 1"
+        )))
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        out.extend(rows);
+    }
+    out
+}
+
 #[tokio::test]
-async fn test_fresh_file_gets_sync_schema_without_a_snapshot() {
-    let dir = TempDir::new("fresh-sync");
-    let db = TempDb(dir.db());
-    let snapshot = db.0.with_file_name(super::PRE_SYNC_SNAPSHOT);
+async fn test_init_db_leaves_a_current_database_unchanged() {
+    let db = TempDb::new("current");
     let pool = super::init_db(&db.0).await.unwrap();
-    assert!(!snapshot.exists(), "nothing to protect on a fresh file");
+    synced_rows(&pool).await;
+    // Pending work of every kind: queued edits, a delete, a record waiting for its parent,
+    // a synced setting, engine state and the marker 1.12.0 left behind.
+    exec(
+        &pool,
+        "INSERT INTO folders (id, Name) VALUES (3, 'Gone');
+         DELETE FROM folders WHERE id = 3;
+         UPDATE notes SET Position = 4;
+         UPDATE tasks SET Title = 'T2';
+         INSERT INTO app_settings (Key, Value) VALUES ('theme', 'dark'), ('apple_sync_removed', '1');
+         INSERT INTO sync_meta (Key, Value) VALUES ('cloud_sync_restore_pending', 'true');
+         INSERT INTO sync_pending_inbound (RecordType, SyncId, PayloadJson, UpdatedAtUtc)
+             VALUES ('BadgerNote', 'waiting', '{}', '2000-01-01T00:00:00.000Z');",
+    )
+    .await;
+    for table in ["folders", "notes", "tasks", "task_reminders", "handovers"] {
+        exec(
+            &pool,
+            &format!("UPDATE {table} SET UpdatedAtUtc = '{OLD_UTC}'"),
+        )
+        .await;
+    }
+    // The app indexes notes as it writes them; plain SQL doesn't.
+    let mut conn = pool.acquire().await.unwrap();
+    crate::commands::notes::rebuild_index(&mut conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(outbox(&pool).await.len(), 3, "settings, note and task");
+    assert_eq!(tombstones(&pool).await.len(), 1);
+    let before = dump(&pool).await;
+    pool.close().await;
+
+    for start in 1..=2 {
+        let pool = super::init_db(&db.0).await.unwrap();
+        assert_eq!(dump(&pool).await, before, "start {start}");
+        pool.close().await;
+    }
+}
+
+#[tokio::test]
+async fn test_fresh_file_gets_sync_schema() {
+    let db = TempDb::new("fresh-sync");
+    let pool = super::init_db(&db.0).await.unwrap();
     let settings_stamp: Option<String> =
         sqlx::query_scalar("SELECT Value FROM sync_meta WHERE Key = 'settings_updated_at_utc'")
             .fetch_optional(&pool)
@@ -432,73 +436,6 @@ async fn test_sync_triggers_bump_only_real_changes_and_keep_updated_at() {
         .await
         .unwrap();
     assert_ne!(stamp, OLD_UTC);
-}
-
-#[tokio::test]
-async fn test_migrate_cloud_sync_cleans_up_legacy_scratchpad_sync_artifacts() {
-    let pool = crate::test_db().await;
-    exec(
-        &pool,
-        "INSERT INTO scratchpad (id, Body, UpdatedAt) VALUES (1, 'keep me', 'u');
-             CREATE TRIGGER scratchpad_sync_insert AFTER INSERT ON scratchpad BEGIN SELECT 1; END;
-             CREATE TRIGGER scratchpad_sync_update AFTER UPDATE ON scratchpad BEGIN SELECT 1; END;
-             CREATE TRIGGER scratchpad_sync_delete AFTER DELETE ON scratchpad BEGIN SELECT 1; END;
-             INSERT INTO sync_outbox (RecordType, SyncId, Rev) VALUES ('BadgerScratchpad', 'singleton', 3);
-             INSERT INTO sync_tombstones (RecordType, SyncId, DeletedAtUtc) VALUES ('BadgerScratchpad', 'singleton', '2026-01-01T00:00:00.000Z');
-             INSERT INTO sync_pending_inbound (RecordType, SyncId, PayloadJson, UpdatedAtUtc) VALUES ('BadgerScratchpad', 'singleton', '{}', '2026-01-01T00:00:00.000Z');
-             INSERT INTO sync_outbox (RecordType, SyncId, Rev) VALUES ('BadgerSettings', 'singleton', 1);",
-    )
-    .await;
-
-    super::migrate_cloud_sync(&pool).await.unwrap();
-
-    let triggers = object_names(&pool, "trigger").await;
-    for name in [
-        "scratchpad_sync_insert",
-        "scratchpad_sync_update",
-        "scratchpad_sync_delete",
-    ] {
-        assert!(!triggers.contains(&name.to_string()), "{name} still exists");
-    }
-    for table in ["sync_outbox", "sync_tombstones", "sync_pending_inbound"] {
-        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT COUNT(*) FROM {table} WHERE RecordType = 'BadgerScratchpad'"
-        )))
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(count, 0, "{table} still has BadgerScratchpad");
-    }
-    let settings_outbox: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sync_outbox WHERE RecordType = 'BadgerSettings' AND SyncId = 'singleton'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(settings_outbox, 1, "BadgerSettings outbox preserved");
-    let body: String = sqlx::query_scalar("SELECT Body FROM scratchpad WHERE id = 1")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(body, "keep me", "local scratchpad data preserved");
-
-    // Editing, clearing, or deleting the local scratchpad must not queue anything.
-    exec(&pool, "UPDATE scratchpad SET Body = 'edited' WHERE id = 1").await;
-    exec(&pool, "UPDATE scratchpad SET Body = '' WHERE id = 1").await;
-    exec(&pool, "DELETE FROM scratchpad WHERE id = 1").await;
-    let pad_queued: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sync_outbox WHERE RecordType = 'BadgerScratchpad'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    let pad_tombstones: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sync_tombstones WHERE RecordType = 'BadgerScratchpad'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!((pad_queued, pad_tombstones), (0, 0));
 }
 
 #[tokio::test]

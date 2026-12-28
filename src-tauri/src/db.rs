@@ -10,8 +10,7 @@ mod sync;
 
 pub use positions::{backfill_folder_positions, backfill_note_positions, compare_folder_names};
 pub use sync::{
-    migrate_cloud_sync, snapshot_before_sync_migration, utc_from_local, APPLYING_REMOTE_KEY,
-    PRE_SYNC_SNAPSHOT, RESTORE_PENDING_KEY, SQL_NOW_UTC,
+    migrate_cloud_sync, utc_from_local, APPLYING_REMOTE_KEY, RESTORE_PENDING_KEY, SQL_NOW_UTC,
 };
 
 /// Full schema DDL.  Uses PRAGMA lines so in-memory test pools also get FK enforcement.
@@ -211,7 +210,6 @@ pub async fn init_db(db_path: &Path) -> Result<Pool<Sqlite>, sqlx::Error> {
 
     // raw_sql handles multiple semicolon-separated statements (sqlx 0.8 feature)
     sqlx::raw_sql(SCHEMA_SQL).execute(&pool).await?;
-    snapshot_before_sync_migration(&pool, db_path).await?;
     migrate_cloud_sync(&pool).await?;
     backfill_notes_fts(&pool).await?;
     backfill_note_refs(&pool).await?;

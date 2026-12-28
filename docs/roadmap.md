@@ -46,7 +46,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 16. **Shared test fixtures for `TimePhrases`, `Recurrence` and `calc`** · Both · Chores · SWF-138
 17. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan · SWF-139
 18. **Trash for notes and tasks** · Both · Plan · SWF-140: deletes are permanent today; there is no trash or history table. A synced soft-delete with restore, emptied after N days.
-19. **Split the largest files + prune retired migrations** · macOS · Chores · SWF-141: `notes.rs`, `backup.rs`, `db.rs`, `notes/+page.svelte`, `settings/+page.svelte`.
+19. **Split the largest files + prune retired migrations** · macOS · Chores · SWF-141: done, see Done (Smaller files).
 20. **Major dependency upgrades** · macOS · Chores · SWF-142: Tailwind 4 + `tailwind-merge` 3, TypeScript 7, `ort` 2.0 once stable. One PR each.
 
 ## Wave 7: Later
@@ -62,7 +62,6 @@ When a wave's issues are filed, the **hard** dependencies become `--blocked-by` 
 - **Hard:** #16 shared fixtures (SWF-138) → #10 iOS `calc` blocks (SWF-144), unless #10 ships the `calc` fixtures itself.
 - **Hard:** #3 Mac PR checks (SWF-121) → #20 major dependency upgrades (SWF-142). The upgrades need the checks on PRs to be safe.
 - **Soft:** #18 (SWF-140) → #21 images. `CKAsset` sync should build on the settled delete rules.
-- **Soft:** #19 file split (SWF-141) touches `notes.rs`, `db.rs` and `notes/+page.svelte`. Run it when no Mac feature PR (#15, #17) is open.
 - **Soft:** #3 (SWF-121) before any Wave 2 Mac or sync work, so those PRs run the checks.
 
 ## Dropped
@@ -79,6 +78,7 @@ Not planned; don't propose these again.
 
 ## Done
 
+- Smaller files — the largest Mac files (`notes.rs`, `backup.rs`, `db.rs`, the Notes and Settings pages) are split into modules and components with no behavior change, and the startup migrations for databases from before 1.12.0 are gone
 - Keyboard-first task triage — on `/tasks`, `j`/`k` or the arrows move between tasks, `c` completes, `s` reschedules and `e` edits in the details panel, which follows along when it is open; Schedule (on Today too) is now a popover that reads a typed date (`fri 14:00`, `in 2 days`) above the presets; the keys are fixed and there is none for delete; no new dependencies; see `docs/architecture.md`, Tasks
 - iPhone tasks from notes — a note's `⋯` menu has `New task…` (the New task sheet, with the new task linked to the note) and `Link a task…` (a searchable list of open tasks where a tap links, moves a link from another note, or unlinks); links sync through the existing `noteSyncId` field; no tasks from checkboxes or selected text, and one note per task; no new dependencies
 - iOS daily notifications — two opt-in local notifications in Settings › Notifications: a morning digest (every day, 08:30 by default: overdue and due-today counts, up to three task titles, a waiting handover; skipped when there is nothing) and a handover reminder (Monday to Friday, 16:45 by default, only while the day's handover is empty); scheduled seven days ahead, settings stay on the iPhone, no new dependencies; see `docs/architecture.md`, iPhone local notifications

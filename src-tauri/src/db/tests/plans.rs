@@ -1,4 +1,3 @@
-use super::*;
 use crate::commands::{customers, issues, projects, reports, time_entries};
 
 /// The frequent queries, as the app runs them. Extend this when adding one.

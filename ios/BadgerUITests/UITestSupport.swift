@@ -78,6 +78,13 @@ class LocalUITestCase: XCTestCase {
         ).firstMatch
     }
 
+    /// Shakes the simulator, as its Device menu does.
+    func shake() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName("com.apple.UIKit.SimulatorShake" as CFString), nil, nil, true)
+    }
+
     /// Swipes the screen up until `element` is on screen (lists build rows lazily).
     func scroll(_ app: XCUIApplication, to element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         // Clear of the bottom edge too: the Quick Add FAB, tab bar, and sheet edges swallow taps there.

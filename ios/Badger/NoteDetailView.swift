@@ -58,6 +58,7 @@ private struct NoteEditorScreen: View {
     @State private var isRenaming = false
     @State private var confirmDelete = false
     @State private var moving = false
+    @State private var jsonInput = SourceInput()
     @FocusState private var titleFocused: Bool
 
     init(
@@ -78,7 +79,7 @@ private struct NoteEditorScreen: View {
             header
             if editor.kind == .json, editor.text.utf8.count <= NoteRepository.maxJSONBytes {
                 HStack {
-                    JSONTools(format: editor.format, minify: editor.minify, prefix: "note")
+                    JSONTools(editor: editor, input: jsonInput, prefix: "note")
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, Spacing.rowX)
@@ -236,7 +237,8 @@ private struct NoteEditorScreen: View {
                 oversized
             } else {
                 JSONEditor(
-                    text: $editor.text, error: editor.errorMessage ?? editor.jsonError?.message, prefix: "note")
+                    text: $editor.text, error: editor.errorMessage ?? editor.jsonError?.message, prefix: "note",
+                    input: jsonInput)
             }
         case (.markdown, .edit):
             MarkdownEditor(
@@ -353,41 +355,79 @@ private struct NoteEditorScreen: View {
 
 // MARK: Editors
 
-/// JSON source: a full-height plain monospace `TextEditor` on `codeBg` under the lint banner.
+/// JSON source: a full-height plain monospace text view on `codeBg` under the lint banner.
 struct JSONEditor: View {
     @Binding var text: String
     let error: String?
     let prefix: String
+    let input: SourceInput
 
     var body: some View {
         VStack(spacing: Spacing.sm) {
             if let error, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ErrorBanner(message: error, identifier: "\(prefix).jsonError")
             }
-            TextEditor(text: $text)
-                .font(.theme.mono)
-                .foregroundStyle(Color.theme.ink)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-                .scrollContentBackground(.hidden)
+            JSONSourceView(text: $text, identifier: "\(prefix).jsonEditor", input: input)
                 .padding(Spacing.sm)
                 .background(Color.theme.codeBg, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
                         .strokeBorder(Color.theme.separator, lineWidth: 1)
                 )
-                .accessibilityIdentifier("\(prefix).jsonEditor")
         }
         .padding(.horizontal, Spacing.rowX)
         .padding(.bottom, Spacing.sm)
     }
 }
 
-/// Bordered compact `Format` and `Minify`.
+/// The text view behind `JSONEditor`: typed text stays as typed.
+private struct JSONSourceView: UIViewRepresentable {
+    @Binding var text: String
+    let identifier: String
+    let input: SourceInput
+
+    func makeUIView(context: Context) -> SourceTextView {
+        let view = SourceTextView()
+        // `Font.theme.mono`.
+        view.font = UIFontMetrics(forTextStyle: .footnote)
+            .scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+        view.adjustsFontForContentSizeCategory = true
+        view.textColor = UIColor(named: "ink")
+        view.tintColor = UIColor(named: "accent")
+        view.backgroundColor = .clear
+        view.keyboardDismissMode = .interactiveWithAccessory
+        view.autocorrectionType = .no
+        view.autocapitalizationType = .none
+        view.smartQuotesType = .no
+        view.smartDashesType = .no
+        view.smartInsertDeleteType = .no
+        view.accessibilityIdentifier = identifier
+        view.text = text
+        input.attach(view)
+        return view
+    }
+
+    func updateUIView(_ view: SourceTextView, context: Context) {
+        input.onEdit = { text = $0 }
+        input.update(to: text)
+    }
+}
+
+/// Bordered compact `Format` and `Minify`; each is one undo step in the editor.
 struct JSONTools: View {
-    let format: () -> Void
-    let minify: () -> Void
+    let editor: NoteEditorViewModel
+    let input: SourceInput
     let prefix: String
+
+    func format() {
+        editor.format()
+        input.edit(to: editor.text)
+    }
+
+    func minify() {
+        editor.minify()
+        input.edit(to: editor.text)
+    }
 
     var body: some View {
         HStack(spacing: Spacing.xs) {

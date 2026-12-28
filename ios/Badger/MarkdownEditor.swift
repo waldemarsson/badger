@@ -115,16 +115,15 @@ extension FormattingKey {
     }
 }
 
-/// The text view behind `MarkdownEditor`: a `UITextView`, because setting the text and selection of
-/// SwiftUI's `TextEditor` misplaces the cursor and ends its undo history.
+/// The text view behind `MarkdownEditor`.
 private struct MarkdownSourceView: UIViewRepresentable {
     @Binding var text: String
     let linkTargets: NoteLinkTargets
     let identifier: String
     let input: MarkdownInput
 
-    func makeUIView(context: Context) -> MarkdownTextView {
-        let view = MarkdownTextView()
+    func makeUIView(context: Context) -> SourceTextView {
+        let view = SourceTextView()
         view.font = .preferredFont(forTextStyle: .callout)
         view.adjustsFontForContentSizeCategory = true
         view.textColor = UIColor(named: "ink")
@@ -137,47 +136,22 @@ private struct MarkdownSourceView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: MarkdownTextView, context: Context) {
+    func updateUIView(_ view: SourceTextView, context: Context) {
         input.linkTargets = linkTargets
         input.onEdit = { text = $0 }
-        // Replacing text that is still being composed would drop the composition.
-        if view.markedTextRange == nil, input.text != text { input.replaceAll(with: text) }
-    }
-}
-
-/// Keeps the cursor on screen when the keyboard or the suggestions take room from the text.
-final class MarkdownTextView: UITextView {
-    private var lastHeight: CGFloat = 0
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        defer { lastHeight = bounds.height }
-        if bounds.height < lastHeight, isFirstResponder { scrollRangeToVisible(selectedRange) }
+        input.update(to: text)
     }
 }
 
 /// Carries edits between the text view, the keys and the suggestions.
 @Observable
-final class MarkdownInput: NSObject, UITextViewDelegate {
+final class MarkdownInput: SourceInput {
     private(set) var isFocused = false
     private(set) var completion: NoteCompletion?
 
     @ObservationIgnored var linkTargets = NoteLinkTargets()
-    @ObservationIgnored var onEdit: (String) -> Void = { _ in }
-    @ObservationIgnored private weak var view: UITextView?
-    /// The view's text, copied once per edit: comparing or reading `UITextView.text` itself takes
-    /// longer than a frame in a long note.
-    @ObservationIgnored private(set) var text = ""
     /// The cursor behind a `#` from the tag key, which opens the tags without a first character.
     @ObservationIgnored private var tagKeyCursor: Int?
-    /// The text view reports the new text before its cursor is set.
-    @ObservationIgnored private var isApplying = false
-
-    func attach(_ view: UITextView) {
-        self.view = view
-        view.delegate = self
-        text = view.text
-    }
 
     func press(_ key: FormattingKey, today: LocalDate) {
         guard let view else { return }
@@ -201,29 +175,9 @@ final class MarkdownInput: NSObject, UITextViewDelegate {
         view?.resignFirstResponder()
     }
 
-    /// Shows text that changed outside the editor (sync, another note); undo can't cross that.
-    func replaceAll(with text: String) {
-        guard let view else { return }
-        let cursor = min(view.selectedRange.location, text.utf16.count)
+    override func replaceAll(with text: String) {
         completion = nil
-        self.text = text
-        view.text = text
-        view.selectedRange = NSRange(location: cursor, length: 0)
-        view.undoManager?.removeAllActions()
-    }
-
-    /// As if typed: one undo step.
-    private func apply(_ edit: SourceEdit, to view: UITextView) {
-        guard let start = view.position(from: view.beginningOfDocument, offset: edit.range.lowerBound),
-            let end = view.position(from: start, offset: edit.range.count),
-            let range = view.textRange(from: start, to: end)
-        else { return }
-        isApplying = true
-        view.replace(range, withText: edit.replacement)
-        view.selectedRange = NSRange(edit.selection)
-        isApplying = false
-        view.scrollRangeToVisible(view.selectedRange)
-        textViewDidChange(view)
+        super.replaceAll(with: text)
     }
 
     private func updateCompletion(_ selection: NSRange) {
@@ -236,15 +190,9 @@ final class MarkdownInput: NSObject, UITextViewDelegate {
         if next != completion { completion = next }
     }
 
-    func textViewDidChange(_ textView: UITextView) {
-        guard !isApplying else { return }
-        let source = textView.text as NSString
-        // Ten times faster than `makeContiguousUTF8()` on the text view's string.
-        var units = [unichar](repeating: 0, count: source.length)
-        source.getCharacters(&units, range: NSRange(location: 0, length: source.length))
-        text = String(decoding: units, as: UTF16.self)
-        onEdit(text)
-        updateCompletion(textView.selectedRange)
+    override func textViewDidChange(_ textView: UITextView) {
+        super.textViewDidChange(textView)
+        if !isApplying { updateCompletion(textView.selectedRange) }
     }
 
     /// Suggestions open on an edit; moving the cursor only updates or closes them.

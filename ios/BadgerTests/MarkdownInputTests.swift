@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 struct MarkdownInputTests {
     private let input = MarkdownInput()
-    private let view = MarkdownTextView(frame: CGRect(x: 0, y: 100, width: 300, height: 200))
+    private let view = SourceTextView(frame: CGRect(x: 0, y: 100, width: 300, height: 200))
     private let window: UIWindow
     private let today: LocalDate
 

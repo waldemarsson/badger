@@ -287,7 +287,7 @@ final class NotesUITests: LocalUITestCase {
         XCTAssertTrue(appears(row(app, "notes.note.Webhook payload")), "Back did not show the tree")
     }
 
-    /// Format, then an edit that breaks the JSON shows the lint banner.
+    /// Format and its undo, then an edit that breaks the JSON shows the lint banner.
     func testJSONNote() {
         let app = launchSample()
         open(app, tab: "notes")
@@ -299,6 +299,15 @@ final class NotesUITests: LocalUITestCase {
         app.buttons["note.format"].tap()
         XCTAssertTrue(
             wait(for: json, contains: "\n  \"event\": \"order.paid\""), "Format did not pretty-print")
+        // Nothing has focus yet: undo must reach the editor anyway.
+        shake()
+        let undo = app.alerts.buttons["Undo"]
+        XCTAssertTrue(appears(undo), "shake offers no undo")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Format opened the keyboard")
+        undo.tap()
+        XCTAssertTrue(wait(for: json, contains: "{\"event\":\"order.paid\""), "undo did not bring back the text")
+        app.buttons["note.format"].tap()
+        XCTAssertTrue(wait(for: json, contains: "\n  \"event\""), "Format did not work again after undo")
         json.tap()
         json.typeText("x")
         let lint = element(app, "note.jsonError")

@@ -44,7 +44,7 @@ Lane: **Chores** = small, low-risk direct PR. **Plan** = needs a short spec firs
 ## Wave 6: Maintenance and future-proofing · SWF-129
 
 16. **Shared test fixtures for `TimePhrases`, `Recurrence` and `calc`** · Both · Chores · SWF-138
-17. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan · SWF-139
+17. **Unload the semantic search model when idle + SQLite query audit** · macOS · Plan · SWF-139: the model unload is done, see Done (Semantic search memory); the query audit is SWF-203.
 18. **Trash for notes and tasks** · Both · Plan · SWF-140: deletes are permanent today; there is no trash or history table. A synced soft-delete with restore, emptied after N days.
 19. **Split the largest files + prune retired migrations** · macOS · Chores · SWF-141: done, see Done (Smaller files).
 20. **Major dependency upgrades** · macOS · Chores · SWF-142: Tailwind 4 + `tailwind-merge` 3, TypeScript 7, `ort` 2.0 once stable. One PR each.
@@ -78,6 +78,7 @@ Not planned; don't propose these again.
 
 ## Done
 
+- Semantic search memory — the embedding model leaves memory after 5 minutes without a search or a note to index, and loads again by itself on the next one (about a second; keyword results show at once); nothing changes in the UI; see `docs/architecture.md`, Semantic search
 - Smaller files — the largest Mac files (`notes.rs`, `backup.rs`, `db.rs`, the Notes and Settings pages) are split into modules and components with no behavior change, and the startup migrations for databases from before 1.12.0 are gone
 - Keyboard-first task triage — on `/tasks`, `j`/`k` or the arrows move between tasks, `c` completes, `s` reschedules and `e` edits in the details panel, which follows along when it is open; Schedule (on Today too) is now a popover that reads a typed date (`fri 14:00`, `in 2 days`) above the presets; the keys are fixed and there is none for delete; no new dependencies; see `docs/architecture.md`, Tasks
 - iPhone tasks from notes — a note's `⋯` menu has `New task…` (the New task sheet, with the new task linked to the note) and `Link a task…` (a searchable list of open tasks where a tap links, moves a link from another note, or unlinks); links sync through the existing `noteSyncId` field; no tasks from checkboxes or selected text, and one note per task; no new dependencies

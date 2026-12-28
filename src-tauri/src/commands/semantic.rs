@@ -12,7 +12,7 @@ use tauri::State;
 
 use crate::semantic::embedder::{Embedder, OrtEmbedder};
 use crate::semantic::model_files::{self, DownloadError, RemoteFile, Source};
-use crate::semantic::{Phase, SemanticState};
+use crate::semantic::{load_blocking, Phase, Reload, SemanticState};
 use crate::AppError;
 
 const MISSING_MODEL: &str = "The model files are missing. Download them again.";
@@ -37,13 +37,13 @@ pub struct SemanticStatus {
     pub index_bytes: i64,
 }
 
-fn state_name(state: &SemanticState) -> (&'static str, Option<String>) {
+pub(crate) fn state_name(state: &SemanticState) -> (&'static str, Option<String>) {
     match state.phase() {
         Phase::Downloading { .. } => ("downloading", None),
         Phase::Loading => ("loading", None),
         Phase::Error(message) => ("error", Some(message)),
         Phase::Idle if !state.is_enabled() => ("off", None),
-        Phase::Idle if state.embedder().is_none() => ("loading", None),
+        Phase::Idle if !state.is_ready() => ("loading", None),
         Phase::Idle if state.progress().1 > 0 => ("indexing", None),
         Phase::Idle => ("ready", None),
     }
@@ -104,22 +104,25 @@ pub fn load_model(dir: &Path) -> Result<Arc<dyn Embedder>, String> {
 }
 
 /// Loads the model on a blocking thread, fills the cache and queues a catch-up.
-/// Errors end in the `error` state.
+/// Errors end in the `error` state. The same load runs again after an idle unload.
 async fn activate(
     state: &SemanticState,
     pool: &Pool<Sqlite>,
     dir: PathBuf,
+    files: &[RemoteFile],
     load: Loader,
 ) -> Result<(), String> {
     state.set_phase(Phase::Loading);
-    let loaded = tokio::task::spawn_blocking(move || load(&dir))
-        .await
-        .map_err(|e| format!("Couldn't load the model: {e}"))
-        .and_then(|r| r);
-    let embedder = match loaded {
+    let files = files.to_vec();
+    let reload: Reload = Arc::new(move || {
+        if !model_files::model_present(&dir, &files) {
+            return Err(MISSING_MODEL.to_string());
+        }
+        load(&dir)
+    });
+    let embedder = match load_blocking(reload.clone()).await {
         Ok(e) => e,
         Err(message) => {
-            tracing::error!("Semantic search: {message}");
             state.set_phase(Phase::Error(message.clone()));
             return Err(message);
         }
@@ -130,6 +133,7 @@ async fn activate(
         return Ok(());
     }
     let model_id = embedder.model_id().to_string();
+    state.set_reload(Some(reload));
     state.set_embedder(Some(embedder));
     if let Err(e) = state.load_cache(&model_id, pool).await {
         tracing::error!("Semantic search: couldn't load stored vectors: {e}");
@@ -160,11 +164,7 @@ pub async fn startup(
     if !enabled {
         return Ok(());
     }
-    if !model_files::model_present(&dir, files) {
-        state.set_phase(Phase::Error(MISSING_MODEL.to_string()));
-        return Err(MISSING_MODEL.to_string());
-    }
-    activate(state, pool, dir, load).await
+    activate(state, pool, dir, files, load).await
 }
 
 /// Downloads and verifies the model, then enables semantic search and indexes all notes.
@@ -211,7 +211,7 @@ pub async fn inner_enable_semantic_search<S: Source>(
     }
     crate::app_settings::set_semantic_enabled(pool, true).await?;
     state.set_enabled(true);
-    activate(state, pool, dir, load)
+    activate(state, pool, dir, files, load)
         .await
         .map_err(AppError::Custom)
 }
@@ -220,7 +220,7 @@ pub fn inner_cancel_semantic_download(state: &SemanticState) {
     state.cancel_flag().store(true, Ordering::SeqCst);
 }
 
-/// Cancels a running download, waits for an in-flight enable or startup to finish, then
+/// Cancels a running download, waits for an in-flight enable, startup or reload to finish, then
 /// deletes the model files and all vectors and turns semantic search off.
 pub async fn inner_remove_semantic_model(
     state: &SemanticState,
@@ -231,6 +231,7 @@ pub async fn inner_remove_semantic_model(
     crate::app_settings::set_semantic_enabled(pool, false).await?;
     state.set_enabled(false);
     state.clear_queue();
+    state.set_reload(None);
     state.set_embedder(None);
     state.clear_index(pool).await?;
     let dir = model_files::model_dir(state.models_dir());

@@ -150,6 +150,7 @@ pub fn run() {
             tauri::async_runtime::spawn(semantic::index::run_worker(
                 semantic.clone(),
                 pool.clone(),
+                semantic::IDLE_UNLOAD,
             ));
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = commands::semantic::startup(

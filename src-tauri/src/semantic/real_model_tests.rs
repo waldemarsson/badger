@@ -3,7 +3,7 @@
 //! point `BADGER_MODEL_DIR` at a directory holding the model files:
 //!
 //! ```sh
-//! cargo test -p badger real_model -- --ignored --nocapture --test-threads=1
+//! MallocLargeCache=0 cargo test -p badger real_model -- --ignored --nocapture --test-threads=1
 //! ```
 //!
 //! `real_model_spike` also compares against the fp32 export when `model.onnx` is present
@@ -123,6 +123,66 @@ async fn real_model_embeds_each_input_alone() {
             &alone(&passage_text(&chunk.input)),
             &what,
         );
+    }
+}
+
+/// This process's memory footprint in MB, as Activity Monitor counts it.
+fn footprint_mb() -> f64 {
+    let out = std::process::Command::new("/usr/bin/footprint")
+        .args(["-f", "bytes", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let bytes: f64 = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("phys_footprint:"))
+        .and_then(|v| v.split_whitespace().next()?.parse().ok())
+        .unwrap_or_else(|| panic!("no phys_footprint in {text}"));
+    bytes / 1e6
+}
+
+/// An idle unload must give the memory back to macOS, not just to malloc. That takes
+/// `MallocLargeCache=0` (`Info.plist` sets it for the shipped app; malloc reads it when the
+/// process starts, so the test can't set it itself).
+#[cfg(target_os = "macos")]
+#[tokio::test]
+#[ignore = "needs the downloaded model and MallocLargeCache=0; see module docs"]
+async fn real_model_unload_returns_memory() {
+    use super::SemanticState;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    assert_eq!(
+        std::env::var("MallocLargeCache").as_deref(),
+        Ok("0"),
+        "run with MallocLargeCache=0"
+    );
+    let state = SemanticState::new(PathBuf::from("/nonexistent"));
+    state.set_enabled(true);
+    state.set_reload(Some(Arc::new(|| {
+        Ok(Arc::new(load(model_files::MODEL_FILE)))
+    })));
+    let before = footprint_mb();
+    println!("before the first load: {before:.0} MB");
+    let mut first: Option<Vec<Vec<f32>>> = None;
+    for cycle in 1..=5 {
+        let start = Instant::now();
+        let query = state.embed(vec![query_text("budget meeting")]).await;
+        let reload = start.elapsed();
+        for (_, text) in corpus().iter().take(20) {
+            state.embed(vec![passage_text(text)]).await.unwrap();
+        }
+        let loaded = footprint_mb();
+        state.unload_idle(Duration::ZERO).await;
+        assert!(state.embedder().is_none());
+        let after = footprint_mb();
+        println!(
+            "cycle {cycle}: loaded {loaded:.0} MB, unloaded {after:.0} MB, load + query {reload:.2?}"
+        );
+        assert!(loaded > before + 100.0, "the model was never in memory");
+        assert!(after - before < 60.0, "{after:.0} MB after the unload");
+        let query = query.unwrap();
+        assert_eq!(first.get_or_insert_with(|| query.clone()), &query);
     }
 }
 

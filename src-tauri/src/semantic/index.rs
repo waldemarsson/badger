@@ -7,6 +7,7 @@
 
 use sha2::{Digest, Sha256};
 use sqlx::{Pool, Sqlite};
+use std::time::Duration;
 
 use super::chunker::{chunk_note, CHUNK_TOKENS};
 use super::embedder::{dot, passage_text};
@@ -31,7 +32,7 @@ pub enum Outcome {
     Missing,
     /// Restore/remove/rebuild or an edit overtook the work; the result was dropped.
     Stale,
-    /// No model loaded; the note was left queued.
+    /// No usable model; the note was left queued.
     NotReady,
     /// A JSON note: never embedded (any rows it has are deleted).
     Skipped,
@@ -100,7 +101,7 @@ impl SemanticState {
     /// transaction. JSON notes are skipped, before embedding and again at the write.
     pub async fn process_note(&self, id: i64, pool: &Pool<Sqlite>) -> Result<Outcome, String> {
         let epoch = self.epoch();
-        let Some(embedder) = self.embedder() else {
+        let Ok(embedder) = self.loaded().await else {
             return Ok(Outcome::NotReady);
         };
         let model_id = embedder.model_id().to_string();
@@ -295,7 +296,7 @@ impl SemanticState {
         Ok(())
     }
 
-    /// Processes queued notes until the queue is empty or no model is loaded. Errors on
+    /// Processes queued notes until the queue is empty or there is no usable model. Errors on
     /// one note are logged and skipped.
     pub async fn drain(&self, pool: &Pool<Sqlite>) {
         while let Some(id) = self.next_queued() {
@@ -307,6 +308,7 @@ impl SemanticState {
                 Ok(_) => {}
                 Err(e) => tracing::error!("Semantic index: note {id} skipped: {e}"),
             }
+            self.touch();
             self.mark_done();
             self.notify();
         }
@@ -374,11 +376,18 @@ impl SemanticState {
     }
 }
 
-/// Background worker: embeds queued notes as they arrive. Runs for the app's lifetime.
-pub async fn run_worker(state: SemanticState, pool: Pool<Sqlite>) {
+/// Background worker: embeds queued notes as they arrive, and unloads the model once it
+/// has been idle for `idle`. Runs for the app's lifetime.
+pub async fn run_worker(state: SemanticState, pool: Pool<Sqlite>, idle: Duration) {
     loop {
-        state.0.wake.notified().await;
-        state.drain(&pool).await;
+        // Loading the model wakes the worker, which starts the wait for the idle time.
+        tokio::select! {
+            biased;
+            () = state.0.wake.notified() => state.drain(&pool).await,
+            () = tokio::time::sleep(state.idle_left(idle)), if state.is_loaded() => {
+                state.unload_idle(idle).await;
+            }
+        }
     }
 }
 

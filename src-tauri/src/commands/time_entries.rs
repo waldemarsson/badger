@@ -23,13 +23,8 @@ pub struct TimeEntryRow {
 
 // ── Inner functions (testable without Tauri) ──────────────────────────────────
 
-pub async fn inner_list_time_entries(
-    start_date: &str,
-    end_date: &str,
-    pool: &Pool<Sqlite>,
-) -> Result<Vec<TimeEntryRow>, AppError> {
-    let rows = sqlx::query_as::<_, TimeEntryRow>(
-        "SELECT te.id,
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const LIST_TIME_ENTRIES_SQL: &str = "SELECT te.id,
                 te.Date      AS date,
                 te.Hours     AS hours,
                 te.Notes     AS notes,
@@ -44,12 +39,18 @@ pub async fn inner_list_time_entries(
          JOIN projects p ON p.id = i.ProjectId
          JOIN customers c ON c.id = p.CustomerId
          WHERE te.Date >= ? AND te.Date <= ?
-         ORDER BY te.Date DESC, te.id DESC",
-    )
-    .bind(start_date)
-    .bind(end_date)
-    .fetch_all(pool)
-    .await?;
+         ORDER BY te.Date DESC, te.id DESC";
+
+pub async fn inner_list_time_entries(
+    start_date: &str,
+    end_date: &str,
+    pool: &Pool<Sqlite>,
+) -> Result<Vec<TimeEntryRow>, AppError> {
+    let rows = sqlx::query_as::<_, TimeEntryRow>(LIST_TIME_ENTRIES_SQL)
+        .bind(start_date)
+        .bind(end_date)
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
 
@@ -183,18 +184,19 @@ pub async fn delete_time_entry(id: i64, pool: State<'_, Pool<Sqlite>>) -> Result
 
 // ── count_project_time_entries (used by frontend delete guard) ────────────────
 
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const COUNT_PROJECT_TIME_ENTRIES_SQL: &str = "SELECT COUNT(*) FROM time_entries te
+         JOIN issues i ON i.id = te.IssueId
+         WHERE i.ProjectId = ?";
+
 pub async fn inner_count_project_time_entries(
     project_id: i64,
     pool: &Pool<Sqlite>,
 ) -> Result<i64, AppError> {
-    let row: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM time_entries te
-         JOIN issues i ON i.id = te.IssueId
-         WHERE i.ProjectId = ?",
-    )
-    .bind(project_id)
-    .fetch_one(pool)
-    .await?;
+    let row: (i64,) = sqlx::query_as(COUNT_PROJECT_TIME_ENTRIES_SQL)
+        .bind(project_id)
+        .fetch_one(pool)
+        .await?;
     Ok(row.0)
 }
 

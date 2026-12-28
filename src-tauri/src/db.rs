@@ -161,6 +161,13 @@ CREATE TABLE IF NOT EXISTS scripts (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_title ON notes(Title COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_notes_folder ON notes(FolderId);
 CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(ParentId);
+-- These columns are as old as their tables, so the indexes never meet an older shape.
+CREATE INDEX IF NOT EXISTS idx_time_entries_date ON time_entries(Date);
+CREATE INDEX IF NOT EXISTS idx_time_entries_issue ON time_entries(IssueId);
+CREATE INDEX IF NOT EXISTS idx_issues_project ON issues(ProjectId);
+CREATE INDEX IF NOT EXISTS idx_projects_customer ON projects(CustomerId);
+CREATE INDEX IF NOT EXISTS idx_tasks_issue ON tasks(IssueId);
+CREATE INDEX IF NOT EXISTS idx_tasks_note ON tasks(NoteId);
 
 -- Derived search index (rowid = notes.id, Body = plain text). Rust keeps it in sync;
 -- not part of backups: restore rebuilds it.

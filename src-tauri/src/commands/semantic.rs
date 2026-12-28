@@ -61,17 +61,17 @@ pub async fn inner_semantic_status(
     let (indexing_done, indexing_total) = state.progress();
     let (indexed_notes, notes): (i64, i64) = sqlx::query_as(
         // Only markdown notes are embedded, so only they count.
-        "SELECT (SELECT COUNT(DISTINCT e.NoteId) FROM note_embeddings e
-                 JOIN notes n ON n.id = e.NoteId
-                 WHERE e.ModelId = ? AND n.Kind = 'markdown'),
+        "SELECT (SELECT COUNT(*) FROM notes n WHERE n.Kind = 'markdown' AND EXISTS
+                     (SELECT 1 FROM note_embeddings e WHERE e.NoteId = n.id AND e.ModelId = ?)),
                 (SELECT COUNT(*) FROM notes WHERE Kind = 'markdown')",
     )
     .bind(model_files::MODEL_ID)
     .fetch_one(pool)
     .await?;
     let (index_bytes,): (i64,) = sqlx::query_as(
+        // Exact names let dbstat read only these two b-trees instead of the whole file.
         "SELECT COALESCE(SUM(pgsize), 0) FROM dbstat \
-         WHERE name = 'note_embeddings' OR name LIKE 'sqlite\\_autoindex\\_note\\_embeddings%' ESCAPE '\\'",
+         WHERE aggregate = 1 AND name IN ('note_embeddings', 'sqlite_autoindex_note_embeddings_1')",
     )
     .fetch_one(pool)
     .await?;
@@ -395,6 +395,49 @@ mod tests {
         assert_eq!((s.indexed_notes, s.notes), (2, 2));
         assert!(s.index_bytes > 0);
         let _ = a;
+    }
+
+    #[tokio::test]
+    async fn status_counts_markdown_notes_of_this_model_and_the_index_size() {
+        let pool = crate::test_db().await;
+        let state = SemanticState::new(PathBuf::from("/nonexistent"));
+        // Two chunks, another model's chunk, a JSON note's leftover chunk, no chunk.
+        sqlx::raw_sql(
+            "INSERT INTO notes (id, Title, Kind, CreatedAt, UpdatedAt) VALUES
+                 (1, 'A', 'markdown', 'x', 'x'), (2, 'B', 'markdown', 'x', 'x'),
+                 (3, 'C', 'json', 'x', 'x'), (4, 'D', 'markdown', 'x', 'x')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (note, chunk, model) in [
+            (1, 0, model_files::MODEL_ID),
+            (1, 1, model_files::MODEL_ID),
+            (2, 0, "older-model"),
+            (3, 0, model_files::MODEL_ID),
+        ] {
+            sqlx::query(
+                "INSERT INTO note_embeddings (NoteId, ChunkIndex, ContentHash, ModelId, ChunkText, Vector)
+                 VALUES (?, ?, 'h', ?, 't', zeroblob(9000))",
+            )
+            .bind(note)
+            .bind(chunk)
+            .bind(model)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        // The table and its key, page by page.
+        let bytes: i64 = sqlx::query_scalar(
+            "SELECT SUM(pgsize) FROM dbstat WHERE name LIKE '%note_embeddings%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let s = status(&state, &pool).await;
+        assert_eq!((s.indexed_notes, s.notes), (1, 3));
+        assert_eq!(s.index_bytes, bytes);
     }
 
     #[tokio::test]

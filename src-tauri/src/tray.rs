@@ -101,17 +101,20 @@ pub fn task_label(task: &TrayTask, today: &str) -> String {
     }
 }
 
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const HOURS_TODAY_SQL: &str =
+    "SELECT COALESCE(SUM(Hours), 0.0) FROM time_entries WHERE Date = ?";
+
 /// Reads today's hours, the daily target and the tasks needing attention.
 pub async fn load_model(
     pool: &Pool<Sqlite>,
     now: chrono::NaiveDateTime,
 ) -> Result<TrayModel, AppError> {
     let today = now.date().format("%Y-%m-%d").to_string();
-    let hours_today: f64 =
-        sqlx::query_scalar("SELECT COALESCE(SUM(Hours), 0.0) FROM time_entries WHERE Date = ?")
-            .bind(&today)
-            .fetch_one(pool)
-            .await?;
+    let hours_today: f64 = sqlx::query_scalar(HOURS_TODAY_SQL)
+        .bind(&today)
+        .fetch_one(pool)
+        .await?;
     let daily_target = crate::app_settings::get_daily_target(pool).await?;
     let rows: Vec<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT t.id, t.Title, t.DueDate, t.DueTime FROM tasks t WHERE t.Done = 0 AND ( \

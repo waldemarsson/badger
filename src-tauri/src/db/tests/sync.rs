@@ -211,6 +211,58 @@ async fn test_init_db_leaves_a_current_database_unchanged() {
 }
 
 #[tokio::test]
+async fn test_init_db_adds_the_lookup_indexes_and_leaves_the_data_alone() {
+    const INDEXES: [&str; 6] = [
+        "idx_issues_project",
+        "idx_projects_customer",
+        "idx_tasks_issue",
+        "idx_tasks_note",
+        "idx_time_entries_date",
+        "idx_time_entries_issue",
+    ];
+    let db = TempDb::new("no-lookup-indexes");
+    let pool = super::init_db(&db.0).await.unwrap();
+    for index in INDEXES {
+        exec(&pool, &format!("DROP INDEX {index}")).await;
+    }
+    synced_rows(&pool).await;
+    // Rows in every newly indexed table, a queued edit and a tombstone.
+    exec(
+        &pool,
+        "INSERT INTO customers (id, Name) VALUES (1, 'C');
+         INSERT INTO projects (id, CustomerId, Name) VALUES (1, 1, 'P');
+         INSERT INTO issues (id, ProjectId, Title) VALUES (1, 1, 'I'), (2, 1, 'I');
+         INSERT INTO time_entries (IssueId, Date, Hours) VALUES (2, '2026-12-08', 1.5), (1, '2026-12-07', 2);
+         UPDATE tasks SET IssueId = 1, Title = 'T2';
+         INSERT INTO folders (id, Name) VALUES (3, 'Gone');
+         DELETE FROM folders WHERE id = 3;",
+    )
+    .await;
+    let mut conn = pool.acquire().await.unwrap();
+    crate::commands::notes::rebuild_index(&mut conn)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(outbox(&pool).await.len(), 1);
+    assert_eq!(tombstones(&pool).await.len(), 1);
+    let before = dump(&pool).await;
+    pool.close().await;
+
+    for start in 1..=2 {
+        let pool = super::init_db(&db.0).await.unwrap();
+        let (added, rest): (Vec<String>, Vec<String>) =
+            dump(&pool).await.into_iter().partition(|line| {
+                INDEXES
+                    .iter()
+                    .any(|i| line.starts_with(&format!("index {i} ")))
+            });
+        assert_eq!(added.len(), INDEXES.len(), "start {start}: {added:?}");
+        assert_eq!(rest, before, "start {start}");
+        pool.close().await;
+    }
+}
+
+#[tokio::test]
 async fn test_fresh_file_gets_sync_schema() {
     let db = TempDb::new("fresh-sync");
     let pool = super::init_db(&db.0).await.unwrap();

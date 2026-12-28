@@ -13,19 +13,29 @@ pub struct Issue {
 
 // ── Inner functions (testable without Tauri) ──────────────────────────────────
 
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const LIST_ISSUES_SQL: &str = "SELECT id, ProjectId as project_id, Title as title \
+         FROM issues WHERE ProjectId = ? ORDER BY Title";
+
 pub async fn inner_list_issues(
     project_id: i64,
     pool: &Pool<Sqlite>,
 ) -> Result<Vec<Issue>, AppError> {
-    let rows = sqlx::query_as::<_, Issue>(
-        "SELECT id, ProjectId as project_id, Title as title \
-         FROM issues WHERE ProjectId = ? ORDER BY Title",
-    )
-    .bind(project_id)
-    .fetch_all(pool)
-    .await?;
+    let rows = sqlx::query_as::<_, Issue>(LIST_ISSUES_SQL)
+        .bind(project_id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
+
+/// Checked by the query plan test (`db/tests/plans.rs`).
+pub(crate) const LIST_ISSUES_BY_RECENT_SQL: &str =
+    "SELECT i.id, i.ProjectId AS project_id, i.Title AS title \
+         FROM issues i \
+         LEFT JOIN time_entries te ON te.IssueId = i.id \
+         WHERE i.ProjectId = ? \
+         GROUP BY i.id \
+         ORDER BY MAX(te.Date) IS NULL, MAX(te.Date) DESC, MAX(te.id) DESC, i.Title";
 
 /// Lists a project's issues, most recently logged first (by time entry date,
 /// then entry id), followed by never-logged issues A–Z.
@@ -33,17 +43,10 @@ pub async fn inner_list_issues_by_recent(
     project_id: i64,
     pool: &Pool<Sqlite>,
 ) -> Result<Vec<Issue>, AppError> {
-    let rows = sqlx::query_as::<_, Issue>(
-        "SELECT i.id, i.ProjectId AS project_id, i.Title AS title \
-         FROM issues i \
-         LEFT JOIN time_entries te ON te.IssueId = i.id \
-         WHERE i.ProjectId = ? \
-         GROUP BY i.id \
-         ORDER BY MAX(te.Date) IS NULL, MAX(te.Date) DESC, MAX(te.id) DESC, i.Title",
-    )
-    .bind(project_id)
-    .fetch_all(pool)
-    .await?;
+    let rows = sqlx::query_as::<_, Issue>(LIST_ISSUES_BY_RECENT_SQL)
+        .bind(project_id)
+        .fetch_all(pool)
+        .await?;
     Ok(rows)
 }
 

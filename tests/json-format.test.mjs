@@ -143,11 +143,12 @@ test('state lint drops the result when the document changes after the tree is bu
 
 // ── Comments and trailing commas ──────────────────────────────────────────────
 
-// Shared with the playground's note() (src-tauri/src/js_runner/tests.rs).
+// Shared with the iPhone app (JsonFormatterTests.swift) and, for `minified`, the playground's
+// note() (src-tauri/src/js_runner/tests.rs).
 const cases = JSON.parse(readFileSync(new URL('./fixtures/jsonc-cases.json', import.meta.url), 'utf8'));
 
-test('the shared cases: accepted and minified to plain JSON, or refused at the same place', () => {
-	for (const { text, minified, error } of cases) {
+test('the shared cases: accepted, formatted and minified to plain JSON, or refused at the same place', () => {
+	for (const { text, formatted, minified, error } of cases) {
 		const name = JSON.stringify(text);
 		if (error) {
 			assert.equal(formatJson(text).ok, false, name);
@@ -155,56 +156,11 @@ test('the shared cases: accepted and minified to plain JSON, or refused at the s
 		} else {
 			assert.equal(jsonLintError(text), null, name);
 			assert.equal(ok(minifyJson(text)), minified, name);
-			assert.equal(ok(minifyJson(ok(formatJson(text)))), minified, name);
+			assert.equal(ok(formatJson(text)), formatted, name);
+			assert.equal(ok(formatJson(formatted)), formatted, name);
+			assert.equal(ok(minifyJson(formatted)), minified, name);
 		}
 	}
-});
-
-test('format keeps comments on their own line or after their value, and trailing commas', () => {
-	const text = [
-		'// head',
-		'{ // open',
-		'      // own line',
-		'  "a":1, // after a comma',
-		'  "b":[1,2,] /* after a value */,',
-		'  /* leads */ "c":{ /* only */ },',
-		'  /* one */ /* two */',
-		'  "d":/* before a value */true',
-		'      /* last */',
-		'} // tail',
-		'// end'
-	].join('\n');
-	const want = [
-		'// head',
-		'{ // open',
-		'  // own line',
-		'  "a": 1, // after a comma',
-		'  "b": [',
-		'    1,',
-		'    2,',
-		'  ] /* after a value */,',
-		'  /* leads */ "c": {',
-		'    /* only */',
-		'  },',
-		'  /* one */ /* two */',
-		'  "d": /* before a value */ true',
-		'  /* last */',
-		'} // tail',
-		'// end'
-	].join('\n');
-	assert.equal(ok(formatJson(text)), want);
-	assert.equal(ok(formatJson(want)), want);
-	assert.equal(ok(formatJson('[1, /* leads 2 */ 2, /* after 2 */\n3]')), '[\n  1,\n  /* leads 2 */ 2, /* after 2 */\n  3\n]');
-	// A comment between a value and its comma: the order stays.
-	assert.equal(ok(formatJson('[1 // one\n, 2]')), '[\n  1 // one\n  ,\n  2\n]');
-});
-
-test('format re-aligns a `*` block comment with its indentation and leaves other text in comments alone', () => {
-	const want = '{\n  /*\n   * why\n   */\n  "a": 1\n}';
-	assert.equal(ok(formatJson('{\n/*\n * why\n */\n"a":1}')), want);
-	assert.equal(ok(formatJson(want)), want);
-	const free = '{\n  /* one\n two\n      three */\n  "a": 1\n}';
-	assert.equal(ok(formatJson(free)), free);
 });
 
 test('random comments, whitespace and trailing commas: format loses nothing and is stable', () => {

@@ -78,6 +78,19 @@ class LocalUITestCase: XCTestCase {
         ).firstMatch
     }
 
+    /// Shakes the simulator, as its Device menu does.
+    func shake() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName("com.apple.UIKit.SimulatorShake" as CFString), nil, nil, true)
+    }
+
+    /// The first undo on a new simulator (CI's) waits behind iOS's tip about the undo gesture.
+    func dismissUndoTip(_ app: XCUIApplication) {
+        let ok = app.buttons["OK"]
+        if ok.waitForExistence(timeout: 3) { ok.tap() }
+    }
+
     /// Swipes the screen up until `element` is on screen (lists build rows lazily).
     func scroll(_ app: XCUIApplication, to element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         // Clear of the bottom edge too: the Quick Add FAB, tab bar, and sheet edges swallow taps there.

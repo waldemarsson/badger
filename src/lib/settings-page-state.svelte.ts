@@ -1,6 +1,7 @@
 // State behind the Settings sections. The Settings page creates one of each, so it survives
 // tab switches and goes away with the page: never make these module-level, a restore holds a
 // secret key and a whole backup.
+/* eslint-disable svelte/prefer-svelte-reactivity -- it flags every Date in an exported class; the one here is not */
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { save, open } from '@tauri-apps/plugin-dialog';
